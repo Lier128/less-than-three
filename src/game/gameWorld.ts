@@ -51,6 +51,18 @@ export class GameWorld {
   public invulnTimer = 0;
   public dashTimer = 0;
   public dashCd = 0;
+  // 长按左键/空格：蓄力无敌冲锋状态
+  public isChargingDash = false;
+  public chargeTime = 0;
+  public readonly chargeMinHold = 0.16;
+  public readonly chargeMaxHold = 0.78;
+  public chargeDashTimer = 0;
+  public chargeDashDuration = 0;
+  public chargeDashPower = 0;
+  public chargeAimAngle = 0;
+  public chargeFullNotified = false;
+  private chargeRamHitIds: Set<number> = new Set();
+
   public lightningCutCd = 0;
   public freePenUsedThisWave = false;
   public watchFreeSnapLeft = 1;
@@ -108,6 +120,55 @@ export class GameWorld {
     return this.bodyKeepsakes.has(id);
   }
 
+  /** 蓄力进度 0..1（超过轻点阈值后平滑增长至 1.0 满蓄） */
+  public get chargeRatio(): number {
+    if (!this.isChargingDash || this.chargeTime < this.chargeMinHold) return 0;
+    return Math.min(
+      1,
+      (this.chargeTime - this.chargeMinHold) / (this.chargeMaxHold - this.chargeMinHold)
+    );
+  }
+
+  /** 是否处于任意无敌冲刺态（普通冲刺或蓄力无敌冲锋） */
+  public get isInvincibleDashing(): boolean {
+    return this.dashTimer > 0 || this.chargeDashTimer > 0;
+  }
+
+  /** 按波次平滑缩放的怪物数值与刷怪曲线（确保第 1 关上手舒爽，后续平稳递增） */
+  public getWaveBalanceConfig(waveNum: number): {
+    initialEnemies: number;
+    spawnInterval: number;
+    maxEnemies: number;
+    doubleSpawnChance: number;
+    hpScale: number;
+    speedScale: number;
+    wispChance: number;
+    crabChance: number;
+  } {
+    if (waveNum <= 1) {
+      return {
+        initialEnemies: 3,
+        spawnInterval: 2.65,
+        maxEnemies: 11,
+        doubleSpawnChance: 0,
+        hpScale: 1.0,
+        speedScale: 0.88,
+        wispChance: 0.22,
+        crabChance: 0,
+      };
+    }
+    return {
+      initialEnemies: Math.min(8, 2 + waveNum),
+      spawnInterval: Math.max(1.05, 2.65 - (waveNum - 1) * 0.38),
+      maxEnemies: Math.min(26, 8 + waveNum * 3),
+      doubleSpawnChance: waveNum >= 3 ? Math.min(0.4, 0.2 + (waveNum - 3) * 0.1) : 0,
+      hpScale: 1 + (waveNum - 1) * 0.25,
+      speedScale: Math.min(1.12, 0.92 + (waveNum - 1) * 0.05),
+      wispChance: 0.34,
+      crabChance: 0.16,
+    };
+  }
+
   public getMaxScarfLength(): number {
     if (this.phase === 'finale_p2_knot') return 275; // 终局寒潮冻短：刚好只够圈住她一人！
     const emptyCount = 8 - this.bodyKeepsakes.size;
@@ -152,6 +213,13 @@ export class GameWorld {
     this.watchFreeSnapLeft = this.bodyKeepsakes.has('watch') ? 1 : 0;
     this.yarnBrokenTimer = 0;
     this.yarnFrostLoad = 0;
+    this.isChargingDash = false;
+    this.chargeTime = 0;
+    this.chargeDashTimer = 0;
+    this.chargeDashDuration = 0;
+    this.chargeDashPower = 0;
+    this.chargeFullNotified = false;
+    this.chargeRamHitIds.clear();
     this.villagerSpawnedInWave = 0;
     this.spawnAccum = 0;
 
@@ -170,7 +238,8 @@ export class GameWorld {
         { x: 910, y: 370, radius: 26, flareTimer: 0 },
       ];
       this.spawnVillager();
-      for (let i = 0; i < 4 + waveNum; i++) this.spawnEnemy();
+      const cfg = this.getWaveBalanceConfig(waveNum);
+      for (let i = 0; i < cfg.initialEnemies; i++) this.spawnEnemy();
     }
     this.syncAudioSense();
     this.onHudDirty?.();
@@ -184,10 +253,92 @@ export class GameWorld {
   public triggerDash(): void {
     if (this.dashCd > 0 || this.playerFrozenStatue) return;
     const hasPostman = this.knots.some((k) => k.companionId === 'postman');
-    this.dashTimer = 0.26;
-    this.dashCd = hasPostman ? 0.85 : 1.35;
+    this.dashTimer = 0.28;
+    this.dashCd = hasPostman ? 0.85 : 1.3;
     sound.playDash();
     spawnParticles(this, this.player.x, this.player.y, '#ffffff', 10, 140, 4);
+  }
+
+  /** 按下左键或空格：开始判定轻点冲刺 / 长按蓄力无敌冲锋 */
+  public startDashCharge(): void {
+    if (
+      this.phase !== 'playing' &&
+      this.phase !== 'finale_p1' &&
+      this.phase !== 'finale_p2_knot'
+    ) {
+      return;
+    }
+    if (this.playerFrozenStatue || this.dashCd > 0 || this.chargeDashTimer > 0) return;
+    this.isChargingDash = true;
+    this.chargeTime = 0;
+    this.chargeFullNotified = false;
+    this.updateChargeAimDirection();
+  }
+
+  /** 松开左键或空格：轻点触发普通冲刺，长按触发蓄力无敌冲锋 */
+  public releaseDashCharge(): void {
+    if (!this.isChargingDash) return;
+    const held = this.chargeTime;
+    const ratio = this.chargeRatio;
+    this.isChargingDash = false;
+    this.chargeTime = 0;
+    this.chargeFullNotified = false;
+
+    if (this.dashCd > 0 || this.playerFrozenStatue) return;
+    if (held < this.chargeMinHold) {
+      this.triggerDash();
+    } else {
+      this.triggerChargedDash(Math.max(0.18, ratio));
+    }
+  }
+
+  /** 切界面或窗口失焦时安全取消蓄力 */
+  public cancelDashCharge(): void {
+    this.isChargingDash = false;
+    this.chargeTime = 0;
+    this.chargeFullNotified = false;
+  }
+
+  /** 释放蓄力无敌冲锋：全程无敌、高速突进、撞飞沿途怪物并叠加擦线底分 */
+  public triggerChargedDash(power: number): void {
+    if (this.dashCd > 0 || this.playerFrozenStatue) return;
+    const p = Math.max(0.18, Math.min(1, power));
+    this.updateChargeAimDirection();
+    this.playerVel.x = Math.cos(this.chargeAimAngle);
+    this.playerVel.y = Math.sin(this.chargeAimAngle);
+    this.playerAngle = this.chargeAimAngle;
+
+    const hasPostman = this.knots.some((k) => k.companionId === 'postman');
+    const duration = 0.42 + p * 0.36; // 0.48s ~ 0.78s 全程无敌
+    this.chargeDashPower = p;
+    this.chargeDashDuration = duration;
+    this.chargeDashTimer = duration;
+    this.invulnTimer = Math.max(this.invulnTimer, duration + 0.14);
+    this.dashCd = hasPostman ? 1.15 + p * 0.55 : 1.65 + p * 0.75;
+    this.chargeRamHitIds.clear();
+    this.shakeMag = Math.max(this.shakeMag, 4 + p * 6);
+
+    sound.playDash();
+    spawnParticles(this, this.player.x, this.player.y, '#ffd166', Math.round(14 + p * 14), 210, 5);
+    spawnParticles(this, this.player.x, this.player.y, '#ff4d6d', Math.round(8 + p * 10), 170, 4);
+    addPopup(
+      this,
+      this.player.x,
+      this.player.y - 26,
+      p >= 0.92 ? '⚡ 满蓄无敌冲锋！' : '🔥 蓄力无敌冲锋！',
+      '#ffd166',
+      p >= 0.92 ? 1.25 : 1.05
+    );
+  }
+
+  private updateChargeAimDirection(): void {
+    const dx = this.mousePos.x - this.player.x;
+    const dy = this.mousePos.y - this.player.y;
+    if (Math.hypot(dx, dy) > 8) {
+      this.chargeAimAngle = Math.atan2(dy, dx);
+    } else {
+      this.chargeAimAngle = Math.atan2(this.playerVel.y, this.playerVel.x);
+    }
   }
 
   /** 按 [E] 键触发白羽钢笔：头尾闪电直线强行封口成大圈！ */
@@ -247,7 +398,25 @@ export class GameWorld {
     this.shakeMag = Math.max(0, this.shakeMag - rawDt * 28);
     if (this.invulnTimer > 0) this.invulnTimer -= rawDt;
     if (this.dashTimer > 0) this.dashTimer -= rawDt;
-    if (this.dashCd > 0) this.dashCd -= rawDt;
+    if (this.chargeDashTimer > 0) {
+      this.chargeDashTimer = Math.max(0, this.chargeDashTimer - rawDt);
+      if (this.chargeDashTimer === 0) {
+        this.chargeRamHitIds.clear();
+      }
+    }
+    if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - rawDt);
+    if (this.isChargingDash) {
+      if (this.playerFrozenStatue || this.dashCd > 0) {
+        this.cancelDashCharge();
+      } else {
+        this.chargeTime += rawDt;
+        this.updateChargeAimDirection();
+        if (this.chargeRatio >= 1 && !this.chargeFullNotified) {
+          this.chargeFullNotified = true;
+          spawnParticles(this, this.player.x, this.player.y, '#ffd166', 14, 150, 5);
+        }
+      }
+    }
     if (this.lightningCutCd > 0) this.lightningCutCd -= rawDt;
     if (this.ghostSpeedTimer > 0) this.ghostSpeedTimer -= dt;
     if (this.comboTimer > 0) {
@@ -303,7 +472,12 @@ export class GameWorld {
     }
 
     // [6] 羽毛日记本决定转向灵巧度 vs 冰面甩尾大漂移惯性
-    const turnRate = this.hasSenseActive('diary') ? 13.5 : 4.6;
+    const turnRate =
+      this.chargeDashTimer > 0
+        ? 5.8
+        : this.hasSenseActive('diary')
+        ? 13.5
+        : 4.6;
     this.playerVel.x += (tx - this.playerVel.x) * Math.min(1, turnRate * dt);
     this.playerVel.y += (ty - this.playerVel.y) * Math.min(1, turnRate * dt);
     const vLen = Math.hypot(this.playerVel.x, this.playerVel.y) || 1;
@@ -312,7 +486,25 @@ export class GameWorld {
     this.playerAngle = Math.atan2(this.playerVel.y, this.playerVel.x);
 
     let speed = this.hasSenseActive('musicbox') ? 278 : 242;
-    if (this.dashTimer > 0) speed *= 1.82;
+    if (this.chargeDashTimer > 0) {
+      speed *= 2.05 + this.chargeDashPower * 0.75;
+      if (Math.random() < 0.7) {
+        spawnParticles(
+          this,
+          this.player.x - this.playerVel.x * 12,
+          this.player.y - this.playerVel.y * 12,
+          '#ffd166',
+          1,
+          70,
+          4
+        );
+      }
+    } else if (this.dashTimer > 0) {
+      speed *= 1.82;
+    } else if (this.isChargingDash && this.chargeTime >= this.chargeMinHold) {
+      // 长按蓄力时略微减速稳住身位，方便精准瞄准破围方向
+      speed *= 0.56;
+    }
     if (this.ghostSpeedTimer > 0) speed *= 1.32;
 
     this.player.x += this.playerVel.x * speed * dt;
@@ -408,14 +600,14 @@ export class GameWorld {
 
       if (e.kind === 'scissor_crab') {
         e.chargeTimer -= dt;
-        if (e.chargeTimer <= -0.55) {
-          e.chargeTimer = 2.6;
+        if (e.chargeTimer <= -0.5) {
+          e.chargeTimer = 3.1;
         } else if (e.chargeTimer <= 0) {
           // 猛烈红光剪线冲锋！
-          e.x += e.chargeDirX * 370 * dt;
-          e.y += e.chargeDirY * 370 * dt;
-        } else if (e.chargeTimer < 0.75) {
-          // 蓄力锁定方向
+          e.x += e.chargeDirX * 295 * dt;
+          e.y += e.chargeDirY * 295 * dt;
+        } else if (e.chargeTimer < 0.95) {
+          // 蓄力锁定方向（拉长前摇，给玩家更公平的反应窗口）
           e.chargeDirX = dx / d;
           e.chargeDirY = dy / d;
         } else {
@@ -434,12 +626,39 @@ export class GameWorld {
         this.herWarmth = Math.max(15, this.herWarmth - 18 * dt);
       }
 
-      // 撞击小木偶车头 -> 扣 1 颗红心 <3
+      // 蓄力无敌冲锋撞击破围：全程无敌 + 撞飞打断怪物 + 伤害 + 偷加擦线底分！
+      if (this.chargeDashTimer > 0 && dist(e, this.player) < e.radius + 26) {
+        if (!this.chargeRamHitIds.has(e.id)) {
+          this.chargeRamHitIds.add(e.id);
+          const ramDmg = Math.round(24 + this.chargeDashPower * 36);
+          e.hp -= ramDmg;
+          e.flashTimer = 0.22;
+          const knockMag = 320 + this.chargeDashPower * 180;
+          const outX = e.x - this.player.x;
+          const outY = e.y - this.player.y;
+          const outLen = Math.hypot(outX, outY) || 1;
+          e.vx = this.playerVel.x * knockMag * 0.7 + (outX / outLen) * knockMag * 0.55;
+          e.vy = this.playerVel.y * knockMag * 0.7 + (outY / outLen) * knockMag * 0.55;
+          if (e.kind === 'scissor_crab') {
+            e.chargeTimer = Math.max(e.chargeTimer, 2.3);
+          }
+          this.grazeBonusChips += 6;
+          this.totalDamageDealt += ramDmg;
+          this.shakeMag = Math.max(this.shakeMag, 4.5);
+          sound.playGraze();
+          spawnParticles(this, e.x, e.y, '#ffd166', 10, 180, 4);
+          addPopup(this, e.x, e.y - 16, `💥 冲撞 -${ramDmg}`, '#ffd166', 0.95);
+        }
+        continue;
+      }
+
+      // 撞击小木偶车头 -> 扣 1 颗红心 <3（收紧碰撞箱，手感更友好）
       if (
         this.invulnTimer <= 0 &&
         this.dashTimer <= 0 &&
+        this.chargeDashTimer <= 0 &&
         this.ghostSpeedTimer <= 0 &&
-        dist(e, this.player) < e.radius + 15
+        dist(e, this.player) < e.radius + 11
       ) {
         this.damagePlayerHeart();
       }
@@ -453,7 +672,7 @@ export class GameWorld {
               e.x -= (dx / d) * e.speed * 0.65 * dt;
               e.y -= (dy / d) * e.speed * 0.65 * dt;
             }
-            if (e.kind === 'scissor_crab' && e.chargeTimer <= 0.15) {
+            if (e.kind === 'scissor_crab' && e.chargeTimer <= 0.15 && this.chargeDashTimer <= 0) {
               if (hasForester) {
                 // 守林人荆棘韧线：崩飞剪刀蟹并反伤！
                 e.hp -= 85;
@@ -511,8 +730,19 @@ export class GameWorld {
   private damagePlayerHeart(): void {
     if (this.phase === 'finale_p2_knot') return; // 终局最后打结阶段剧情锁血防卡关
     this.hearts--;
-    this.invulnTimer = 1.4;
+    this.invulnTimer = 1.6;
     this.shakeMag = 14;
+    this.cancelDashCharge();
+    // 受伤瞬间震退周围贴脸怪物，避免被怪群连撞秒杀！
+    for (const foe of this.enemies) {
+      const dx = foe.x - this.player.x;
+      const dy = foe.y - this.player.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d < 190) {
+        foe.vx += (dx / d) * 340;
+        foe.vy += (dy / d) * 340;
+      }
+    }
     sound.playSnapBreak(true);
     spawnParticles(this, this.player.x, this.player.y, '#e84855', 24, 230, 6);
     addPopup(this, this.player.x, this.player.y - 26, '💔 -1 心', '#e84855', 1.3);
@@ -593,11 +823,13 @@ export class GameWorld {
 
     this.waveTimer -= dt;
     this.spawnAccum += dt;
-    const spawnInterval = Math.max(0.85, 2.0 - this.wave * 0.18);
-    if (this.spawnAccum >= spawnInterval && this.enemies.length < 28) {
+    const cfg = this.getWaveBalanceConfig(this.wave);
+    if (this.spawnAccum >= cfg.spawnInterval && this.enemies.length < cfg.maxEnemies) {
       this.spawnAccum = 0;
       this.spawnEnemy();
-      if (this.wave >= 2 && Math.random() < 0.45) this.spawnEnemy();
+      if (cfg.doubleSpawnChance > 0 && Math.random() < cfg.doubleSpawnChance) {
+        this.spawnEnemy();
+      }
     }
 
     if (!this.isFinale && this.villagerSpawnedInWave < 2 && this.waveTimer < this.waveDuration * 0.55) {
@@ -605,6 +837,7 @@ export class GameWorld {
     }
 
     if (this.waveTimer <= 0 || (this.isFinale && this.bossHp <= 20)) {
+      this.cancelDashCharge();
       if (this.phase === 'finale_p1') {
         // 进入终局最催泪第2阶段：红毛线冻短到只够圈住她一人！
         this.phase = 'finale_p2_knot';
@@ -701,30 +934,46 @@ export class GameWorld {
   }
 
   private spawnEnemy(): void {
-    const edge = Math.random() * Math.PI * 2;
-    const x = 640 + Math.cos(edge) * 510;
-    const y = 360 + Math.sin(edge) * 235;
+    const cfg = this.getWaveBalanceConfig(this.wave);
+    // 选取远离主角的安全边界出生点（避免贴脸刷怪）
+    let x = 640;
+    let y = 135;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const edge = Math.random() * Math.PI * 2;
+      const cx = Math.max(120, Math.min(1160, 640 + Math.cos(edge) * 510));
+      const cy = Math.max(122, Math.min(598, 360 + Math.sin(edge) * 235));
+      x = cx;
+      y = cy;
+      if (dist({ x: cx, y: cy }, this.player) >= 270) break;
+    }
+
     const roll = Math.random();
     let kind: Enemy['kind'] = 'slime';
-    if (this.wave >= 2 && roll < 0.24) kind = 'scissor_crab';
-    else if (roll < 0.48) kind = 'wisp';
+    if (cfg.crabChance > 0 && roll < cfg.crabChance) {
+      kind = 'scissor_crab';
+    } else if (roll < cfg.crabChance + cfg.wispChance) {
+      kind = 'wisp';
+    }
 
-    const hpScale = 1 + (this.wave - 1) * 0.35;
+    const baseHp = kind === 'scissor_crab' ? 72 : kind === 'wisp' ? 26 : 36;
+    const baseSpeed = kind === 'wisp' ? 74 : kind === 'scissor_crab' ? 56 : 58;
+    const finalHp = Math.round(baseHp * cfg.hpScale);
+
     this.enemies.push({
       id: this.nextEntityId++,
       kind,
-      x: Math.max(120, Math.min(1160, x)),
-      y: Math.max(122, Math.min(598, y)),
+      x,
+      y,
       vx: 0,
       vy: 0,
       radius: kind === 'scissor_crab' ? 22 : 16,
-      hp: Math.round((kind === 'scissor_crab' ? 95 : kind === 'wisp' ? 38 : 52) * hpScale),
-      maxHp: Math.round((kind === 'scissor_crab' ? 95 : kind === 'wisp' ? 38 : 52) * hpScale),
-      speed: kind === 'wisp' ? 96 : kind === 'scissor_crab' ? 68 : 78,
+      hp: finalHp,
+      maxHp: finalHp,
+      speed: Math.round(baseSpeed * cfg.speedScale),
       frozenTimer: 0,
       paintMarked: false,
       flashTimer: 0,
-      chargeTimer: 2.2,
+      chargeTimer: 2.8,
       chargeDirX: 0,
       chargeDirY: 0,
       grazeCd: 0,

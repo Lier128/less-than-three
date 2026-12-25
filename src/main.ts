@@ -31,7 +31,7 @@ async function bootstrap(): Promise<void> {
       if (world.phase === 'finale_p2_knot' && world.playerFrozenStatue) {
         world.triggerFinaleHeartSupernova();
       } else {
-        world.triggerDash();
+        world.startDashCharge();
       }
     } else if (e.button === 2) {
       world.mouseRightDown = true;
@@ -39,7 +39,11 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('mouseup', (e) => {
-    if (e.button === 2) world.mouseRightDown = false;
+    if (e.button === 0) {
+      world.releaseDashCharge();
+    } else if (e.button === 2) {
+      world.mouseRightDown = false;
+    }
   });
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -48,7 +52,9 @@ async function bootstrap(): Promise<void> {
     world.keys.add(e.code);
     if (e.code === 'Space') {
       e.preventDefault();
-      world.triggerDash();
+      if (!e.repeat) {
+        world.startDashCharge();
+      }
     } else if (e.code === 'KeyE') {
       world.triggerLightningClose();
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
@@ -58,9 +64,17 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('keyup', (e) => {
     world.keys.delete(e.code);
-    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+    if (e.code === 'Space') {
+      world.releaseDashCharge();
+    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       world.mouseRightDown = false;
     }
+  });
+
+  window.addEventListener('blur', () => {
+    world.cancelDashCharge();
+    world.mouseRightDown = false;
+    world.keys.clear();
   });
 
   let lastTime = performance.now();
