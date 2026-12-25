@@ -15,7 +15,6 @@ async function bootstrap(): Promise<void> {
   const renderer = new CanvasRenderer(canvas);
   const hud = new HudController(hudRoot, world);
 
-  // 精确映射鼠标在 1280×720 逻辑画布内的坐标
   const updateMousePos = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect();
     world.mousePos.x = ((clientX - rect.left) / rect.width) * 1280;
@@ -52,11 +51,14 @@ async function bootstrap(): Promise<void> {
     world.keys.add(e.code);
     if (e.code === 'Space') {
       e.preventDefault();
-      if (!e.repeat) {
-        world.startDashCharge();
-      }
+      if (!e.repeat) world.startDashCharge();
     } else if (e.code === 'KeyE') {
       world.triggerLightningClose();
+    } else if (e.code.startsWith('Digit')) {
+      const num = Number(e.code.replace('Digit', ''));
+      if (num >= 1 && num <= 8) {
+        world.useBodyKeepsakeBySlot(num);
+      }
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
       world.mouseRightDown = true;
     }
@@ -88,7 +90,7 @@ async function bootstrap(): Promise<void> {
     renderer.render(world, now / 1000);
 
     clockAccum += dt;
-    if (clockAccum >= 0.2) {
+    if (clockAccum >= 0.15) {
       clockAccum = 0;
       hud.tickClockOnly();
     }

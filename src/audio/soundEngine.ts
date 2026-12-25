@@ -205,6 +205,35 @@ export class SoundEngine {
     osc.stop(now + 0.29);
   }
 
+  /** 篝火借火大喷发：低沉轰鸣火浪 + 明亮爆燃和弦 */
+  public playFireBurst(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 0.22);
+    g.gain.setValueAtTime(0.26, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.35);
+
+    this.playTone(440, 0.28, 'triangle', 0.22, this.masterGain, now + 0.03);
+    this.playTone(659.25, 0.32, 'triangle', 0.24, this.masterGain, now + 0.08);
+  }
+
+  /** 触发底部 1~8 主动信物道具音效 */
+  public playGadgetCast(slotKey: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const base = 440 + slotKey * 55;
+    this.playTone(base, 0.16, 'triangle', 0.22, this.masterGain, now);
+    this.playTone(base * 1.5, 0.24, 'sine', 0.2, this.masterGain, now + 0.05);
+  }
+
   /** 温暖救起居民 / 结绳成功 */
   public playRescueChime(): void {
     if (!this.ctx || !this.masterGain) return;

@@ -1,17 +1,20 @@
 import { sound } from '../audio/soundEngine';
-import { COMPANION_MAP, KEEPSAKE_MAP } from '../data/roguelikeData';
+import { COMPANION_MAP } from '../data/roguelikeData';
 import { ClosedLoopResult, dist, pointInPolygon } from '../math/loopGeometry';
 import {
   BoundKnot,
   CampfireProp,
   CompanionId,
   Enemy,
+  FlyingThread,
   KeepsakeId,
   PaintedLoopZone,
   Particle,
   Projectile,
   ScorePopup,
+  ShockwaveRing,
   TrappedVillager,
+  TutorialStep,
   Vec2,
 } from '../types';
 
@@ -24,8 +27,10 @@ export interface LoopWorldContext {
   campfires: CampfireProp[];
   paintedZones: PaintedLoopZone[];
   projectiles: Projectile[];
+  shockwaves: ShockwaveRing[];
   particles: Particle[];
   popups: ScorePopup[];
+  flyingThreads: FlyingThread[];
   rescuedQueue: CompanionId[];
   grazeBonusChips: number;
   comboCount: number;
@@ -34,9 +39,15 @@ export interface LoopWorldContext {
   hitstopTimer: number;
   shakeMag: number;
   totalDamageDealt: number;
+  maxSingleLoopDamage: number;
+  totalKills: number;
+  killLengthBonus: number;
+  killSpeedPct: number;
   driedFlowers: number;
   bossHp: number;
   isFinale: boolean;
+  tutorialStep: TutorialStep;
+  onHudDirty: (() => void) | null;
 }
 
 export function spawnParticles(
@@ -76,18 +87,96 @@ export function addPopup(
   ctx.popups.push({
     x,
     y,
-    vy: -48,
+    vy: -52,
     label,
     subLabel,
     color,
     scale,
-    life: 1.25,
-    maxLife: 1.25,
+    life: 1.32,
+    maxLife: 1.32,
   });
 }
 
+export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void {
+  world.totalKills++;
+  const gainPx = foe.kind === 'scissor_crab' ? 36 : foe.kind === 'wisp' ? 16 : 14;
+  const gainSpd = foe.kind === 'scissor_crab' ? 2.8 : 1.35;
+  world.flyingThreads.push({
+    x: foe.x,
+    y: foe.y,
+    gainPx,
+    gainSpeedPct: gainSpd,
+    color: foe.kind === 'scissor_crab' ? '#ffd166' : '#ff4d6d',
+  });
+}
+
+export function fireHomingBolts(
+  world: LoopWorldContext,
+  origin: Vec2,
+  count: number,
+  damage: number,
+  color = '#ff7b00',
+  freezeSec = 0
+): void {
+  for (let i = 0; i < count; i++) {
+    const ang = (i / count) * Math.PI * 2;
+    world.projectiles.push({
+      x: origin.x,
+      y: origin.y,
+      vx: Math.cos(ang) * 340,
+      vy: Math.sin(ang) * 340,
+      radius: 8,
+      damage,
+      color,
+      freezeSec,
+      life: 1.45,
+      homing: true,
+    });
+  }
+}
+
+export function fireCrossStarBeam(
+  world: LoopWorldContext,
+  origin: Vec2,
+  damage: number
+): void {
+  world.shockwaves.push({
+    x: origin.x,
+    y: origin.y,
+    radius: 16,
+    maxRadius: 240,
+    color: '#ffd166',
+    life: 0.35,
+    maxLife: 0.35,
+  });
+  const dirs = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  for (const [dx, dy] of dirs) {
+    for (let step = 1; step <= 4; step++) {
+      world.projectiles.push({
+        x: origin.x,
+        y: origin.y,
+        vx: dx * (330 + step * 95),
+        vy: dy * (330 + step * 95),
+        radius: 11,
+        damage,
+        color: '#ffd166',
+        freezeSec: 0.85,
+        life: 1.25,
+      });
+    }
+  }
+}
+
 /**
- * 结算闭合红毛线圆圈：救人 + 篝火共振 + 1▸5号伙伴绳结《Balatro》式依次连乘 + 全彩水彩区绽放！
+ * 结算闭合红毛线圆圈：
+ * 1. 破冰救人当场入队；
+ * 2. 圈住篝火 -> 立即触发【篝火大喷发】（295px 巨型烈焰冲击波炸飞全场 + 8枚追踪火球雨 + 冰封伙伴回温）！
+ * 3. 8 大觉醒天赋 100% 稳定触发强力视觉与乘区效果！
  */
 export function resolveClosedLoop(
   world: LoopWorldContext,
@@ -96,86 +185,138 @@ export function resolveClosedLoop(
 ): void {
   const { polygon, centroid, area } = loop;
 
-  // 1. 检测圈内受困居民 -> 当场温暖救起！
+  // 1. 破冰救人即刻跃上围巾参战
   let rescuedInThisLoop = 0;
   for (const v of world.villagers) {
     if (!v.saved && !v.frozenLost && pointInPolygon(v, polygon)) {
       v.saved = true;
       v.saveAnim = 1.0;
       rescuedInThisLoop++;
+      const comp = COMPANION_MAP[v.companionId];
+      const existing = world.knots.find((k) => k.companionId === v.companionId);
+      if (existing) {
+        existing.stars = Math.min(3, existing.stars + 1);
+        existing.pulseTimer = 0.8;
+      } else if (world.knots.length < 5) {
+        world.knots.push({
+          uid: `${v.companionId}_live_${Date.now()}`,
+          companionId: v.companionId,
+          keepsakeId: null,
+          stars: 1,
+          pulseTimer: 0.85,
+          autoFireCd: 0.35,
+        });
+      }
       world.rescuedQueue.push(v.companionId);
+      if (world.tutorialStep === 1) world.tutorialStep = 2;
+
       sound.playRescueChime();
-      spawnParticles(world, v.x, v.y, '#ffd166', 26, 210, 6);
+      spawnParticles(world, v.x, v.y, '#ffd166', 32, 230, 6);
       addPopup(
         world,
         v.x,
-        v.y - 24,
-        `♥ 温暖获救！${COMPANION_MAP[v.companionId].name}`,
+        v.y - 26,
+        `破冰入队！${comp.name}`,
         '#ffd166',
-        1.15
+        1.25,
+        `即刻生效：${comp.shortStat}`
       );
+      world.onHudDirty?.();
     }
   }
 
-  // 2. 检测圈内怪物与篝火
+  // 2. 检测圈住篝火 -> 触发极具存在感的【篝火大喷发】！
   const trappedEnemies = world.enemies.filter((e) => e.hp > 0 && pointInPolygon(e, polygon));
-  const hasCampfire = world.campfires.some((c) => {
+  let campfireBoosted = false;
+  for (const c of world.campfires) {
     if (pointInPolygon(c, polygon)) {
-      c.flareTimer = 1.2;
-      return true;
+      c.flareTimer = 1.6;
+      campfireBoosted = true;
+      sound.playFireBurst();
+      world.shockwaves.push({
+        x: c.x,
+        y: c.y,
+        radius: 24,
+        maxRadius: 295,
+        color: '#ff6b00',
+        life: 0.45,
+        maxLife: 0.45,
+      });
+      spawnParticles(world, c.x, c.y, '#ff9f1c', 42, 290, 6.5);
+      // 巨型火环直接横扫篝火周围 295px 内所有圈外/圈内怪兽，并追射 8 颗烈焰火球！
+      for (const foe of world.enemies) {
+        const d = dist(foe, c);
+        if (foe.hp > 0 && d < 295) {
+          foe.hp -= 72;
+          foe.flashTimer = 0.22;
+          const kx = (foe.x - c.x) / (d || 1);
+          const ky = (foe.y - c.y) / (d || 1);
+          foe.vx += kx * 280;
+          foe.vy += ky * 280;
+          if (foe.hp <= 0) emitKillThreadGrowth(world, foe);
+        }
+      }
+      fireHomingBolts(world, c, 8, 46, '#ff7b00', 0);
+      for (const v of world.villagers) {
+        if (!v.saved && !v.frozenLost) v.warmth = Math.min(100, v.warmth + 30);
+      }
+      addPopup(
+        world,
+        c.x,
+        c.y - 34,
+        '篝火大喷发！全场火环 + 8连追踪火球！',
+        '#ff9f1c',
+        1.22
+      );
     }
-    return false;
-  });
+  }
+  if (campfireBoosted && world.tutorialStep === 2) world.tutorialStep = 3;
 
-  // 检测是否与已有全彩水彩区重叠（用于 [2]水彩调色盘 ×2.2 重彩叠乘）
   const overlapsPainted = world.paintedZones.some(
-    (z) => z.isFullColor && dist(z.centroid, centroid) < 165
+    (z) => z.isFullColor && dist(z.centroid, centroid) < 185
   );
-
   const emptySlots = 8 - world.bodyKeepsakes.size;
   const enemyCount = trappedEnemies.length;
 
-  // 防空圈刷分：无怪且无救人且无篝火时只冒柔和火花与短暂全彩涟漪
-  if (enemyCount === 0 && rescuedInThisLoop === 0 && !hasCampfire && !world.isFinale) {
+  if (enemyCount === 0 && rescuedInThisLoop === 0 && !campfireBoosted && !world.isFinale) {
     world.paintedZones.push({
       polygon,
       centroid,
       createdAt: performance.now(),
-      duration: 1.4,
+      duration: 1.1,
       isFireZone: false,
       isFullColor: true,
-      alpha: 0.75,
+      alpha: 0.7,
     });
-    spawnParticles(world, loop.intersection.x, loop.intersection.y, '#ff758f', 10, 110, 4);
+    spawnParticles(world, loop.intersection.x, loop.intersection.y, '#ff758f', 8, 100, 4);
     sound.playGraze();
     return;
   }
 
-  // 3. 进入高潮连乘结算！叠连击 Combo
-  if (world.comboTimer > 0) {
-    world.comboCount++;
-  } else {
-    world.comboCount = 1;
-  }
-  world.comboTimer = 3.0;
+  if (world.comboTimer > 0) world.comboCount++;
+  else world.comboCount = 1;
+  world.comboTimer = 3.2;
 
-  let chips = 24 + enemyCount * 18 + world.grazeBonusChips + (hasCampfire ? 45 : 0);
+  let chips = 28 + enemyCount * 22 + world.grazeBonusChips + (campfireBoosted ? 65 : 0);
   world.grazeBonusChips = 0;
-  let mult = 1 + enemyCount * 0.28 + emptySlots * 0.55 + (world.comboCount - 1) * 0.35;
-  if (isLightningCut) mult *= 1.35;
-  if (hasCampfire) mult *= 1.4;
+  let mult = 1 + enemyCount * 0.32 + emptySlots * 0.6 + (world.comboCount - 1) * 0.38;
+  if (isLightningCut) {
+    const hasPenAwakened = world.knots.some((k) => k.keepsakeId === 'pen');
+    mult *= hasPenAwakened ? 1.85 : 1.38;
+  }
+  if (campfireBoosted) mult *= 1.55;
 
-  let lingerDuration = 2.6;
-  let isFireZone = hasCampfire;
+  let lingerDuration = campfireBoosted ? 4.8 : 2.8;
+  let isFireZone = campfireBoosted;
   let painterAmplifyActive = false;
+  let hasPaletteDeathExplosion = false;
 
-  // 4. 沿红围巾从脖子端 1 号绳结 ▸ 线尾 N 号绳结依次结算（含占卜师正交双挂牌！）
+  // 3. 结算 1 ▸ 5 号木雕护符与强力觉醒信物词条（零废卡！）
   for (let idx = 0; idx < world.knots.length; idx++) {
     const knot = world.knots[idx];
-    knot.pulseTimer = 0.55 + idx * 0.08;
+    knot.pulseTimer = 0.65 + idx * 0.08;
     const starBonus = 1 + (knot.stars - 1) * 0.45;
 
-    // 若是雪山占卜师：使用占卜师自身信物改装词条，释放前一颗非占卜师伙伴的效果！
     let effectiveCompanion: CompanionId = knot.companionId;
     if (knot.companionId === 'diviner') {
       for (let prev = idx - 1; prev >= 0; prev--) {
@@ -186,91 +327,114 @@ export function resolveClosedLoop(
       }
     }
 
-    // 先应用信物改装词条 (Keepsake Modifier)
-    if (knot.keepsakeId === 'lantern') {
-      lingerDuration = Math.max(lingerDuration, 5.2);
-      isFireZone = true;
-    } else if (knot.keepsakeId === 'palette' && overlapsPainted) {
-      mult *= 2.2;
-      addPopup(world, centroid.x - 40, centroid.y - 45 - idx * 18, '🎨重彩叠乘 ×2.2!', '#ff5d8f', 0.95);
-    } else if (knot.keepsakeId === 'diary') {
-      const areaFactor = Math.min(3.5, 1.2 + (area / 140000) * 2.3);
-      mult *= areaFactor;
-    } else if (knot.keepsakeId === 'mirror') {
-      fireRadialStarBolts(world, centroid, 8, Math.round(32 * starBonus));
-    } else if (knot.keepsakeId === 'map' && world.comboCount >= 2) {
-      fireCrossStarBeam(world, centroid, Math.round(55 * starBonus));
+    switch (knot.keepsakeId) {
+      case 'lantern':
+        lingerDuration = Math.max(lingerDuration, 5.5);
+        isFireZone = true;
+        fireHomingBolts(world, centroid, 6, Math.round(44 * starBonus), '#ff8c42', 0);
+        break;
+      case 'palette':
+        mult *= overlapsPainted ? 2.3 : 1.85;
+        hasPaletteDeathExplosion = true;
+        break;
+      case 'diary':
+        mult *= Math.min(3.5, 2.2 + (area / 120000) * 1.3);
+        break;
+      case 'mirror':
+        fireHomingBolts(world, centroid, 12, Math.round(36 * starBonus), '#c77dff', 0.5);
+        break;
+      case 'watch':
+        world.shockwaves.push({
+          x: centroid.x,
+          y: centroid.y,
+          radius: 20,
+          maxRadius: 420,
+          color: '#72efdd',
+          life: 0.38,
+          maxLife: 0.38,
+        });
+        for (const foe of world.enemies) {
+          foe.frozenTimer = Math.max(foe.frozenTimer, 1.35 * starBonus);
+        }
+        break;
+      case 'map':
+        fireCrossStarBeam(world, centroid, Math.round(62 * starBonus));
+        break;
     }
 
-    // 再应用伙伴绳结核心效果 (Companion Payload)
     const painterBoost = painterAmplifyActive ? 1.9 : 1.0;
     switch (effectiveCompanion) {
       case 'painter':
         painterAmplifyActive = true;
-        lingerDuration = Math.max(lingerDuration, 6.5);
-        mult *= 1.35 * starBonus;
+        lingerDuration = Math.max(lingerDuration, 6.2);
+        mult *= 1.4 * starBonus;
         trappedEnemies.forEach((e) => (e.paintMarked = true));
         break;
       case 'match_girl':
         isFireZone = true;
-        chips += Math.round(60 * starBonus * painterBoost);
+        chips += Math.round(70 * starBonus * painterBoost);
+        fireHomingBolts(world, centroid, 3, Math.round(38 * starBonus), '#ff9f1c', 0);
         break;
       case 'shiba':
-        mult += (0.55 + Math.floor(enemyCount / 2) * 0.45) * starBonus * painterBoost;
-        // 把圈边附近的怪也一并震入圈心！
+        mult *= (1.45 + enemyCount * 0.22) * starBonus * (painterAmplifyActive ? 1.25 : 1);
         for (const e of world.enemies) {
-          if (dist(e, centroid) < 210) {
-            e.vx += (centroid.x - e.x) * 2.2;
-            e.vy += (centroid.y - e.y) * 2.2;
+          if (dist(e, centroid) < 235) {
+            e.vx += (centroid.x - e.x) * 2.4;
+            e.vy += (centroid.y - e.y) * 2.4;
           }
         }
         break;
       case 'grandpa':
-        chips += Math.round(35 * starBonus);
+        chips += Math.round(45 * starBonus);
         for (const e of world.enemies) {
-          if (dist(e, centroid) < 250) {
-            e.frozenTimer = Math.max(e.frozenTimer, 1.9 * starBonus);
+          if (dist(e, centroid) < 290) {
+            e.frozenTimer = Math.max(e.frozenTimer, 2.0 * starBonus);
           }
         }
         break;
       case 'postman':
-        world.ghostSpeedTimer = Math.max(world.ghostSpeedTimer, 1.7 * starBonus);
-        mult *= 1.25;
+        world.ghostSpeedTimer = Math.max(world.ghostSpeedTimer, 2.0 * starBonus);
+        mult *= 1.5 * starBonus;
         break;
       case 'sculptor':
       case 'forester':
       case 'diviner':
-        mult *= 1.3 * starBonus * painterBoost;
+        mult *= 1.45 * starBonus * (painterAmplifyActive ? 1.25 : 1);
         break;
     }
   }
 
-  const finalDamage = Math.max(18, Math.round(chips * mult));
+  const finalDamage = Math.max(24, Math.round(chips * mult));
+  world.maxSingleLoopDamage = Math.max(world.maxSingleLoopDamage, finalDamage);
 
-  // 5. 施加圈爆伤害与击杀反馈
   let killCount = 0;
+  let gainedLenThisLoop = 0;
   for (const e of trappedEnemies) {
-    const dmg = e.paintMarked ? Math.round(finalDamage * 1.5) : finalDamage;
+    const dmg = e.paintMarked ? Math.round(finalDamage * 1.6) : finalDamage;
     e.hp -= dmg;
     e.flashTimer = 0.18;
     world.totalDamageDealt += dmg;
     if (e.hp <= 0) {
       killCount++;
-      spawnParticles(world, e.x, e.y, e.kind === 'scissor_crab' ? '#ff4d6d' : '#90e0ef', 14, 190, 5);
-      if (e.kind === 'scissor_crab') {
-        world.driedFlowers++;
-        addPopup(world, e.x, e.y - 18, '+1 🌼干花', '#ffd166', 0.92);
+      gainedLenThisLoop += e.kind === 'scissor_crab' ? 36 : 14;
+      emitKillThreadGrowth(world, e);
+      spawnParticles(world, e.x, e.y, e.kind === 'scissor_crab' ? '#ff4d6d' : '#90e0ef', 15, 195, 5);
+      if (hasPaletteDeathExplosion) {
+        for (const near of world.enemies) {
+          if (near.hp > 0 && dist(near, e) < 110) near.hp -= 55;
+        }
       }
+      if (e.kind === 'scissor_crab') world.driedFlowers++;
     }
   }
 
-  // 终局第一阶段：若圈住了中轴附近的怪或大圈共振，对长夜巨像造成轰击！
-  if (world.isFinale && (enemyCount > 0 || area > 26000)) {
-    const bossHit = Math.min(280, Math.round(finalDamage * 0.25));
+  if (killCount > 0 && world.tutorialStep === 0) world.tutorialStep = 1;
+
+  if (world.isFinale && (enemyCount > 0 || area > 24000)) {
+    const bossHit = Math.min(310, Math.round(finalDamage * 0.28));
     world.bossHp = Math.max(10, world.bossHp - bossHit);
   }
 
-  // 6. 在黑白寒夜之上生成 100% 绚丽全彩水彩绽放区！
   world.paintedZones.push({
     polygon,
     centroid,
@@ -281,72 +445,20 @@ export function resolveClosedLoop(
     alpha: 1.0,
   });
 
-  // 7. 顿帧、震屏、音效与 Balatro 巨型跳字！
-  const isMega = finalDamage >= 350 || enemyCount >= 5;
-  world.hitstopTimer = isMega ? 0.055 : 0.035;
-  world.shakeMag = Math.min(16, 5 + enemyCount * 1.4);
+  const isMega = finalDamage >= 340 || enemyCount >= 4 || campfireBoosted;
+  world.hitstopTimer = isMega ? 0.052 : 0.03;
+  world.shakeMag = Math.min(15, 4.5 + enemyCount * 1.3 + (campfireBoosted ? 3.5 : 0));
   sound.playLoopSnap(world.knots.length, isMega);
-  spawnParticles(world, centroid.x, centroid.y, isFireZone ? '#ff9f1c' : '#ff5d8f', isMega ? 36 : 20, 240, 6);
+  spawnParticles(world, centroid.x, centroid.y, isFireZone ? '#ff9f1c' : '#ff5d8f', isMega ? 36 : 20, 245, 6);
 
-  const badge =
-    world.comboCount >= 2 ? `连环结 ×${world.comboCount} · ` : hasCampfire ? '🔥篝火蒸汽共振 · ' : '';
+  const growthTag = killCount > 0 ? ` · 线长+${gainedLenThisLoop}px` : '';
   addPopup(
     world,
     centroid.x,
     centroid.y,
     `${finalDamage.toLocaleString()}!`,
     isMega ? '#ffd166' : '#fff3b0',
-    isMega ? 1.65 : 1.22,
-    `${badge}${Math.round(chips)} 底分 × ${mult.toFixed(1)} 倍${killCount > 0 ? ` (${killCount} 绞杀)` : ''}`
+    isMega ? 1.62 : 1.24,
+    `${Math.round(chips)} 底分 × ${mult.toFixed(1)} 倍${growthTag}`
   );
-}
-
-export function fireRadialStarBolts(
-  world: LoopWorldContext,
-  origin: Vec2,
-  count: number,
-  damage: number
-): void {
-  for (let i = 0; i < count; i++) {
-    const ang = (i / count) * Math.PI * 2;
-    world.projectiles.push({
-      x: origin.x,
-      y: origin.y,
-      vx: Math.cos(ang) * 380,
-      vy: Math.sin(ang) * 380,
-      radius: 7,
-      damage,
-      color: '#c77dff',
-      freezeSec: 0.4,
-      life: 1.15,
-    });
-  }
-}
-
-export function fireCrossStarBeam(
-  world: LoopWorldContext,
-  origin: Vec2,
-  damage: number
-): void {
-  const dirs = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ];
-  for (const [dx, dy] of dirs) {
-    for (let step = 1; step <= 3; step++) {
-      world.projectiles.push({
-        x: origin.x,
-        y: origin.y,
-        vx: dx * (320 + step * 95),
-        vy: dy * (320 + step * 95),
-        radius: 10,
-        damage,
-        color: '#ffd166',
-        freezeSec: 0.8,
-        life: 1.2,
-      });
-    }
-  }
 }

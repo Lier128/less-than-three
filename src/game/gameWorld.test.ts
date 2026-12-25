@@ -85,4 +85,74 @@ describe('Wave 1 balance & hold-to-charge invincible dash', () => {
     expect(world.enemies.length).toBe(0);
     expect(world.grazeBonusChips).toBeGreaterThanOrEqual(6);
   });
+
+  it('grants 5.0s golden-silk anti-cut immunity after being snipped once', () => {
+    const world = new GameWorld();
+    world.beginWave(2);
+    const crab = {
+      id: 777,
+      kind: 'scissor_crab' as const,
+      x: 500,
+      y: 350,
+      vx: 0,
+      vy: 0,
+      radius: 21,
+      hp: 80,
+      maxHp: 80,
+      speed: 60,
+      frozenTimer: 0,
+      paintMarked: false,
+      flashTimer: 0,
+      chargeTimer: 0.05,
+      chargeDirX: 1,
+      chargeDirY: 0,
+      grazeCd: 0,
+    };
+
+    world.handleYarnSnapped(crab);
+    expect(world.yarnCutImmunityTimer).toBeCloseTo(5.0, 1);
+
+    // 恢复出线后（0.5s 后），仍在 5s 免剪期内，红毛线不会被二次剪断
+    for (let i = 0; i < 12; i++) world.update(0.05);
+    expect(world.yarnCutImmunityTimer).toBeGreaterThan(4.0);
+  });
+
+  it('clears screen shake immediately on gameover and casts active 1-8 hotbar skills', () => {
+    const world = new GameWorld();
+    world.beginWave(1);
+
+    // 释放 [5] 金色怀表主动全屏时停
+    const casted = world.useBodyKeepsakeBySlot(5);
+    expect(casted).toBe(true);
+    expect(world.activeCds.watch).toBeGreaterThan(9);
+    expect(world.enemies[0].frozenTimer).toBeGreaterThanOrEqual(2.0);
+
+    // 致死受伤进入 gameover 时 shakeMag 立即清零绝不死抖
+    world.hearts = 1;
+    world.enemies = [
+      {
+        id: 888,
+        kind: 'slime',
+        x: world.player.x,
+        y: world.player.y,
+        vx: 0,
+        vy: 0,
+        radius: 16,
+        hp: 40,
+        maxHp: 40,
+        speed: 50,
+        frozenTimer: 0,
+        paintMarked: false,
+        flashTimer: 0,
+        chargeTimer: 2,
+        chargeDirX: 0,
+        chargeDirY: 0,
+        grazeCd: 0,
+      },
+    ];
+    world.invulnTimer = 0;
+    world.update(0.016);
+    expect(world.phase).toBe('gameover');
+    expect(world.shakeMag).toBe(0);
+  });
 });

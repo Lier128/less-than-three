@@ -4,30 +4,33 @@ export interface Vec2 {
 }
 
 export type KeepsakeId =
-  | 'lantern'    // [1] 黄铜煤油灯 (视野 / 火海驻留)
-  | 'palette'    // [2] 水彩调色盘 (色彩 / 重彩叠乘×2.5)
-  | 'musicbox'   // [3] 发条八音盒 (听觉 / 拖尾节拍自动开火)
-  | 'mirror'     // [4] 占星水晶镜 (磁吸封口 / 折射星弹)
-  | 'watch'      // [5] 金色怀表 (右键子弹时间 / 断线受击×3核爆)
-  | 'diary'      // [6] 羽毛日记本 (小转弯灵活 / 巨环贪婪最高×4)
-  | 'map'        // [7] 手绘羊皮图 (方位雷达 / 连环结十字光束)
-  | 'pen';       // [8] 白羽钢笔 (文字词条 / 按E闪电直线封口)
+  | 'lantern'    // [1] 黄铜煤油灯
+  | 'palette'    // [2] 水彩调色盘
+  | 'musicbox'   // [3] 发条八音盒
+  | 'mirror'     // [4] 占星水晶镜
+  | 'watch'      // [5] 金色怀表
+  | 'diary'      // [6] 羽毛日记本
+  | 'map'        // [7] 手绘羊皮图
+  | 'pen';       // [8] 白羽钢笔
 
 export type CompanionId =
-  | 'match_girl' // 卖火柴女孩：烈焰火环 (+50底分, 灼烧融冰)
-  | 'shiba'      // 雪夜柴犬：弹球聚拢 (按怪数叠乘区)
-  | 'grandpa'    // 口琴老人：冰封音刃 (穿透冻结1.6s)
-  | 'painter'    // 盲眼女画师：炫彩底色 (染全彩区, 后续绳结×2.0)
-  | 'postman'    // 迷路老邮差：头尾移形 (穿怪加速 + 头尾闪现)
-  | 'sculptor'   // 雪塑少女：霜晶护线 (红线减速/冻结碰线怪)
-  | 'forester'   // 悔恨守林人：荆棘韧线 (防剪线木盾 + 弹飞反伤)
-  | 'diviner';   // 雪山占卜师：双结回响 (用自身零件属性再放一次前邻绳结)
+  | 'match_girl'
+  | 'shiba'
+  | 'grandpa'
+  | 'painter'
+  | 'postman'
+  | 'sculptor'
+  | 'forester'
+  | 'diviner';
 
 export interface KeepsakeDef {
   id: KeepsakeId;
-  slotKey: number; // 1..8
+  slotKey: number;
   name: string;
   icon: string;
+  activeSkillName: string; // 留在底部 1~8 栏时可按键/点击释放的主动道具技！
+  activeSkillCd: number;
+  activeSkillDesc: string;
   bodyPerkTitle: string;
   bodyPerkDesc: string;
   lossPreviewDesc: string;
@@ -39,6 +42,7 @@ export interface CompanionDef {
   id: CompanionId;
   name: string;
   title: string;
+  shortStat: string;
   icon: string;
   accentColor: string;
   quoteFrozen: string;
@@ -49,10 +53,10 @@ export interface CompanionDef {
 export interface BoundKnot {
   uid: string;
   companionId: CompanionId;
-  keepsakeId: KeepsakeId;
-  stars: number; // 1..3
-  pulseTimer: number; // UI & 绳结弹跳动画计时
-  autoFireCd: number; // [3] 八音盒拖尾自动开火冷却
+  keepsakeId: KeepsakeId | null;
+  stars: number;
+  pulseTimer: number;
+  autoFireCd: number;
 }
 
 export type EnemyKind = 'slime' | 'wisp' | 'scissor_crab';
@@ -71,10 +75,45 @@ export interface Enemy {
   frozenTimer: number;
   paintMarked: boolean;
   flashTimer: number;
-  chargeTimer: number; // 剪刀冰蟹蓄力剪线计时
+  chargeTimer: number;
   chargeDirX: number;
   chargeDirY: number;
   grazeCd: number;
+}
+
+export interface SpawnTelegraph {
+  id: number;
+  x: number;
+  y: number;
+  kind: EnemyKind;
+  timer: number;
+  maxTimer: number;
+}
+
+export interface FlyingThread {
+  x: number;
+  y: number;
+  gainPx: number;
+  gainSpeedPct: number;
+  color: string;
+}
+
+export interface ShockwaveRing {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface SkateTrack {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  life: number;
 }
 
 export interface TrappedVillager {
@@ -82,7 +121,7 @@ export interface TrappedVillager {
   companionId: CompanionId;
   x: number;
   y: number;
-  warmth: number; // 0..100, 归零冻僵错失
+  warmth: number;
   saved: boolean;
   frozenLost: boolean;
   saveAnim: number;
@@ -115,6 +154,7 @@ export interface Projectile {
   color: string;
   freezeSec: number;
   life: number;
+  homing?: boolean;
 }
 
 export interface Particle {
@@ -126,7 +166,6 @@ export interface Particle {
   color: string;
   life: number;
   maxLife: number;
-  text?: string;
 }
 
 export interface ScorePopup {
@@ -140,6 +179,8 @@ export interface ScorePopup {
   life: number;
   maxLife: number;
 }
+
+export type TutorialStep = 0 | 1 | 2 | 3;
 
 export type GamePhase =
   | 'title'
