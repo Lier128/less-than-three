@@ -367,11 +367,91 @@ export class CanvasRenderer {
 
   private drawPlayerUnit143(world: GameWorld, timeSec: number): void {
     const ctx = this.ctx;
+    const chargeRatio = world.chargeRatio;
+    const isChargeRushing = world.chargeDashTimer > 0;
+
+    // 1. 蓄力无敌冲锋态：在主角身后绘制炽金红残影拖尾
+    if (isChargeRushing && !world.playerFrozenStatue) {
+      const steps = 3;
+      for (let i = steps; i >= 1; i--) {
+        const backDist = i * 16;
+        const gx = world.player.x - world.playerVel.x * backDist;
+        const gy = world.player.y - world.playerVel.y * backDist;
+        ctx.save();
+        ctx.translate(gx, gy);
+        ctx.globalAlpha = 0.28 - i * 0.06;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22 - i * 2, 0, Math.PI * 2);
+        ctx.fillStyle = i === 1 ? '#ffd166' : '#ff4d6d';
+        ctx.shadowColor = '#ffd166';
+        ctx.shadowBlur = 14;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // 2. 长按左键/空格蓄力中：绘制蓄力指向箭头与环形能量进度条
+    if (chargeRatio > 0 && !world.playerFrozenStatue) {
+      const ang = world.chargeAimAngle;
+      const arrowLen = 58 + chargeRatio * 88;
+      const isFull = chargeRatio >= 0.99;
+      ctx.save();
+      ctx.translate(world.player.x, world.player.y);
+
+      // 冲锋方向指示线 + 箭头
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(24, 0);
+      ctx.lineTo(arrowLen, 0);
+      ctx.setLineDash([8, 6]);
+      ctx.strokeStyle = isFull ? '#fff3b0' : '#ffd166';
+      ctx.shadowColor = isFull ? '#ffd166' : '#ff4d6d';
+      ctx.shadowBlur = isFull ? 16 : 8;
+      ctx.lineWidth = isFull ? 4 : 3;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.beginPath();
+      ctx.moveTo(arrowLen + 10, 0);
+      ctx.lineTo(arrowLen - 4, -8);
+      ctx.lineTo(arrowLen - 4, 8);
+      ctx.closePath();
+      ctx.fillStyle = isFull ? '#fff3b0' : '#ffd166';
+      ctx.fill();
+      ctx.restore();
+
+      // 底层环形槽 + 实时蓄力弧
+      const ringR = 30 + (isFull ? Math.sin(timeSec * 22) * 2.5 : 0);
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255, 243, 176, 0.25)';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, ringR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * chargeRatio);
+      ctx.strokeStyle = isFull ? '#fff3b0' : '#ffd166';
+      ctx.shadowColor = '#ff9f1c';
+      ctx.shadowBlur = isFull ? 18 : 10;
+      ctx.lineWidth = isFull ? 5 : 4;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.translate(world.player.x, world.player.y);
 
-    if (world.invulnTimer > 0 && Math.floor(timeSec * 16) % 2 === 0) {
+    // 蓄力无敌冲锋期间用金色护盾表达无敌，不触发受伤闪烁
+    if (!isChargeRushing && world.invulnTimer > 0 && Math.floor(timeSec * 16) % 2 === 0) {
       ctx.globalAlpha = 0.45;
+    }
+
+    // 蓄力微震 + 蓄势压缩；冲锋拉长速度感
+    if (chargeRatio > 0 && !world.playerFrozenStatue) {
+      const jitter = chargeRatio >= 0.99 ? Math.sin(timeSec * 55) * 1.6 : 0;
+      ctx.translate(jitter, 0);
+      ctx.scale(1 - chargeRatio * 0.08, 1 + chargeRatio * 0.08);
     }
 
     // 压弯溜冰倾斜动感
@@ -380,6 +460,8 @@ export class CanvasRenderer {
 
     if (world.playerFrozenStatue) {
       ctx.filter = 'hue-rotate(160deg) saturate(60%) brightness(135%)';
+    } else if (isChargeRushing) {
+      ctx.filter = 'brightness(128%) saturate(135%)';
     }
 
     if (sprites.unit143) {
@@ -394,14 +476,38 @@ export class CanvasRenderer {
 
     // 胸口 <3 琥珀心灯跳动微光
     if (!world.playerFrozenStatue) {
-      ctx.fillStyle = '#ff4d6d';
+      ctx.fillStyle = isChargeRushing ? '#fff3b0' : '#ff4d6d';
       ctx.shadowColor = '#ffb703';
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = isChargeRushing ? 18 : 12;
       ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'center';
       ctx.fillText('♥', 0, 4);
     }
     ctx.restore();
+
+    // 3. 蓄力无敌冲锋护盾光环（覆盖在角色外层，黑白/黑夜下同样清晰发光）
+    if (isChargeRushing && !world.playerFrozenStatue) {
+      const remainRatio =
+        world.chargeDashDuration > 0 ? world.chargeDashTimer / world.chargeDashDuration : 1;
+      ctx.save();
+      ctx.translate(world.player.x, world.player.y);
+      ctx.globalAlpha = Math.min(1, 0.45 + remainRatio * 0.55);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 31 + Math.sin(timeSec * 28) * 2, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffd166';
+      ctx.shadowColor = '#ff4d6d';
+      ctx.shadowBlur = 20;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, timeSec * 10, timeSec * 10 + Math.PI * 1.35);
+      ctx.strokeStyle = '#fff8e7';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   private drawFinaleBossAndHer(world: GameWorld, timeSec: number): void {
