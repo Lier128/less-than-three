@@ -32,6 +32,8 @@ import {
   emitKillThreadGrowth,
   fireCrossStarBeam,
   fireHomingBolts,
+  pushPaintedZone,
+  pushShockwave,
   resolveClosedLoop,
   spawnParticles,
 } from './loopResolver';
@@ -46,6 +48,9 @@ const ALL_KEEPSAKE_IDS: KeepsakeId[] = [
   'map',
   'pen',
 ];
+
+const MAX_SKATE_TRACKS = 72;
+const MAX_KILL_LENGTH_BONUS = 560;
 
 function normalizeAngleDiff(target: number, current: number): number {
   let d = target - current;
@@ -63,7 +68,6 @@ export class GameWorld {
   public waveDuration = 46;
   public tutorialStep: TutorialStep = 0;
 
-  // 主角溜冰、蓄力无敌冲锋与 5 秒防剪线豁免状态
   public player: Vec2 = { x: 640, y: 505 };
   public playerAngle = -Math.PI / 2;
   public playerVel: Vec2 = { x: 0, y: -1 };
@@ -72,6 +76,9 @@ export class GameWorld {
   public invulnTimer = 0;
   public dashTimer = 0;
   public dashCd = 0;
+
+  // 蓄力无敌冲锋：不再开局白送！必须通过篝火流派天赋或结识【迷路老邮差】解锁！
+  public chargeDashTalentUnlocked = false;
   public isChargingDash = false;
   public chargeTime = 0;
   public readonly chargeMinHold = 0.16;
@@ -83,13 +90,11 @@ export class GameWorld {
   public chargeFullNotified = false;
   private chargeRamHitIds: Set<number> = new Set();
 
-  public lightningCutCd = 0;
   public yarnBrokenTimer = 0;
-  public yarnCutImmunityTimer = 0; // 被剪断一次后获得整整 5.0 秒金丝免剪保护！
+  public yarnCutImmunityTimer = 0; // 被剪断一次后获得 5.0 秒金丝免剪豁免！
   public tempLengthBonus = 0;
   public tempLengthTimer = 0;
 
-  // 底部 1~8 道具栏主动技能冷却表
   public activeCds: Record<KeepsakeId, number> = {
     lantern: 0,
     palette: 0,
@@ -155,8 +160,18 @@ export class GameWorld {
     return this.bodyKeepsakes.has(id);
   }
 
+  /** 是否已解锁【发条蓄力无敌冲锋】流派（救下迷路老邮差，或在篝火主动习得流派天赋） */
+  public get isChargeDashUnlocked(): boolean {
+    return (
+      this.chargeDashTalentUnlocked ||
+      this.knots.some((k) => k.companionId === 'postman')
+    );
+  }
+
   public get chargeRatio(): number {
-    if (!this.isChargingDash || this.chargeTime < this.chargeMinHold) return 0;
+    if (!this.isChargeDashUnlocked || !this.isChargingDash || this.chargeTime < this.chargeMinHold) {
+      return 0;
+    }
     return Math.min(
       1,
       (this.chargeTime - this.chargeMinHold) / (this.chargeMaxHold - this.chargeMinHold)
@@ -192,8 +207,8 @@ export class GameWorld {
     return {
       initialEnemies: Math.min(8, 2 + waveNum),
       spawnInterval: Math.max(1.15, 2.65 - (waveNum - 1) * 0.35),
-      maxEnemies: Math.min(25, 8 + waveNum * 3),
-      doubleSpawnChance: waveNum >= 3 ? Math.min(0.38, 0.18 + (waveNum - 3) * 0.1) : 0,
+      maxEnemies: Math.min(24, 8 + waveNum * 3),
+      doubleSpawnChance: waveNum >= 3 ? Math.min(0.36, 0.18 + (waveNum - 3) * 0.09) : 0,
       hpScale: 1 + (waveNum - 1) * 0.25,
       speedScale: Math.min(1.12, 0.92 + (waveNum - 1) * 0.05),
       wispChance: 0.34,
@@ -205,9 +220,8 @@ export class GameWorld {
     if (this.phase === 'finale_p2_knot') return 275;
     const emptyCount = 8 - this.bodyKeepsakes.size;
     const diaryKnotBonus = this.knots.some((k) => k.keepsakeId === 'diary') ? 180 : 0;
-    return Math.round(
-      425 + emptyCount * 130 + diaryKnotBonus + this.killLengthBonus + this.tempLengthBonus
-    );
+    const cappedKillLen = Math.min(MAX_KILL_LENGTH_BONUS, this.killLengthBonus);
+    return Math.round(425 + emptyCount * 130 + diaryKnotBonus + cappedKillLen + this.tempLengthBonus);
   }
 
   public getCurrentSpeedMultiplier(): number {
@@ -224,6 +238,7 @@ export class GameWorld {
     this.bodyKeepsakes = new Set(ALL_KEEPSAKE_IDS);
     this.hoverPreviewKeepsake = null;
     this.knots = [];
+    this.chargeDashTalentUnlocked = false;
     this.driedFlowers = quickMode ? 2 : 1;
     this.totalDamageDealt = 0;
     this.maxSingleLoopDamage = 0;
@@ -280,12 +295,12 @@ export class GameWorld {
       this.bossHp = 1000;
       this.bossMaxHp = 1000;
       this.campfires = [];
-      addPopup(this, 640, 255, '山顶天文台 · 绕她画圈绞杀寒潮！', '#ffd166', 1.35);
+      addPopup(this, 640, 255, '山顶星穹 · 绕她织出暖环抵御长夜！', '#ffd166', 1.32);
     } else {
       this.phase = 'playing';
       this.campfires = [
-        { x: 385, y: 350, radius: 26, flareTimer: 0 },
-        { x: 895, y: 360, radius: 26, flareTimer: 0 },
+        { x: 385, y: 350, radius: 26, flareTimer: 0, cooldown: 0, maxCooldown: 5.5 },
+        { x: 895, y: 360, radius: 26, flareTimer: 0, cooldown: 0, maxCooldown: 5.5 },
       ];
       if (waveNum === 1) {
         this.spawnDirectTeachingPack();
@@ -300,7 +315,6 @@ export class GameWorld {
   }
 
   private spawnDirectTeachingPack(): void {
-    // 距离起点 (640, 505) >= 270px，既满足安全距离单测又聚拢成团方便第一圈秒杀！
     const spots = [
       { x: 605, y: 225 },
       { x: 675, y: 225 },
@@ -335,7 +349,6 @@ export class GameWorld {
     sound.setCompanionLayers(this.knots.length);
   }
 
-  /** 触发底部 1~8 快捷栏中尚在身上的信物主动战术技能！ */
   public useBodyKeepsakeBySlot(slotNum: number): boolean {
     const id = ALL_KEEPSAKE_IDS[slotNum - 1];
     if (!id) return false;
@@ -344,9 +357,7 @@ export class GameWorld {
 
   public useBodyKeepsakeActive(id: KeepsakeId): boolean {
     if (this.phase !== 'playing' && this.phase !== 'finale_p1') return false;
-    if (id === 'pen') {
-      return this.triggerLightningClose();
-    }
+    if (id === 'pen') return this.triggerLightningClose();
     if (!this.bodyKeepsakes.has(id) || this.activeCds[id] > 0) return false;
 
     const def = KEEPSAKE_MAP[id];
@@ -355,7 +366,7 @@ export class GameWorld {
 
     switch (id) {
       case 'lantern':
-        this.shockwaves.push({
+        pushShockwave(this, {
           x: this.player.x,
           y: this.player.y,
           radius: 18,
@@ -365,6 +376,7 @@ export class GameWorld {
           maxLife: 0.38,
         });
         for (const e of this.enemies) {
+          if (e.hp <= 0) continue;
           const d = dist(e, this.player);
           if (d < 205) {
             e.hp -= 46;
@@ -376,10 +388,10 @@ export class GameWorld {
         for (const v of this.villagers) {
           if (!v.saved && !v.frozenLost) v.warmth = Math.min(100, v.warmth + 35);
         }
-        addPopup(this, this.player.x, this.player.y - 28, '[1] 提灯火环！', '#ff9f1c', 1.12);
+        addPopup(this, this.player.x, this.player.y - 28, '[1] 提灯暖环', '#ff9f1c', 1.12);
         break;
       case 'palette':
-        this.shockwaves.push({
+        pushShockwave(this, {
           x: this.player.x,
           y: this.player.y,
           radius: 18,
@@ -394,11 +406,11 @@ export class GameWorld {
             e.frozenTimer = Math.max(e.frozenTimer, 1.0);
           }
         }
-        addPopup(this, this.player.x, this.player.y - 28, '[2] 泼墨易伤 ×1.6！', '#ff5d8f', 1.12);
+        addPopup(this, this.player.x, this.player.y - 28, '[2] 彩墨印染 ×1.6', '#ff5d8f', 1.12);
         break;
       case 'musicbox':
         this.ghostSpeedTimer = Math.max(this.ghostSpeedTimer, 2.2);
-        this.shockwaves.push({
+        pushShockwave(this, {
           x: this.player.x,
           y: this.player.y,
           radius: 18,
@@ -414,35 +426,35 @@ export class GameWorld {
             e.vy += ((e.y - this.player.y) / (d || 1)) * 310;
           }
         }
-        addPopup(this, this.player.x, this.player.y - 28, '[3] 音浪疾行！', '#ffd166', 1.12);
+        addPopup(this, this.player.x, this.player.y - 28, '[3] 音浪疾行', '#ffd166', 1.12);
         break;
       case 'mirror':
         fireHomingBolts(this, this.player, 8, 40, '#c77dff', 0.45);
-        addPopup(this, this.player.x, this.player.y - 28, '[4] 星芒齐射！', '#c77dff', 1.12);
+        addPopup(this, this.player.x, this.player.y - 28, '[4] 星芒齐射', '#c77dff', 1.12);
         break;
       case 'watch':
-        this.shockwaves.push({
+        pushShockwave(this, {
           x: this.player.x,
           y: this.player.y,
           radius: 24,
-          maxRadius: 520,
+          maxRadius: 480,
           color: '#72efdd',
           life: 0.45,
           maxLife: 0.45,
         });
         for (const e of this.enemies) e.frozenTimer = Math.max(e.frozenTimer, 2.4);
-        addPopup(this, this.player.x, this.player.y - 28, '[5] 全屏时停 2.4s！', '#72efdd', 1.2);
+        addPopup(this, this.player.x, this.player.y - 28, '[5] 怀表凝时 2.4s', '#72efdd', 1.18);
         break;
       case 'diary':
-        this.killLengthBonus += 35;
+        this.killLengthBonus = Math.min(MAX_KILL_LENGTH_BONUS, this.killLengthBonus + 35);
         this.tempLengthBonus = 260;
         this.tempLengthTimer = 4.5;
-        addPopup(this, this.player.x, this.player.y - 28, '[6] 纺锤狂放 +295px！', '#ffd166', 1.15);
+        addPopup(this, this.player.x, this.player.y - 28, '[6] 红线舒展 +295px', '#ffd166', 1.15);
         break;
       case 'map': {
         const target = this.enemies[0] ?? this.player;
         fireCrossStarBeam(this, target, 68);
-        addPopup(this, target.x, target.y - 28, '[7] 星轨十字天罚！', '#ffd166', 1.18);
+        addPopup(this, target.x, target.y - 28, '[7] 星轨十字落芒', '#ffd166', 1.16);
         break;
       }
     }
@@ -454,11 +466,15 @@ export class GameWorld {
     if (this.dashCd > 0 || this.playerFrozenStatue) return;
     const hasPostman = this.knots.some((k) => k.companionId === 'postman');
     this.dashTimer = 0.28;
-    this.dashCd = hasPostman ? 0.72 : 1.2;
+    this.dashCd = hasPostman ? 0.72 : 1.15;
     sound.playDash();
-    spawnParticles(this, this.player.x, this.player.y, '#ffffff', 10, 145, 4);
+    spawnParticles(this, this.player.x, this.player.y, '#ffffff', 9, 145, 4);
   }
 
+  /**
+   * 未解锁蓄力冲锋流派前：按下左键/空格立刻触发干脆的轻跃封口；
+   * 解锁【发条蓄力破阵】天赋或结识【迷路老邮差】后：支持长按蓄力无敌冲锋！
+   */
   public startDashCharge(): void {
     if (
       this.phase !== 'playing' &&
@@ -468,6 +484,12 @@ export class GameWorld {
       return;
     }
     if (this.playerFrozenStatue || this.dashCd > 0 || this.chargeDashTimer > 0) return;
+
+    if (!this.isChargeDashUnlocked) {
+      this.triggerDash();
+      return;
+    }
+
     this.isChargingDash = true;
     this.chargeTime = 0;
     this.chargeFullNotified = false;
@@ -483,8 +505,11 @@ export class GameWorld {
     this.chargeFullNotified = false;
 
     if (this.dashCd > 0 || this.playerFrozenStatue) return;
-    if (held < this.chargeMinHold) this.triggerDash();
-    else this.triggerChargedDash(Math.max(0.18, ratio));
+    if (!this.isChargeDashUnlocked || held < this.chargeMinHold) {
+      this.triggerDash();
+    } else {
+      this.triggerChargedDash(Math.max(0.18, ratio));
+    }
   }
 
   public cancelDashCharge(): void {
@@ -494,7 +519,7 @@ export class GameWorld {
   }
 
   public triggerChargedDash(power: number): void {
-    if (this.dashCd > 0 || this.playerFrozenStatue) return;
+    if (!this.isChargeDashUnlocked || this.dashCd > 0 || this.playerFrozenStatue) return;
     const p = Math.max(0.18, Math.min(1, power));
     this.updateChargeAimDirection();
     this.playerVel.x = Math.cos(this.chargeAimAngle);
@@ -512,14 +537,14 @@ export class GameWorld {
     this.shakeMag = Math.max(this.shakeMag, 4 + p * 5);
 
     sound.playChargeRush(p);
-    spawnParticles(this, this.player.x, this.player.y, '#ffd166', Math.round(14 + p * 14), 210, 5);
+    spawnParticles(this, this.player.x, this.player.y, '#ffd166', Math.round(12 + p * 12), 200, 5);
     addPopup(
       this,
       this.player.x,
       this.player.y - 26,
-      p >= 0.92 ? '满蓄无敌冲锋！' : '蓄力无敌冲锋！',
+      p >= 0.92 ? '满蓄破阵冲锋！' : '蓄力破阵冲锋！',
       '#ffd166',
-      p >= 0.92 ? 1.25 : 1.05
+      p >= 0.92 ? 1.24 : 1.05
     );
   }
 
@@ -557,7 +582,6 @@ export class GameWorld {
   }
 
   public update(rawDt: number): void {
-    // 无论处于任何界面（含战败/选秀），震屏幅度始终立即衰减归零，绝不战败死抖！
     this.shakeMag = Math.max(0, this.shakeMag - rawDt * 36);
 
     if (
@@ -593,13 +617,26 @@ export class GameWorld {
       if (this.activeCds[k] > 0) this.activeCds[k] = Math.max(0, this.activeCds[k] - rawDt);
     }
 
+    // 篝火 5.5 秒熄灭复燃倒计时
+    for (const c of this.campfires) {
+      if (c.flareTimer > 0) c.flareTimer = Math.max(0, c.flareTimer - rawDt);
+      if (c.cooldown > 0) {
+        c.cooldown = Math.max(0, c.cooldown - dt);
+        if (c.cooldown === 0) {
+          c.flareTimer = 0.55;
+          spawnParticles(this, c.x, c.y, '#ff9f1c', 12, 130, 4.5);
+          addPopup(this, c.x, c.y - 26, '篝火复燃！', '#ffd166', 0.96);
+        }
+      }
+    }
+
     if (this.chargeDashTimer > 0) {
       this.chargeDashTimer = Math.max(0, this.chargeDashTimer - rawDt);
       if (this.chargeDashTimer === 0) this.chargeRamHitIds.clear();
     }
     if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - rawDt);
     if (this.isChargingDash) {
-      if (this.playerFrozenStatue || this.dashCd > 0) {
+      if (!this.isChargeDashUnlocked || this.playerFrozenStatue || this.dashCd > 0) {
         this.cancelDashCharge();
       } else {
         this.chargeTime += rawDt;
@@ -607,7 +644,7 @@ export class GameWorld {
         if (this.chargeRatio >= 1 && !this.chargeFullNotified) {
           this.chargeFullNotified = true;
           sound.playChargeFull();
-          spawnParticles(this, this.player.x, this.player.y, '#ffd166', 14, 150, 5);
+          spawnParticles(this, this.player.x, this.player.y, '#ffd166', 12, 140, 4.5);
         }
       }
     }
@@ -672,17 +709,11 @@ export class GameWorld {
     this.playerVel.y = Math.sin(this.playerAngle);
 
     let speed = (this.hasSenseActive('musicbox') ? 290 : 258) * this.getCurrentSpeedMultiplier();
-    if (this.chargeDashTimer > 0) {
-      speed *= 2.05 + this.chargeDashPower * 0.75;
-    } else if (this.dashTimer > 0) {
-      speed *= 1.85;
-    } else if (this.isChargingDash && this.chargeTime >= this.chargeMinHold) {
-      speed *= 0.56;
-    } else if (cursorDist < 32 && kx === 0 && ky === 0) {
-      speed *= Math.max(0.35, cursorDist / 32);
-    } else if (Math.abs(diff) > 1.15) {
-      speed *= 0.82;
-    }
+    if (this.chargeDashTimer > 0) speed *= 2.05 + this.chargeDashPower * 0.75;
+    else if (this.dashTimer > 0) speed *= 1.85;
+    else if (this.isChargingDash && this.chargeTime >= this.chargeMinHold) speed *= 0.56;
+    else if (cursorDist < 32 && kx === 0 && ky === 0) speed *= Math.max(0.35, cursorDist / 32);
+    else if (Math.abs(diff) > 1.15) speed *= 0.82;
     if (this.ghostSpeedTimer > 0) speed *= 1.34;
 
     const prevX = this.player.x;
@@ -691,20 +722,13 @@ export class GameWorld {
     this.player.y = Math.max(118, Math.min(602, this.player.y + this.playerVel.y * speed * dt));
 
     if (Math.hypot(this.player.x - prevX, this.player.y - prevY) > 2.5) {
-      this.skateTracks.push({
-        x1: prevX,
-        y1: prevY + 9,
-        x2: this.player.x,
-        y2: this.player.y + 9,
-        life: 1.05,
-      });
+      if (this.skateTracks.length >= MAX_SKATE_TRACKS) this.skateTracks.shift();
+      this.skateTracks.push({ x1: prevX, y1: prevY + 9, x2: this.player.x, y2: this.player.y + 9, life: 1.0 });
     }
 
     if (this.yarnBrokenTimer > 0) {
       this.yarnBrokenTimer -= dt;
-      if (this.yarnBrokenTimer <= 0) {
-        this.trail = [getPlayerSpoolAnchor(this.player, this.playerVel)];
-      }
+      if (this.yarnBrokenTimer <= 0) this.trail = [getPlayerSpoolAnchor(this.player, this.playerVel)];
       return;
     }
 
@@ -735,9 +759,9 @@ export class GameWorld {
       const dy = spool.y - ft.y;
       const d = Math.hypot(dx, dy);
       if (d < 22) {
-        this.killLengthBonus += ft.gainPx;
+        this.killLengthBonus = Math.min(MAX_KILL_LENGTH_BONUS, this.killLengthBonus + ft.gainPx);
         this.killSpeedPct = Math.min(48, this.killSpeedPct + ft.gainSpeedPct);
-        spawnParticles(this, spool.x, spool.y, ft.color, 5, 90, 3.5);
+        spawnParticles(this, spool.x, spool.y, ft.color, 4, 85, 3.5);
       } else {
         ft.x += (dx / d) * 690 * dt;
         ft.y += (dy / d) * 690 * dt;
@@ -792,6 +816,8 @@ export class GameWorld {
   private updateEnemiesAndLineTension(dt: number): void {
     const hasSculptor = this.knots.some((k) => k.companionId === 'sculptor');
     const hasForester = this.knots.some((k) => k.companionId === 'forester');
+    const hasPainter = this.knots.some((k) => k.companionId === 'painter');
+    const hasGrandpa = this.knots.some((k) => k.companionId === 'grandpa');
 
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
@@ -831,13 +857,15 @@ export class GameWorld {
         this.herWarmth = Math.max(15, this.herWarmth - 16 * dt);
       }
 
-      // 长按蓄力无敌冲锋撞飞沿途怪兽！
+      // 蓄力破阵流冲撞联动：可叠加画师染色 / 老人冰封！
       if (this.chargeDashTimer > 0 && dist(e, this.player) < e.radius + 26) {
         if (!this.chargeRamHitIds.has(e.id)) {
           this.chargeRamHitIds.add(e.id);
           const ramDmg = Math.round(26 + this.chargeDashPower * 38);
           e.hp -= ramDmg;
           e.flashTimer = 0.22;
+          if (hasPainter) e.paintMarked = true;
+          if (hasGrandpa) e.frozenTimer = Math.max(e.frozenTimer, 1.3);
           const knockMag = 320 + this.chargeDashPower * 180;
           const outX = e.x - this.player.x;
           const outY = e.y - this.player.y;
@@ -849,8 +877,8 @@ export class GameWorld {
           this.totalDamageDealt += ramDmg;
           if (e.hp <= 0) emitKillThreadGrowth(this, e);
           sound.playChargeImpact();
-          spawnParticles(this, e.x, e.y, '#ffd166', 10, 180, 4);
-          addPopup(this, e.x, e.y - 16, `冲撞 -${ramDmg}`, '#ffd166', 0.95);
+          spawnParticles(this, e.x, e.y, '#ffd166', 8, 170, 4);
+          addPopup(this, e.x, e.y - 16, `破阵冲撞 -${ramDmg}`, '#ffd166', 0.95);
         }
         continue;
       }
@@ -865,7 +893,6 @@ export class GameWorld {
         this.damagePlayerHeart();
       }
 
-      // 与红毛线的碰撞：普通怪擦线叠分；剪刀冰蟹受 5 秒金丝免剪保护与守林人克制！
       if (this.yarnBrokenTimer <= 0 && this.trail.length > 5) {
         for (let i = 0; i < this.trail.length - 4; i += 2) {
           if (distToSegment(e, this.trail[i], this.trail[i + 1]) < e.radius + 7) {
@@ -886,14 +913,13 @@ export class GameWorld {
                 e.vy = -(dy / d) * 340;
                 e.chargeTimer = 2.8;
                 if (e.hp <= 0) emitKillThreadGrowth(this, e);
-                addPopup(this, e.x, e.y - 16, '荆棘崩刃 -95!', '#90be6d', 1.0);
+                addPopup(this, e.x, e.y - 16, '荆棘崩刃 -95', '#90be6d', 1.0);
               } else if (this.yarnCutImmunityTimer > 0) {
-                // 5 秒防剪线豁免期：直接弹开剪刀冰蟹！
                 e.vx = -(dx / d) * 290;
                 e.vy = -(dy / d) * 290;
                 e.chargeTimer = 2.7;
                 sound.playGraze();
-                addPopup(this, e.x, e.y - 18, '金丝免剪弹开！', '#ffd166', 0.96);
+                addPopup(this, e.x, e.y - 18, '金丝免剪弹开', '#ffd166', 0.96);
               } else {
                 this.handleYarnSnapped(e);
               }
@@ -901,7 +927,7 @@ export class GameWorld {
             } else if (e.grazeCd <= 0) {
               e.grazeCd = 0.45;
               this.grazeBonusChips += 4;
-              spawnParticles(this, e.x, e.y, '#ffb703', 3, 85, 3);
+              spawnParticles(this, e.x, e.y, '#ffb703', 2, 80, 3);
             }
           }
         }
@@ -910,42 +936,28 @@ export class GameWorld {
     this.enemies = this.enemies.filter((e) => e.hp > 0);
   }
 
-  /** 红毛线被剪断：立刻激活整整 5.0 秒金丝免剪豁免期（5s 内绝不会被连续剪断！） */
   public handleYarnSnapped(cutter: Enemy): void {
     sound.playSnapBreak(false);
     this.yarnBrokenTimer = 0.38;
-    this.yarnCutImmunityTimer = 5.0; // 核心豁免：被剪一次后 5 秒内金丝护体绝不再断！
+    this.yarnCutImmunityTimer = 5.0;
     cutter.vx = -cutter.chargeDirX * 260;
     cutter.vy = -cutter.chargeDirY * 260;
     cutter.chargeTimer = 2.8;
     this.shakeMag = 7;
-    spawnParticles(this, cutter.x, cutter.y, '#ffd166', 22, 220, 5);
+    spawnParticles(this, cutter.x, cutter.y, '#ffd166', 16, 200, 5);
 
     const watchKnot = this.knots.find((k) => k.keepsakeId === 'watch');
     if (watchKnot) {
       const blastDmg = 260 * watchKnot.stars;
       for (const foe of this.enemies) {
+        if (foe.hp <= 0) continue;
         foe.hp -= blastDmg;
         foe.flashTimer = 0.2;
         if (foe.hp <= 0) emitKillThreadGrowth(this, foe);
       }
-      addPopup(
-        this,
-        this.player.x,
-        this.player.y - 30,
-        `时停断线反爆 ${Math.round(blastDmg)}! (获5s免剪)`,
-        '#72efdd',
-        1.35
-      );
+      addPopup(this, this.player.x, this.player.y - 30, `时停反爆 ${Math.round(blastDmg)} · 5s免剪`, '#72efdd', 1.3);
     } else {
-      addPopup(
-        this,
-        cutter.x,
-        cutter.y - 18,
-        '红线被剪！激活 5.0s 金丝免剪保护！',
-        '#ffd166',
-        1.08
-      );
+      addPopup(this, cutter.x, cutter.y - 18, '红线断落 · 获 5.0s 金丝免剪', '#ffd166', 1.05);
     }
     this.trail = [];
     this.onHudDirty?.();
@@ -966,32 +978,32 @@ export class GameWorld {
       }
     }
     sound.playSnapBreak(true);
-    spawnParticles(this, this.player.x, this.player.y, '#e84855', 24, 230, 6);
+    spawnParticles(this, this.player.x, this.player.y, '#e84855', 18, 210, 5.5);
 
     if (this.hearts <= 0) {
-      this.shakeMag = 0; // 战败瞬间清零震屏，彻底杜绝结算页一直抖动！
+      this.shakeMag = 0;
       this.phase = 'gameover';
     } else {
-      this.shakeMag = 10;
-      addPopup(this, this.player.x, this.player.y - 26, '-1 颗心', '#e84855', 1.3);
+      this.shakeMag = 9;
+      addPopup(this, this.player.x, this.player.y - 26, '-1 颗心', '#e84855', 1.25);
     }
     this.onHudDirty?.();
   }
 
   private updateProjectilesAndZones(dt: number): void {
     for (const p of this.projectiles) {
-      // 追踪火球与星弹自动微转向锁定最近怪物！
       if (p.homing && this.enemies.length > 0) {
         let nearest = this.enemies[0];
         let bestD = dist(p, nearest);
         for (const foe of this.enemies) {
+          if (foe.hp <= 0) continue;
           const d = dist(p, foe);
           if (d < bestD) {
             bestD = d;
             nearest = foe;
           }
         }
-        if (bestD < 420) {
+        if (bestD < 420 && nearest.hp > 0) {
           const spd = Math.hypot(p.vx, p.vy) || 340;
           const desired = Math.atan2(nearest.y - p.y, nearest.x - p.x);
           const cur = Math.atan2(p.vy, p.vx);
@@ -1012,7 +1024,7 @@ export class GameWorld {
           p.life = 0;
           if (e.hp <= 0) {
             emitKillThreadGrowth(this, e);
-            spawnParticles(this, e.x, e.y, p.color, 10, 150, 4);
+            spawnParticles(this, e.x, e.y, p.color, 7, 140, 4);
           }
           break;
         }
@@ -1041,7 +1053,7 @@ export class GameWorld {
       v.warmth = Math.min(100, v.warmth + (nearLantern ? 14 : -2.4) * dt);
       if (v.warmth <= 0) {
         v.frozenLost = true;
-        addPopup(this, v.x, v.y - 20, '伙伴冰晶失温…', '#90e0ef', 1.0);
+        addPopup(this, v.x, v.y - 20, '旅人冰晶失温…', '#90e0ef', 1.0);
       }
     }
   }
@@ -1097,7 +1109,7 @@ export class GameWorld {
         this.enemies = [];
         this.spawnTelegraphs = [];
         this.trail = [getPlayerSpoolAnchor(this.player, this.playerVel)];
-        addPopup(this, 640, 230, '极寒降临！红围巾被冻短——绕她闭合最后一个守护圆圈！', '#ffd166', 1.32);
+        addPopup(this, 640, 230, '长夜压境！红围巾被冻短——绕她织完最后的守护圆环！', '#ffd166', 1.3);
         this.onHudDirty?.();
       } else {
         if (this.rescuedQueue.length === 0) {
@@ -1115,7 +1127,7 @@ export class GameWorld {
   private completeFinaleSacrificeKnot(closed: { polygon: Vec2[]; centroid: Vec2 }): void {
     this.playerFrozenStatue = true;
     this.shakeMag = 0;
-    this.paintedZones.push({
+    pushPaintedZone(this, {
       polygon: closed.polygon,
       centroid: closed.centroid,
       createdAt: performance.now(),
@@ -1125,7 +1137,7 @@ export class GameWorld {
       alpha: 1,
     });
     sound.playRescueChime();
-    spawnParticles(this, this.herPos.x, this.herPos.y, '#ffd166', 45, 220, 6);
+    spawnParticles(this, this.herPos.x, this.herPos.y, '#ffd166', 32, 200, 6);
     this.onHudDirty?.();
   }
 
@@ -1136,7 +1148,7 @@ export class GameWorld {
     this.bodyKeepsakes = new Set(ALL_KEEPSAKE_IDS);
     this.syncAudioSense();
     const heartPoly = generateHeartPolygon(640, 355, 19.5);
-    this.paintedZones.push({
+    pushPaintedZone(this, {
       polygon: heartPoly,
       centroid: { x: 640, y: 355 },
       createdAt: performance.now(),
@@ -1146,9 +1158,9 @@ export class GameWorld {
       alpha: 1,
     });
     sound.playLoopSnap(7, true);
-    this.shakeMag = 14;
-    spawnParticles(this, 640, 360, '#ff5d8f', 90, 360, 8);
-    addPopup(this, 640, 330, 'LESS THAN THREE <3', '#ffd166', 2.0, '万众归还 · 黎明破晓！');
+    this.shakeMag = 12;
+    spawnParticles(this, 640, 360, '#ff5d8f', 60, 320, 7);
+    addPopup(this, 640, 330, 'LESS THAN THREE <3', '#ffd166', 1.9, '万众归还 · 黎明破晓');
     this.onHudDirty?.();
   }
 
@@ -1189,7 +1201,6 @@ export class GameWorld {
       if (dist({ x, y }, this.player) >= 255) break;
     }
 
-    // 限制同屏最多 2 只剪刀冰蟹，绝不扎堆恶心玩家！
     const activeCrabs =
       this.enemies.filter((e) => e.kind === 'scissor_crab').length +
       this.spawnTelegraphs.filter((t) => t.kind === 'scissor_crab').length;
@@ -1210,7 +1221,7 @@ export class GameWorld {
 
   private materializeEnemy(tg: SpawnTelegraph): void {
     const cfg = this.getWaveBalanceConfig(this.wave);
-    spawnParticles(this, tg.x, tg.y, tg.kind === 'scissor_crab' ? '#ff4d6d' : '#caf0f8', 9, 130, 4);
+    spawnParticles(this, tg.x, tg.y, tg.kind === 'scissor_crab' ? '#ff4d6d' : '#caf0f8', 7, 120, 4);
     const baseHp = tg.kind === 'scissor_crab' ? 76 : tg.kind === 'wisp' ? 32 : 36;
     const baseSpd = tg.kind === 'wisp' ? 84 : tg.kind === 'scissor_crab' ? 62 : 68;
     this.enemies.push({

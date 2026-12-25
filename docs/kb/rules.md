@@ -13,6 +13,8 @@
 - **不要**在战斗进行阶段（`playing` / `finale_p1`）允许点击左上角护符牌调序；**改为**仅在非战斗整备阶段（如 `draft`）允许护符换位或按住 `Shift` 互换镶嵌信物。
 - **不要**在 `GameWorld.update(rawDt)` 的非战斗阶段早退 `return` 之后才衰减 `shakeMag`，也不要在 `gameover` 态继续施加画布随机抖动偏移；**改为**在 `update()` 最顶部无条件衰减 `shakeMag` 并在进入 `gameover` / `victory` / `draft` 时将 `shakeMag` 归零。
 - **不要**用 `ctx.setLineDash` 虚线渲染红毛线围巾；**改为**在 `CanvasRenderer.drawBraidedWoolScarfAndPlaques()` 中沿法线计算双股正弦交织麻花毛线股（Strand A/B）与末端三股毛线流苏尾穗。
+- **不要**让 `particles`、`projectiles`、`paintedZones`、`skateTracks` 无上限增长，也不要在弹幕循环内大量使用 `ctx.shadowBlur` 或在主画布直接调用 `destination-out`；**改为**使用 `CAPS` 硬上限、独立离屏 `nightCanvas` 与双层半透明晕光，防止浏览器 GPU 崩溃闪退。
+- **不要**让篝火被红毛线圈住时无冷却无限连触发，也不要把「长按蓄力无敌冲锋」做成开局白送技能；**改为**篝火触发后熄灭冒烟 `5.5s` 冷却复燃，蓄力无敌冲锋仅通过【迷路老邮差】或篝火流派天赋解锁。
 
 ## Git / Worktree / 环境运行禁忌
 - **不要**在同一个工作目录反复 `git checkout` 切分支导致多 Agent 相互踩踏；**改为**用 `npm run wt:new <branch>` 在 `../WEIPAI-worktrees/` 创建独立工作树并按四赛道分工（见 `docs/GIT_PARALLEL_WORKFLOW.md`）。

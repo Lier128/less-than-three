@@ -279,7 +279,6 @@ body {
   color: #8c3b16;
 }
 
-/* 底部 1~8 主动信物道具栏（带按键标签、技能短名与实时冷却蒙版！） */
 .hud-bottom-bar {
   position: absolute;
   bottom: 10px;
@@ -288,6 +287,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
+  z-index: 25;
 }
 
 .hotbar-slots {
@@ -365,6 +365,9 @@ body {
   color: #ffd166;
   border: 2px solid #eca95d;
   border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .keycap-hint {
@@ -380,6 +383,12 @@ body {
   transition: background 0.12s, color 0.12s;
 }
 
+.keycap-hint.unlocked {
+  background: #fff0c2;
+  border-color: #b85d19;
+  color: #7a2e0e;
+}
+
 .keycap-hint.charging {
   background: #ffd166;
   color: #3e1f14;
@@ -392,14 +401,14 @@ body {
 
 .hover-tooltip {
   position: absolute;
-  bottom: 74px;
+  bottom: 76px;
   left: 50%;
   transform: translateX(-50%);
   width: 470px;
   padding: 9px 14px;
   font-size: 12px;
   line-height: 1.45;
-  z-index: 30;
+  z-index: 35;
   pointer-events: none;
 }
 
@@ -409,26 +418,101 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(12, 16, 28, 0.62);
+  background: rgba(12, 16, 28, 0.56);
   pointer-events: auto;
   z-index: 20;
 }
 
-.title-card {
-  width: 560px;
-  padding: 24px 28px;
+.modal-backdrop.light-veil {
+  background: rgba(12, 16, 28, 0.24);
+}
+
+/* ===== Nano Banana 16-bit 手绘像素艺术弹窗容器 ===== */
+.banana-modal {
+  position: relative;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+  filter: drop-shadow(0 16px 32px rgba(0, 0, 0, 0.72));
+  color: #3e1f14;
+  pointer-events: auto;
+}
+
+/* 1. 主菜单雪夜信使卷轴框 (760x579 -> 680x518) */
+.banana-title-modal {
+  width: 680px;
+  height: 518px;
+  padding: 256px 78px 46px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   text-align: center;
 }
 
+/* 2. 战败熄灯冰晶胡桃框 (760x617 -> 670x544) */
+.banana-defeat-modal {
+  width: 670px;
+  height: 544px;
+  padding: 266px 60px 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+}
+
+/* 3. 破晓凯旋花冠木框 (760x587 -> 670x518) */
+.banana-victory-modal {
+  width: 670px;
+  height: 518px;
+  padding: 250px 62px 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+}
+
+/* 4. 林间篝火热可可整备框 (890x528 -> 840x498，偏上停靠不遮底部1~8栏！) */
+.banana-campfire-modal {
+  width: 840px;
+  height: 498px;
+  margin-bottom: 58px;
+  padding: 136px 56px 40px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
 .logo-title {
-  font-size: 35px;
+  font-size: 31px;
   font-weight: 900;
   color: #3e1f14;
   margin: 0;
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 0 #fff7e2;
 }
 
 .logo-heart {
-  color: #e84855;
+  color: #d94350;
+}
+
+.poetic-quote {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #5b341e;
+  margin: 0;
+}
+
+.controls-ribbon {
+  background: rgba(198, 125, 59, 0.18);
+  border: 1.5px solid rgba(140, 75, 32, 0.45);
+  border-radius: 5px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  color: #4f2a15;
+  width: 100%;
 }
 
 .oak-btn {
@@ -436,160 +520,98 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 9px 16px;
-  margin: 4px;
-  background: #c67d3b;
+  padding: 8px 16px;
+  margin: 0 4px;
+  background: linear-gradient(180deg, #d89048 0%, #b56a29 100%);
   color: #fff9eb;
   font-weight: 900;
   font-size: 13px;
-  border: 2px solid #3e1f14;
-  box-shadow: inset 0 2px 0 #eca95d, 0 3px 0 #3e1f14;
+  border: 2.5px solid #3e1f14;
+  box-shadow: inset 0 2px 0 #f4bc74, 0 3px 0 #3e1f14;
   border-radius: 6px;
   cursor: pointer;
   transition: transform 0.1s, filter 0.12s;
 }
 
 .oak-btn:hover {
-  filter: brightness(1.08);
+  filter: brightness(1.07);
   transform: translateY(-1px);
 }
 
 .oak-btn.primary {
-  background: #d94350;
-  box-shadow: inset 0 2px 0 #ff8fa3, 0 3px 0 #3e1f14;
+  background: linear-gradient(180deg, #e55360 0%, #bf3240 100%);
+  box-shadow: inset 0 2px 0 #ff9aa3, 0 3px 0 #3e1f14;
 }
 
 .oak-btn.secondary {
-  background: #5c7a58;
-  box-shadow: inset 0 2px 0 #90be6d, 0 3px 0 #3e1f14;
+  background: linear-gradient(180deg, #6b8e63 0%, #4c6c46 100%);
+  box-shadow: inset 0 2px 0 #a3c997, 0 3px 0 #3e1f14;
 }
 
-.draft-card {
-  width: 780px;
-  padding: 16px 20px;
-  margin-bottom: 62px;
-}
-
-.draft-header {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  border-bottom: 2px dashed #c67d3b;
-  padding-bottom: 9px;
-  margin-bottom: 9px;
-}
-
-.portrait-box {
-  width: 60px;
-  height: 60px;
-  background: #3e1f14;
-  border: 3px solid #eca95d;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+.oak-btn.talent {
+  background: linear-gradient(180deg, #e09f3e 0%, #b36b18 100%);
+  color: #2b160e;
+  box-shadow: inset 0 2px 0 #ffe09e, 0 3px 0 #3e1f14;
 }
 
 .awaken-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 7px;
-  margin-bottom: 10px;
+  margin: 6px 0;
 }
 
 .awaken-option-card {
-  background: linear-gradient(180deg, #fff8e6 0%, #ead1a2 100%);
-  border: 2px solid #3e1f14;
-  box-shadow: inset 0 1px 0 #ffffff;
-  border-radius: 6px;
+  background: linear-gradient(180deg, #fff9ea 0%, #edd5a8 100%);
+  border: 2px solid #5c3318;
+  border-radius: 5px;
   padding: 6px 8px;
   cursor: pointer;
   text-align: left;
-  transition: transform 0.1s, background 0.12s;
+  transition: transform 0.1s, border-color 0.12s, background 0.12s;
 }
 
 .awaken-option-card:hover {
   transform: translateY(-2px);
-  background: #ffe7a8;
+  background: #ffe9b3;
   border-color: #d94350;
-}
-
-/* 精美手账风战败 / 胜利远征纪念牌 */
-.chronicle-card {
-  width: 590px;
-  overflow: hidden;
-  padding: 0;
-  text-align: center;
-}
-
-.chronicle-banner {
-  padding: 18px 24px 14px;
-  color: #fff8e7;
-  border-bottom: 3px solid #3e1f14;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-
-.chronicle-banner.defeat {
-  background: linear-gradient(180deg, #22304a 0%, #344966 100%);
-}
-
-.chronicle-banner.victory {
-  background: linear-gradient(180deg, #9e2a2b 0%, #d94350 100%);
-}
-
-.chronicle-emblem {
-  width: 64px;
-  height: 64px;
-  background: rgba(20, 14, 18, 0.55);
-  border: 3px solid #eca95d;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-}
-
-.chronicle-body {
-  padding: 16px 24px 20px;
 }
 
 .stat-ledger-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
-  margin: 10px 0 12px;
+  width: 100%;
+  margin: 4px 0;
 }
 
 .stat-tile {
-  background: #ead2a4;
-  border: 2px solid #8c4b20;
-  border-radius: 6px;
-  padding: 7px 6px;
+  background: rgba(198, 125, 59, 0.16);
+  border: 1.5px solid #8c5a32;
+  border-radius: 5px;
+  padding: 5px 4px;
 }
 
 .stat-tile-val {
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 900;
   color: #8c2f1b;
 }
 
 .stat-tile-lbl {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   color: #5c381c;
 }
 
-.tip-ribbon {
-  background: #e5ca96;
-  border-left: 4px solid #c67d3b;
-  border-radius: 4px;
-  padding: 8px 12px;
-  font-size: 12px;
-  text-align: left;
-  line-height: 1.5;
-  margin-bottom: 14px;
+.finale-whisper-bar {
+  position: absolute;
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 22px;
+  pointer-events: auto;
+  cursor: pointer;
+  text-align: center;
+  z-index: 30;
 }

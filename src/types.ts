@@ -28,12 +28,14 @@ export interface KeepsakeDef {
   slotKey: number;
   name: string;
   icon: string;
-  activeSkillName: string; // 留在底部 1~8 栏时可按键/点击释放的主动道具技！
+  activeSkillName: string;
   activeSkillCd: number;
   activeSkillDesc: string;
   bodyPerkTitle: string;
   bodyPerkDesc: string;
   lossPreviewDesc: string;
+  memoryNote?: string;
+  lossShortTag?: string;
   knotModTitle: string;
   knotModDesc: string;
 }
@@ -132,6 +134,8 @@ export interface CampfireProp {
   y: number;
   radius: number;
   flareTimer: number;
+  cooldown: number; // > 0 时火堆熄灭冒烟，倒计时归零复燃！
+  maxCooldown: number;
 }
 
 export interface PaintedLoopZone {

@@ -93,16 +93,19 @@ export function drawTopDownCourier(
     ctx.fillRect(-10, -5, 20, 10);
     ctx.strokeRect(-10, -5, 20, 10);
 
-    // 饱满缠绕的鲜红毛线滚筒（随滑行滚动条纹！）
-    ctx.fillStyle = '#e84855';
+    // 饱满缠绕的鲜红毛线滚筒（与手织红绒围巾同色系，随滑行滚动斜向缠绕纹！）
+    ctx.fillStyle = '#cf273c';
+    ctx.strokeStyle = '#4d121d';
     ctx.fillRect(-7, -6, 14, 12);
     ctx.strokeRect(-7, -6, 14, 12);
+    ctx.fillStyle = '#f24e62';
+    ctx.fillRect(-6, -5, 12, 5);
     const spinOffset = ((timeSec * 18) % 6) - 3;
-    ctx.strokeStyle = '#ffd6dd';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = '#ffd9df';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(-5, spinOffset);
-    ctx.lineTo(5, spinOffset);
+    ctx.moveTo(-5.5, spinOffset - 1);
+    ctx.lineTo(5.5, spinOffset + 1);
     ctx.stroke();
     ctx.restore();
   };
@@ -316,42 +319,56 @@ export function drawTopDownEnemy(
 
 /**
  * 绘制高俯视角【冰封求救伙伴晶柱】+ 脚下金色绕圈引导环
+ * 当红毛线靠近环抱（isEmbraced=true）时：停止发抖、晶柱泛起暖粉心光并飘出像素爱心！
  */
 export function drawTopDownFrozenVillager(
   ctx: CanvasRenderingContext2D,
   v: TrappedVillager,
   companionName: string,
-  timeSec: number
+  timeSec: number,
+  isEmbraced = false
 ): void {
   ctx.save();
   ctx.translate(v.x, v.y);
+
+  // 被红毛线贴近环抱时：提前泛开温柔暖光圈
+  if (isEmbraced) {
+    const glow = ctx.createRadialGradient(0, 0, 8, 0, 0, 44);
+    glow.addColorStop(0, 'rgba(255, 195, 110, 0.42)');
+    glow.addColorStop(0.6, 'rgba(255, 117, 143, 0.22)');
+    glow.addColorStop(1, 'rgba(255, 117, 143, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // 外圈金色呼吸虚线引导环（一眼看懂“绕我画一圈破冰救人”）
   const ringR = 36 + Math.sin(timeSec * 5) * 3;
   ctx.beginPath();
   ctx.arc(0, 0, ringR, 0, Math.PI * 2);
   ctx.setLineDash([9, 6]);
-  ctx.strokeStyle = '#ffd166';
-  ctx.lineWidth = 2.8;
+  ctx.strokeStyle = isEmbraced ? '#ff8fa3' : '#ffd166';
+  ctx.lineWidth = isEmbraced ? 3.2 : 2.8;
   ctx.stroke();
   ctx.setLineDash([]);
 
   // 体温进度实心弧
   ctx.beginPath();
   ctx.arc(0, 0, 27, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * v.warmth) / 100);
-  ctx.strokeStyle = v.warmth > 38 ? '#ff9f1c' : '#ff4d6d';
+  ctx.strokeStyle = isEmbraced ? '#ffd166' : v.warmth > 38 ? '#ff9f1c' : '#ff4d6d';
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
-  // 俯视冬装伙伴小人 + 半透明六角求救冰晶罩
-  const shiver = Math.sin(timeSec * 30) * 1.3;
+  // 俯视冬装伙伴小人（被红围巾护住时不再瑟瑟发抖！）
+  const shiver = isEmbraced ? 0 : Math.sin(timeSec * 30) * 1.3;
   fillPixelCircle(ctx, shiver, 2, 12, '#3e1f14');
   fillPixelCircle(ctx, shiver, 2, 10, '#e09f3e');
   fillPixelCircle(ctx, shiver, -3, 7, '#f6e3ba');
 
-  // 半透明冰封棱柱罩
-  ctx.fillStyle = 'rgba(144, 224, 239, 0.38)';
-  ctx.strokeStyle = '#caf0f8';
+  // 半透明冰封棱柱罩（被围巾温暖时渐融透暖）
+  ctx.fillStyle = isEmbraced ? 'rgba(255, 224, 195, 0.30)' : 'rgba(144, 224, 239, 0.38)';
+  ctx.strokeStyle = isEmbraced ? '#ffd6dd' : '#caf0f8';
   ctx.lineWidth = 2;
   ctx.beginPath();
   for (let i = 0; i < 6; i++) {
@@ -365,47 +382,57 @@ export function drawTopDownFrozenVillager(
   ctx.fill();
   ctx.stroke();
 
-  // 像素图标徽章与清晰用途说明牌
+  // 像素图标徽章（被红围巾环抱时右侧额外浮起一颗跳动像素红心！）
   const iconCanvas = getPixelIconCanvas(v.companionId, 2);
   ctx.drawImage(iconCanvas, -12, -46, 24, 24);
+  if (isEmbraced) {
+    const floatY = -52 - Math.abs(Math.sin(timeSec * 5)) * 5;
+    ctx.drawImage(getPixelIconCanvas('heart', 2), 10, floatY, 18, 18);
+  }
 
   ctx.fillStyle = 'rgba(43, 22, 14, 0.92)';
-  ctx.strokeStyle = '#eca95d';
+  ctx.strokeStyle = isEmbraced ? '#ff8fa3' : '#eca95d';
   ctx.lineWidth = 2;
-  ctx.fillRect(-62, 24, 124, 22);
-  ctx.strokeRect(-62, 24, 124, 22);
-  ctx.fillStyle = '#fff3b0';
+  ctx.fillRect(-66, 24, 132, 22);
+  ctx.strokeRect(-66, 24, 132, 22);
+  ctx.fillStyle = isEmbraced ? '#ffd6dd' : '#fff3b0';
   ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`绕圈破冰 ➔ ${companionName}参战`, 0, 39);
+  ctx.fillText(
+    isEmbraced ? `闭合围巾 ➔ 拥抱救出${companionName}` : `绕圈破冰 ➔ ${companionName}参战`,
+    0,
+    39
+  );
 
   ctx.restore();
 }
 
 /**
- * 绘制高俯视角【圆环石砌篝火坑】+ 红线靠近时的借火共鸣电弧提示
+ * 绘制高俯视角【圆环石砌篝火坑】：
+ * - cooldown <= 0：熊熊燃烧就绪态（红线靠近拉出火焰引线提示）
+ * - cooldown > 0：喷发后熄灭余烬冒烟态 + 清晰的琥珀色复燃倒计时进度环！
  */
 export function drawTopDownCampfire(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   flareTimer: number,
+  cooldown: number,
+  maxCooldown: number,
   nearTrailPoint: Vec2 | null,
   timeSec: number
 ): void {
   ctx.save();
   ctx.translate(x, y);
 
-  // 若玩家红毛线滑到篝火附近，自动拉出一条噼啪跳动的火焰连线 + 直觉提示！
-  if (nearTrailPoint) {
+  const isExtinguished = cooldown > 0;
+
+  if (!isExtinguished && nearTrailPoint) {
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(nearTrailPoint.x - x, nearTrailPoint.y - y);
-    ctx.setLineDash([6, 4]);
     ctx.strokeStyle = '#ff9f1c';
-    ctx.shadowColor = '#ff5400';
-    ctx.shadowBlur = 12;
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.restore();
@@ -413,30 +440,45 @@ export function drawTopDownCampfire(
     ctx.fillStyle = 'rgba(43, 22, 14, 0.92)';
     ctx.strokeStyle = '#ff9f1c';
     ctx.lineWidth = 2;
-    ctx.fillRect(-68, -48, 136, 21);
-    ctx.strokeRect(-68, -48, 136, 21);
+    ctx.fillRect(-66, -48, 132, 21);
+    ctx.strokeRect(-66, -48, 132, 21);
     ctx.fillStyle = '#ffd166';
     ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('包入圈内：引爆火海 ×1.5', 0, -34);
+    ctx.fillText('圈入篝火：引爆烈焰火雨', 0, -34);
   }
 
-  // 暖橘呼吸地面火圈虚线
-  ctx.beginPath();
-  ctx.arc(0, 0, 31 + Math.sin(timeSec * 6) * 2, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(255, 159, 28, 0.45)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  // 外圈呼吸光环（燃烧中）或复燃倒计时圆弧（熄灭冷却中）
+  if (isExtinguished) {
+    const progress = 1 - cooldown / Math.max(0.1, maxCooldown);
+    ctx.beginPath();
+    ctx.arc(0, 0, 29, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(130, 140, 155, 0.35)';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 29, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+    ctx.strokeStyle = '#eca95d';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(0, 0, 31 + Math.sin(timeSec * 6) * 2, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 159, 28, 0.52)';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+  }
 
   // 俯视一圈鹅卵石火塘
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     fillPixelCircle(ctx, Math.cos(a) * 17, Math.sin(a) * 15, 5.5, '#2b160e');
-    fillPixelCircle(ctx, Math.cos(a) * 17, Math.sin(a) * 15, 4.0, '#7f7979');
+    fillPixelCircle(ctx, Math.cos(a) * 17, Math.sin(a) * 15, 4.0, isExtinguished ? '#5c6068' : '#7f7979');
   }
 
-  // 俯视交叉木柴
-  ctx.strokeStyle = '#6f3b18';
+  // 俯视交叉木柴（熄灭时变焦黑炭木）
+  ctx.strokeStyle = isExtinguished ? '#332d2b' : '#6f3b18';
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.moveTo(-11, -9);
@@ -445,12 +487,34 @@ export function drawTopDownCampfire(
   ctx.lineTo(-11, 9);
   ctx.stroke();
 
-  // 俯视多层跳动像素火苗心
-  const s = flareTimer > 0 ? 1.35 : 1 + Math.sin(timeSec * 14) * 0.1;
-  ctx.scale(s, s);
-  fillPixelCircle(ctx, 0, 0, 12, '#ff5400');
-  fillPixelCircle(ctx, Math.sin(timeSec * 18) * 1.5, -1, 8.5, '#ff9f1c');
-  fillPixelCircle(ctx, 0, 0, 4.5, '#fff3b0');
+  if (isExtinguished) {
+    // 熄灭后的暗红星火余烬 + 袅袅上升的像素青烟 + 复燃倒计时文字
+    fillPixelCircle(ctx, 0, 0, 5.5, '#4a2b22');
+    fillPixelCircle(ctx, Math.sin(timeSec * 5) * 1.5, 0, 2.5, '#b84a27');
+
+    for (let s = 0; s < 3; s++) {
+      const phase = (timeSec * 0.9 + s * 0.33) % 1;
+      const sx = Math.sin(timeSec * 3 + s * 2) * 5;
+      const sy = -6 - phase * 22;
+      ctx.fillStyle = `rgba(210, 218, 228, ${(1 - phase) * 0.45})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.5 + phase * 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = 'rgba(26, 22, 24, 0.85)';
+    ctx.fillRect(-30, 22, 60, 17);
+    ctx.fillStyle = '#e5ca96';
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${cooldown.toFixed(1)}s 复燃`, 0, 34);
+  } else {
+    const s = flareTimer > 0 ? 1.32 : 1 + Math.sin(timeSec * 14) * 0.1;
+    ctx.scale(s, s);
+    fillPixelCircle(ctx, 0, 0, 12, '#ff5400');
+    fillPixelCircle(ctx, Math.sin(timeSec * 18) * 1.5, -1, 8.5, '#ff9f1c');
+    fillPixelCircle(ctx, 0, 0, 4.5, '#fff3b0');
+  }
 
   ctx.restore();
 }

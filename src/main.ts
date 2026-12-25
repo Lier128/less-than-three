@@ -49,9 +49,16 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('keydown', (e) => {
     world.keys.add(e.code);
-    if (e.code === 'Space') {
-      e.preventDefault();
-      if (!e.repeat) world.startDashCharge();
+    if (e.code === 'Space' || e.code === 'Enter') {
+      if (world.phase === 'finale_p2_knot' && world.playerFrozenStatue) {
+        e.preventDefault();
+        world.triggerFinaleHeartSupernova();
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!e.repeat) world.startDashCharge();
+      }
     } else if (e.code === 'KeyE') {
       world.triggerLightningClose();
     } else if (e.code.startsWith('Digit')) {

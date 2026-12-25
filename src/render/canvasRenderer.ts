@@ -14,6 +14,8 @@ import {
 
 export class CanvasRenderer {
   private ctx: CanvasRenderingContext2D;
+  private nightCanvas: HTMLCanvasElement;
+  private nightCtx: CanvasRenderingContext2D;
   private width = 1280;
   private height = 720;
 
@@ -21,13 +23,17 @@ export class CanvasRenderer {
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Canvas 2D context unavailable');
     this.ctx = context;
+
+    this.nightCanvas = document.createElement('canvas');
+    this.nightCanvas.width = this.width;
+    this.nightCanvas.height = this.height;
+    this.nightCtx = this.nightCanvas.getContext('2d')!;
   }
 
   public render(world: GameWorld, timeSec: number): void {
     const ctx = this.ctx;
     ctx.save();
 
-    // 仅在战斗进行中允许微震屏，战败/结算态绝对静止不抖动！
     const allowShake =
       world.phase === 'playing' ||
       world.phase === 'finale_p1' ||
@@ -70,8 +76,6 @@ export class CanvasRenderer {
     }
 
     this.drawCampfiresAndVillagers(world, timeSec);
-
-    // 真·立体双股麻花交织红毛线（带流苏尾穗、5s免剪金丝护盾与木雕护符吊牌！）
     this.drawBraidedWoolScarfAndPlaques(world, timeSec, !hasLight);
 
     const foeTarget = world.isFinale ? world.herPos : world.player;
@@ -79,9 +83,7 @@ export class CanvasRenderer {
       drawTopDownEnemy(ctx, e, foeTarget, timeSec, hasColor);
     }
 
-    // 绘制蓄力冲锋瞄准环/残影 + 360° 俯视角信使
     this.drawChargeVfxAndCourier(world, timeSec);
-
     this.drawFlyingThreads(world);
     this.drawProjectilesAndParticles(world);
     this.drawBalatroPopups(world, timeSec);
@@ -109,7 +111,7 @@ export class CanvasRenderer {
     ctx.save();
     ctx.lineWidth = 1.5;
     for (const st of world.skateTracks) {
-      ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(0.42, st.life * 0.36)})`;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(0.4, st.life * 0.35)})`;
       ctx.beginPath();
       ctx.moveTo(st.x1 - 3, st.y1);
       ctx.lineTo(st.x2 - 3, st.y2);
@@ -125,42 +127,48 @@ export class CanvasRenderer {
     for (const sw of world.shockwaves) {
       const alpha = Math.max(0, sw.life / sw.maxLife);
       ctx.save();
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = alpha * 0.36;
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
       ctx.strokeStyle = sw.color;
-      ctx.shadowColor = sw.color;
-      ctx.shadowBlur = 18;
-      ctx.lineWidth = 6 * alpha + 2;
+      ctx.lineWidth = 14 * alpha + 4;
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 4 * alpha + 1.5;
       ctx.stroke();
       ctx.restore();
     }
   }
 
   private drawNightDarknessOverlay(world: GameWorld): void {
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.fillStyle = 'rgba(13, 18, 34, 0.72)';
-    ctx.fillRect(0, 0, this.width, this.height);
+    const nctx = this.nightCtx;
+    nctx.clearRect(0, 0, this.width, this.height);
+    nctx.globalCompositeOperation = 'source-over';
+    nctx.fillStyle = 'rgba(13, 18, 34, 0.72)';
+    nctx.fillRect(0, 0, this.width, this.height);
 
-    ctx.globalCompositeOperation = 'destination-out';
+    nctx.globalCompositeOperation = 'destination-out';
     const punchLight = (x: number, y: number, r: number, strength = 0.88) => {
-      const g = ctx.createRadialGradient(x, y, r * 0.12, x, y, r);
+      const g = nctx.createRadialGradient(x, y, r * 0.12, x, y, r);
       g.addColorStop(0, `rgba(0,0,0,${strength})`);
       g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+      nctx.fillStyle = g;
+      nctx.beginPath();
+      nctx.arc(x, y, r, 0, Math.PI * 2);
+      nctx.fill();
     };
 
     punchLight(world.player.x, world.player.y, 145, 0.92);
     if (world.isFinale) punchLight(world.herPos.x, world.herPos.y, 150, 0.95);
-    for (const c of world.campfires) punchLight(c.x, c.y, 160, 0.92);
-    for (let i = 0; i < world.trail.length; i += 4) {
+    for (const c of world.campfires) {
+      if (c.cooldown <= 0) punchLight(c.x, c.y, 160, 0.92);
+    }
+    for (let i = 0; i < world.trail.length; i += 6) {
       punchLight(world.trail[i].x, world.trail[i].y, 68, 0.56);
     }
-    ctx.restore();
+
+    this.ctx.drawImage(this.nightCanvas, 0, 0);
   }
 
   private drawClippedColorfulLoopZones(
@@ -172,7 +180,7 @@ export class CanvasRenderer {
     for (const z of world.paintedZones) {
       if (z.polygon.length < 3 || z.alpha <= 0.02) continue;
       ctx.save();
-      ctx.globalAlpha = Math.min(1, z.alpha * 1.15);
+      ctx.globalAlpha = Math.min(1, z.alpha * 1.12);
       ctx.beginPath();
       ctx.moveTo(z.polygon[0].x, z.polygon[0].y);
       for (let i = 1; i < z.polygon.length; i++) ctx.lineTo(z.polygon[i].x, z.polygon[i].y);
@@ -182,19 +190,19 @@ export class CanvasRenderer {
       if (colorBg) ctx.drawImage(colorBg, 0, 0, this.width, this.height);
       const g = ctx.createRadialGradient(z.centroid.x, z.centroid.y, 10, z.centroid.x, z.centroid.y, 240);
       if (z.isFireZone) {
-        g.addColorStop(0, 'rgba(255, 195, 75, 0.50)');
-        g.addColorStop(0.6, 'rgba(255, 84, 0, 0.34)');
-        g.addColorStop(1, 'rgba(255, 209, 102, 0.16)');
+        g.addColorStop(0, 'rgba(255, 195, 75, 0.48)');
+        g.addColorStop(0.6, 'rgba(255, 84, 0, 0.30)');
+        g.addColorStop(1, 'rgba(255, 209, 102, 0.14)');
       } else {
-        g.addColorStop(0, 'rgba(255, 105, 155, 0.36)');
-        g.addColorStop(0.5, 'rgba(100, 223, 223, 0.28)');
-        g.addColorStop(1, 'rgba(255, 209, 102, 0.18)');
+        g.addColorStop(0, 'rgba(255, 105, 155, 0.34)');
+        g.addColorStop(0.5, 'rgba(100, 223, 223, 0.25)');
+        g.addColorStop(1, 'rgba(255, 209, 102, 0.16)');
       }
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, this.width, this.height);
 
       ctx.strokeStyle = z.isFireZone ? '#ff9f1c' : '#ff758f';
-      ctx.lineWidth = 5 + Math.sin(timeSec * 12) * 1.2;
+      ctx.lineWidth = 4.5 + Math.sin(timeSec * 12) * 1.0;
       ctx.stroke();
       ctx.restore();
     }
@@ -222,7 +230,7 @@ export class CanvasRenderer {
       ctx.stroke();
 
       ctx.fillStyle = isElite ? '#ffccd5' : '#caf0f8';
-      ctx.font = '900 14px monospace';
+      ctx.font = '900 13px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(isElite ? '!!剪蟹' : '!', 0, 0);
@@ -234,9 +242,9 @@ export class CanvasRenderer {
     const ctx = this.ctx;
     ctx.save();
     let targetX = 640;
-    let targetY = 220;
+    let targetY = 215;
     let r = 74;
-    let msg = '① 绕怪群滑一圈首尾相撞 ➔ 绞杀吸取毛线变长提速！';
+    let msg = '① 绕寒影滑一圈首尾相撞 ➔ 驱散寒潮并吸取红毛线变长提速';
     let col = '#ff4d6d';
 
     if (world.tutorialStep === 0 && world.enemies.length > 0) {
@@ -252,13 +260,13 @@ export class CanvasRenderer {
       targetY = v.y;
       r = 54;
       col = '#ffd166';
-      msg = '② 绕冰晶画圈破冰 ➔ 伙伴当场跃上围巾助战！';
+      msg = '② 绕冰晶画圈破冰 ➔ 旅人即刻系上红围巾与你同行';
     } else if (world.tutorialStep === 2 && world.campfires.length > 0) {
       targetX = world.campfires[0].x;
       targetY = world.campfires[0].y;
       r = 58;
       col = '#ff9f1c';
-      msg = '③ 把篝火包进圈内 ➔ 触发篝火大喷发（全场火环 + 8连追踪火球）！';
+      msg = '③ 把燃烧的篝火包进圈内 ➔ 唤起烈焰火环与追踪火球（5.5s后复燃）';
     } else {
       ctx.restore();
       return;
@@ -270,11 +278,11 @@ export class CanvasRenderer {
     ctx.lineWidth = 2.5;
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(43, 22, 14, 0.92)';
+    ctx.fillStyle = 'rgba(43, 22, 14, 0.90)';
     ctx.strokeStyle = col;
     ctx.lineWidth = 2;
-    ctx.fillRect(390, 74, 500, 28);
-    ctx.strokeRect(390, 74, 500, 28);
+    ctx.fillRect(380, 74, 520, 28);
+    ctx.strokeRect(380, 74, 520, 28);
     ctx.fillStyle = '#fff8e7';
     ctx.font = 'bold 13px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
@@ -284,28 +292,36 @@ export class CanvasRenderer {
 
   private drawCampfiresAndVillagers(world: GameWorld, timeSec: number): void {
     for (const c of world.campfires) {
-      if (c.flareTimer > 0) c.flareTimer -= 0.016;
       let nearPt: Vec2 | null = null;
-      let bestD = 135;
-      for (let i = Math.max(0, world.trail.length - 30); i < world.trail.length; i += 2) {
-        const d = dist(c, world.trail[i]);
-        if (d < bestD) {
-          bestD = d;
-          nearPt = world.trail[i];
+      if (c.cooldown <= 0) {
+        let bestD = 135;
+        for (let i = Math.max(0, world.trail.length - 30); i < world.trail.length; i += 2) {
+          const d = dist(c, world.trail[i]);
+          if (d < bestD) {
+            bestD = d;
+            nearPt = world.trail[i];
+          }
         }
       }
-      drawTopDownCampfire(this.ctx, c.x, c.y, c.flareTimer, nearPt, timeSec);
+      drawTopDownCampfire(
+        this.ctx,
+        c.x,
+        c.y,
+        c.flareTimer,
+        c.cooldown,
+        c.maxCooldown,
+        nearPt,
+        timeSec
+      );
     }
 
     for (const v of world.villagers) {
       if (v.saved || v.frozenLost) continue;
-      drawTopDownFrozenVillager(this.ctx, v, COMPANION_MAP[v.companionId].name, timeSec);
+      const embraced = dist(v, world.player) < 110;
+      drawTopDownFrozenVillager(this.ctx, v, COMPANION_MAP[v.companionId].name, timeSec, embraced);
     }
   }
 
-  /**
-   * 真·立体双股麻花交织红毛线（彻底告别简陋虚线！）+ 毛线流苏尾穗 + 5s免剪金丝护罩 + 木雕护符牌
-   */
   private drawBraidedWoolScarfAndPlaques(
     world: GameWorld,
     timeSec: number,
@@ -320,29 +336,26 @@ export class CanvasRenderer {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
-      // 1. 冰面贴地柔和阴影
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y + 6);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y + 6);
-      ctx.strokeStyle = 'rgba(22, 12, 18, 0.36)';
+      ctx.strokeStyle = 'rgba(22, 12, 18, 0.34)';
       ctx.lineWidth = 10;
       ctx.stroke();
 
-      // 2. 若处于 5 秒金丝免剪豁免期（或带守林人防剪），外裹一层流光金丝护线光晕！
       const hasForester = world.knots.some((k) => k.companionId === 'forester');
       if (world.yarnCutImmunityTimer > 0 || hasForester) {
         ctx.beginPath();
         ctx.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-        ctx.strokeStyle = world.yarnCutImmunityTimer > 0 ? '#ffd166' : '#90be6d';
-        ctx.shadowColor = '#ffd166';
-        ctx.shadowBlur = 14;
-        ctx.lineWidth = 12 + Math.sin(timeSec * 14) * 1.5;
+        ctx.strokeStyle =
+          world.yarnCutImmunityTimer > 0
+            ? 'rgba(255, 209, 102, 0.65)'
+            : 'rgba(144, 190, 109, 0.55)';
+        ctx.lineWidth = 14 + Math.sin(timeSec * 14) * 1.5;
         ctx.stroke();
-        ctx.shadowBlur = 0;
       }
 
-      // 3. 深暗红毛线底芯（塑造立体圆柱厚度感）
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
@@ -350,7 +363,6 @@ export class CanvasRenderer {
       ctx.lineWidth = 9.5;
       ctx.stroke();
 
-      // 4. 计算法线，交织绘制双股正弦麻花毛线股（Strand A & Strand B）！
       const strandA: Vec2[] = [];
       const strandB: Vec2[] = [];
       let arcLen = 0;
@@ -368,7 +380,6 @@ export class CanvasRenderer {
         strandB.push({ x: pts[i].x - nx * twist, y: pts[i].y - ny * twist });
       }
 
-      // 麻花股 B（深绯绒股）
       ctx.beginPath();
       ctx.moveTo(strandB[0].x, strandB[0].y);
       for (let i = 1; i < strandB.length; i++) ctx.lineTo(strandB[i].x, strandB[i].y);
@@ -376,7 +387,6 @@ export class CanvasRenderer {
       ctx.lineWidth = 4.6;
       ctx.stroke();
 
-      // 麻花股 A（亮朱红主绒股 + 绒毛柔光）
       ctx.beginPath();
       ctx.moveTo(strandA[0].x, strandA[0].y);
       for (let i = 1; i < strandA.length; i++) ctx.lineTo(strandA[i].x, strandA[i].y);
@@ -384,7 +394,6 @@ export class CanvasRenderer {
       ctx.lineWidth = 4.6;
       ctx.stroke();
 
-      // 麻花脊顶细腻高光丝（连续丝绒质感，绝非虚线！）
       ctx.beginPath();
       ctx.moveTo(strandA[0].x, strandA[0].y - 0.8);
       for (let i = 1; i < strandA.length; i++) ctx.lineTo(strandA[i].x, strandA[i].y - 0.8);
@@ -392,7 +401,6 @@ export class CanvasRenderer {
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // 5. 红围巾末端 pts[0] 的三股飘动毛线流苏尾穗 + 打结金环（一眼认出围巾尾端封口点！）
       if (pts.length >= 4) {
         const tip = pts[0];
         const nxt = pts[2];
@@ -409,7 +417,6 @@ export class CanvasRenderer {
           ctx.lineWidth = 2.6;
           ctx.stroke();
         }
-        // 尾穗收束黄铜毛线球结
         ctx.fillStyle = '#ffd166';
         ctx.strokeStyle = '#2b160e';
         ctx.lineWidth = 1.8;
@@ -420,7 +427,6 @@ export class CanvasRenderer {
         ctx.restore();
       }
 
-      // 6. 悬挂在麻花红毛线上的立体木雕护符方牌
       const knotCount = world.knots.length;
       for (let idx = 0; idx < knotCount; idx++) {
         const knot = world.knots[idx];
@@ -428,7 +434,7 @@ export class CanvasRenderer {
         const ptIdx = Math.max(0, Math.min(pts.length - 1, Math.floor(pts.length * ratio)));
         const p = pts[ptIdx];
         const comp = COMPANION_MAP[knot.companionId];
-        const bounce = knot.pulseTimer > 0 ? 1 + Math.sin(knot.pulseTimer * 18) * 0.36 : 1;
+        const bounce = knot.pulseTimer > 0 ? 1 + Math.sin(knot.pulseTimer * 18) * 0.34 : 1;
         const swing = Math.sin(timeSec * 6.5 + idx * 1.4) * 0.15;
 
         ctx.save();
@@ -466,10 +472,11 @@ export class CanvasRenderer {
       ctx.moveTo(heartPts[0].x, heartPts[0].y);
       for (let i = 1; i < heartPts.length; i++) ctx.lineTo(heartPts[i].x, heartPts[i].y);
       ctx.closePath();
+      ctx.strokeStyle = 'rgba(255, 77, 109, 0.45)';
+      ctx.lineWidth = 20;
+      ctx.stroke();
       ctx.strokeStyle = '#ffd166';
-      ctx.shadowColor = '#ff4d6d';
-      ctx.shadowBlur = 28;
-      ctx.lineWidth = 10;
+      ctx.lineWidth = 9;
       ctx.stroke();
       ctx.restore();
     }
@@ -480,7 +487,6 @@ export class CanvasRenderer {
     const chargeRatio = world.chargeRatio;
     const isChargeRushing = world.chargeDashTimer > 0;
 
-    // 蓄力冲锋残影
     if (isChargeRushing && !world.playerFrozenStatue) {
       for (let i = 3; i >= 1; i--) {
         const gx = world.player.x - world.playerVel.x * i * 16;
@@ -495,7 +501,6 @@ export class CanvasRenderer {
       }
     }
 
-    // 长按左键蓄力环与冲锋瞄准箭头
     if (chargeRatio > 0 && !world.playerFrozenStatue) {
       const ang = world.chargeAimAngle;
       const arrowLen = 54 + chargeRatio * 84;
@@ -541,8 +546,6 @@ export class CanvasRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, 29 + Math.sin(timeSec * 26) * 2, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffd166';
-      ctx.shadowColor = '#ff4d6d';
-      ctx.shadowBlur = 16;
       ctx.lineWidth = 3.5;
       ctx.stroke();
       ctx.restore();
@@ -553,7 +556,6 @@ export class CanvasRenderer {
     const ctx = this.ctx;
     const spool = getPlayerSpoolAnchor(world.player, world.playerVel);
     for (const ft of world.flyingThreads) {
-      ctx.save();
       ctx.strokeStyle = ft.color;
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -564,7 +566,6 @@ export class CanvasRenderer {
       ctx.beginPath();
       ctx.arc(ft.x, ft.y, 3.8, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
     }
   }
 
@@ -584,8 +585,6 @@ export class CanvasRenderer {
       ctx.beginPath();
       ctx.arc(0, 0, 56 + Math.sin(timeSec * 6) * 4, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffffff';
-      ctx.shadowColor = '#ffd166';
-      ctx.shadowBlur = 16;
       ctx.lineWidth = 3.5;
       ctx.stroke();
       ctx.fillStyle = '#fff3b0';
@@ -599,22 +598,26 @@ export class CanvasRenderer {
   private drawProjectilesAndParticles(world: GameWorld): void {
     const ctx = this.ctx;
     for (const p of world.projectiles) {
-      ctx.save();
       ctx.fillStyle = p.color;
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = 10;
+      ctx.globalAlpha = 0.3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
+      ctx.fillStyle = '#fff8e7';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.radius * 0.45, 0, Math.PI * 2);
+      ctx.fill();
     }
     for (const pt of world.particles) {
-      ctx.save();
       ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       ctx.fillStyle = pt.color;
       ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
   }
 
   private drawBalatroPopups(world: GameWorld, timeSec: number): void {
@@ -626,7 +629,7 @@ export class CanvasRenderer {
       ctx.rotate(Math.sin(timeSec * 18 + pop.x) * 0.04);
       ctx.scale(pop.scale, pop.scale);
 
-      ctx.font = '900 23px "Trebuchet MS", "Microsoft YaHei", sans-serif';
+      ctx.font = '900 22px "Trebuchet MS", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.lineWidth = 5;
       ctx.strokeStyle = '#2a120b';

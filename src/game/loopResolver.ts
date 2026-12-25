@@ -18,6 +18,15 @@ import {
   Vec2,
 } from '../types';
 
+export const CAPS = {
+  PARTICLES: 140,
+  PROJECTILES: 48,
+  PAINTED_ZONES: 5,
+  POPUPS: 14,
+  SHOCKWAVES: 8,
+  FLYING_THREADS: 32,
+};
+
 export interface LoopWorldContext {
   player: Vec2;
   bodyKeepsakes: Set<KeepsakeId>;
@@ -59,7 +68,10 @@ export function spawnParticles(
   speed = 160,
   size = 5
 ): void {
-  for (let i = 0; i < count; i++) {
+  const room = CAPS.PARTICLES - ctx.particles.length;
+  if (room <= 0) return;
+  const n = Math.min(count, room);
+  for (let i = 0; i < n; i++) {
     const ang = Math.random() * Math.PI * 2;
     const spd = (0.3 + Math.random() * 0.9) * speed;
     ctx.particles.push({
@@ -69,10 +81,20 @@ export function spawnParticles(
       vy: Math.sin(ang) * spd,
       size: size * (0.7 + Math.random() * 0.7),
       color,
-      life: 0.45 + Math.random() * 0.45,
-      maxLife: 0.9,
+      life: 0.4 + Math.random() * 0.4,
+      maxLife: 0.8,
     });
   }
+}
+
+export function pushShockwave(ctx: LoopWorldContext, sw: ShockwaveRing): void {
+  if (ctx.shockwaves.length >= CAPS.SHOCKWAVES) ctx.shockwaves.shift();
+  ctx.shockwaves.push(sw);
+}
+
+export function pushPaintedZone(ctx: LoopWorldContext, zone: PaintedLoopZone): void {
+  if (ctx.paintedZones.length >= CAPS.PAINTED_ZONES) ctx.paintedZones.shift();
+  ctx.paintedZones.push(zone);
 }
 
 export function addPopup(
@@ -84,16 +106,17 @@ export function addPopup(
   scale = 1,
   subLabel?: string
 ): void {
+  if (ctx.popups.length >= CAPS.POPUPS) ctx.popups.shift();
   ctx.popups.push({
     x,
     y,
-    vy: -52,
+    vy: -48,
     label,
     subLabel,
     color,
     scale,
-    life: 1.32,
-    maxLife: 1.32,
+    life: 1.25,
+    maxLife: 1.25,
   });
 }
 
@@ -101,6 +124,11 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
   world.totalKills++;
   const gainPx = foe.kind === 'scissor_crab' ? 36 : foe.kind === 'wisp' ? 16 : 14;
   const gainSpd = foe.kind === 'scissor_crab' ? 2.8 : 1.35;
+  if (world.flyingThreads.length >= CAPS.FLYING_THREADS) {
+    world.killLengthBonus = Math.min(560, world.killLengthBonus + gainPx);
+    world.killSpeedPct = Math.min(48, world.killSpeedPct + gainSpd);
+    return;
+  }
   world.flyingThreads.push({
     x: foe.x,
     y: foe.y,
@@ -118,8 +146,11 @@ export function fireHomingBolts(
   color = '#ff7b00',
   freezeSec = 0
 ): void {
-  for (let i = 0; i < count; i++) {
-    const ang = (i / count) * Math.PI * 2;
+  const room = CAPS.PROJECTILES - world.projectiles.length;
+  if (room <= 0) return;
+  const n = Math.min(count, room);
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * Math.PI * 2;
     world.projectiles.push({
       x: origin.x,
       y: origin.y,
@@ -129,7 +160,7 @@ export function fireHomingBolts(
       damage,
       color,
       freezeSec,
-      life: 1.45,
+      life: 1.4,
       homing: true,
     });
   }
@@ -140,7 +171,7 @@ export function fireCrossStarBeam(
   origin: Vec2,
   damage: number
 ): void {
-  world.shockwaves.push({
+  pushShockwave(world, {
     x: origin.x,
     y: origin.y,
     radius: 16,
@@ -156,28 +187,23 @@ export function fireCrossStarBeam(
     [0, -1],
   ];
   for (const [dx, dy] of dirs) {
-    for (let step = 1; step <= 4; step++) {
+    for (let step = 1; step <= 3; step++) {
+      if (world.projectiles.length >= CAPS.PROJECTILES) return;
       world.projectiles.push({
         x: origin.x,
         y: origin.y,
         vx: dx * (330 + step * 95),
         vy: dy * (330 + step * 95),
-        radius: 11,
+        radius: 10,
         damage,
         color: '#ffd166',
         freezeSec: 0.85,
-        life: 1.25,
+        life: 1.2,
       });
     }
   }
 }
 
-/**
- * 结算闭合红毛线圆圈：
- * 1. 破冰救人当场入队；
- * 2. 圈住篝火 -> 立即触发【篝火大喷发】（295px 巨型烈焰冲击波炸飞全场 + 8枚追踪火球雨 + 冰封伙伴回温）！
- * 3. 8 大觉醒天赋 100% 稳定触发强力视觉与乘区效果！
- */
 export function resolveClosedLoop(
   world: LoopWorldContext,
   loop: ClosedLoopResult,
@@ -185,7 +211,7 @@ export function resolveClosedLoop(
 ): void {
   const { polygon, centroid, area } = loop;
 
-  // 1. 破冰救人即刻跃上围巾参战
+  // 1. 破冰救旅人 -> 当场跃上红围巾同行！
   let rescuedInThisLoop = 0;
   for (const v of world.villagers) {
     if (!v.saved && !v.frozenLost && pointInPolygon(v, polygon)) {
@@ -211,42 +237,38 @@ export function resolveClosedLoop(
       if (world.tutorialStep === 1) world.tutorialStep = 2;
 
       sound.playRescueChime();
-      spawnParticles(world, v.x, v.y, '#ffd166', 32, 230, 6);
-      addPopup(
-        world,
-        v.x,
-        v.y - 26,
-        `破冰入队！${comp.name}`,
-        '#ffd166',
-        1.25,
-        `即刻生效：${comp.shortStat}`
-      );
+      spawnParticles(world, v.x, v.y, '#ffd166', 24, 210, 6);
+      const extraHint =
+        v.companionId === 'postman'
+          ? '已解锁「长按左键蓄力无敌冲锋」流派！'
+          : `同行暖意：${comp.shortStat}`;
+      addPopup(world, v.x, v.y - 26, `暖光融冰 · ${comp.name}同行！`, '#ffd166', 1.22, extraHint);
       world.onHudDirty?.();
     }
   }
 
-  // 2. 检测圈住篝火 -> 触发极具存在感的【篝火大喷发】！
-  const trappedEnemies = world.enemies.filter((e) => e.hp > 0 && pointInPolygon(e, polygon));
+  // 2. 检测圈住【燃烧就绪】的篝火 -> 触发大喷发并立即熄灭进入 5.5 秒复燃冷却！
   let campfireBoosted = false;
   for (const c of world.campfires) {
-    if (pointInPolygon(c, polygon)) {
-      c.flareTimer = 1.6;
+    if (c.cooldown <= 0 && pointInPolygon(c, polygon)) {
+      c.cooldown = c.maxCooldown; // 立即熄灭进入 5.5s 复燃冷却，彻底杜绝无限连触发！
+      c.flareTimer = 1.0;
       campfireBoosted = true;
       sound.playFireBurst();
-      world.shockwaves.push({
+      pushShockwave(world, {
         x: c.x,
         y: c.y,
         radius: 24,
         maxRadius: 295,
         color: '#ff6b00',
-        life: 0.45,
-        maxLife: 0.45,
+        life: 0.44,
+        maxLife: 0.44,
       });
-      spawnParticles(world, c.x, c.y, '#ff9f1c', 42, 290, 6.5);
-      // 巨型火环直接横扫篝火周围 295px 内所有圈外/圈内怪兽，并追射 8 颗烈焰火球！
+      spawnParticles(world, c.x, c.y, '#ff9f1c', 30, 260, 6);
       for (const foe of world.enemies) {
+        if (foe.hp <= 0) continue;
         const d = dist(foe, c);
-        if (foe.hp > 0 && d < 295) {
+        if (d < 295) {
           foe.hp -= 72;
           foe.flashTimer = 0.22;
           const kx = (foe.x - c.x) / (d || 1);
@@ -260,18 +282,13 @@ export function resolveClosedLoop(
       for (const v of world.villagers) {
         if (!v.saved && !v.frozenLost) v.warmth = Math.min(100, v.warmth + 30);
       }
-      addPopup(
-        world,
-        c.x,
-        c.y - 34,
-        '篝火大喷发！全场火环 + 8连追踪火球！',
-        '#ff9f1c',
-        1.22
-      );
+      addPopup(world, c.x, c.y - 34, '篝火盛燃！烈焰火环 + 8连火球', '#ff9f1c', 1.2, '火堆暂熄 · 5.5s 后复燃');
     }
   }
   if (campfireBoosted && world.tutorialStep === 2) world.tutorialStep = 3;
 
+  // 在篝火冲击波之后再筛选仍存活的圈内寒影，彻底杜绝同一只怪双杀计数！
+  const trappedEnemies = world.enemies.filter((e) => e.hp > 0 && pointInPolygon(e, polygon));
   const overlapsPainted = world.paintedZones.some(
     (z) => z.isFullColor && dist(z.centroid, centroid) < 185
   );
@@ -279,16 +296,16 @@ export function resolveClosedLoop(
   const enemyCount = trappedEnemies.length;
 
   if (enemyCount === 0 && rescuedInThisLoop === 0 && !campfireBoosted && !world.isFinale) {
-    world.paintedZones.push({
+    pushPaintedZone(world, {
       polygon,
       centroid,
       createdAt: performance.now(),
-      duration: 1.1,
+      duration: 1.0,
       isFireZone: false,
       isFullColor: true,
-      alpha: 0.7,
+      alpha: 0.65,
     });
-    spawnParticles(world, loop.intersection.x, loop.intersection.y, '#ff758f', 8, 100, 4);
+    spawnParticles(world, loop.intersection.x, loop.intersection.y, '#ff758f', 6, 95, 4);
     sound.playGraze();
     return;
   }
@@ -306,15 +323,14 @@ export function resolveClosedLoop(
   }
   if (campfireBoosted) mult *= 1.55;
 
-  let lingerDuration = campfireBoosted ? 4.8 : 2.8;
+  let lingerDuration = campfireBoosted ? 4.2 : 2.5;
   let isFireZone = campfireBoosted;
   let painterAmplifyActive = false;
   let hasPaletteDeathExplosion = false;
 
-  // 3. 结算 1 ▸ 5 号木雕护符与强力觉醒信物词条（零废卡！）
   for (let idx = 0; idx < world.knots.length; idx++) {
     const knot = world.knots[idx];
-    knot.pulseTimer = 0.65 + idx * 0.08;
+    knot.pulseTimer = 0.6 + idx * 0.08;
     const starBonus = 1 + (knot.stars - 1) * 0.45;
 
     let effectiveCompanion: CompanionId = knot.companionId;
@@ -329,7 +345,7 @@ export function resolveClosedLoop(
 
     switch (knot.keepsakeId) {
       case 'lantern':
-        lingerDuration = Math.max(lingerDuration, 5.5);
+        lingerDuration = Math.max(lingerDuration, 4.8);
         isFireZone = true;
         fireHomingBolts(world, centroid, 6, Math.round(44 * starBonus), '#ff8c42', 0);
         break;
@@ -341,17 +357,17 @@ export function resolveClosedLoop(
         mult *= Math.min(3.5, 2.2 + (area / 120000) * 1.3);
         break;
       case 'mirror':
-        fireHomingBolts(world, centroid, 12, Math.round(36 * starBonus), '#c77dff', 0.5);
+        fireHomingBolts(world, centroid, 10, Math.round(36 * starBonus), '#c77dff', 0.5);
         break;
       case 'watch':
-        world.shockwaves.push({
+        pushShockwave(world, {
           x: centroid.x,
           y: centroid.y,
           radius: 20,
-          maxRadius: 420,
+          maxRadius: 390,
           color: '#72efdd',
-          life: 0.38,
-          maxLife: 0.38,
+          life: 0.36,
+          maxLife: 0.36,
         });
         for (const foe of world.enemies) {
           foe.frozenTimer = Math.max(foe.frozenTimer, 1.35 * starBonus);
@@ -366,7 +382,7 @@ export function resolveClosedLoop(
     switch (effectiveCompanion) {
       case 'painter':
         painterAmplifyActive = true;
-        lingerDuration = Math.max(lingerDuration, 6.2);
+        lingerDuration = Math.max(lingerDuration, 5.2);
         mult *= 1.4 * starBonus;
         trappedEnemies.forEach((e) => (e.paintMarked = true));
         break;
@@ -378,7 +394,7 @@ export function resolveClosedLoop(
       case 'shiba':
         mult *= (1.45 + enemyCount * 0.22) * starBonus * (painterAmplifyActive ? 1.25 : 1);
         for (const e of world.enemies) {
-          if (dist(e, centroid) < 235) {
+          if (e.hp > 0 && dist(e, centroid) < 235) {
             e.vx += (centroid.x - e.x) * 2.4;
             e.vy += (centroid.y - e.y) * 2.4;
           }
@@ -387,7 +403,7 @@ export function resolveClosedLoop(
       case 'grandpa':
         chips += Math.round(45 * starBonus);
         for (const e of world.enemies) {
-          if (dist(e, centroid) < 290) {
+          if (e.hp > 0 && dist(e, centroid) < 285) {
             e.frozenTimer = Math.max(e.frozenTimer, 2.0 * starBonus);
           }
         }
@@ -410,6 +426,7 @@ export function resolveClosedLoop(
   let killCount = 0;
   let gainedLenThisLoop = 0;
   for (const e of trappedEnemies) {
+    if (e.hp <= 0) continue;
     const dmg = e.paintMarked ? Math.round(finalDamage * 1.6) : finalDamage;
     e.hp -= dmg;
     e.flashTimer = 0.18;
@@ -418,10 +435,13 @@ export function resolveClosedLoop(
       killCount++;
       gainedLenThisLoop += e.kind === 'scissor_crab' ? 36 : 14;
       emitKillThreadGrowth(world, e);
-      spawnParticles(world, e.x, e.y, e.kind === 'scissor_crab' ? '#ff4d6d' : '#90e0ef', 15, 195, 5);
+      spawnParticles(world, e.x, e.y, e.kind === 'scissor_crab' ? '#ff4d6d' : '#90e0ef', 10, 180, 5);
       if (hasPaletteDeathExplosion) {
         for (const near of world.enemies) {
-          if (near.hp > 0 && dist(near, e) < 110) near.hp -= 55;
+          if (near.hp > 0 && dist(near, e) < 110) {
+            near.hp -= 55;
+            if (near.hp <= 0) emitKillThreadGrowth(world, near);
+          }
         }
       }
       if (e.kind === 'scissor_crab') world.driedFlowers++;
@@ -435,7 +455,7 @@ export function resolveClosedLoop(
     world.bossHp = Math.max(10, world.bossHp - bossHit);
   }
 
-  world.paintedZones.push({
+  pushPaintedZone(world, {
     polygon,
     centroid,
     createdAt: performance.now(),
@@ -446,19 +466,19 @@ export function resolveClosedLoop(
   });
 
   const isMega = finalDamage >= 340 || enemyCount >= 4 || campfireBoosted;
-  world.hitstopTimer = isMega ? 0.052 : 0.03;
-  world.shakeMag = Math.min(15, 4.5 + enemyCount * 1.3 + (campfireBoosted ? 3.5 : 0));
+  world.hitstopTimer = isMega ? 0.048 : 0.028;
+  world.shakeMag = Math.min(14, 4 + enemyCount * 1.2 + (campfireBoosted ? 3 : 0));
   sound.playLoopSnap(world.knots.length, isMega);
-  spawnParticles(world, centroid.x, centroid.y, isFireZone ? '#ff9f1c' : '#ff5d8f', isMega ? 36 : 20, 245, 6);
+  spawnParticles(world, centroid.x, centroid.y, isFireZone ? '#ff9f1c' : '#ff5d8f', isMega ? 24 : 14, 220, 5.5);
 
-  const growthTag = killCount > 0 ? ` · 线长+${gainedLenThisLoop}px` : '';
+  const growthTag = killCount > 0 ? ` · 红线+${gainedLenThisLoop}px` : '';
   addPopup(
     world,
     centroid.x,
     centroid.y,
     `${finalDamage.toLocaleString()}!`,
     isMega ? '#ffd166' : '#fff3b0',
-    isMega ? 1.62 : 1.24,
-    `${Math.round(chips)} 底分 × ${mult.toFixed(1)} 倍${growthTag}`
+    isMega ? 1.58 : 1.22,
+    `${Math.round(chips)} 暖意 × ${mult.toFixed(1)} 共鸣${growthTag}`
   );
 }

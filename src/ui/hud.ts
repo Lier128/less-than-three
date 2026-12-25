@@ -21,26 +21,25 @@ export class HudController {
     this.render();
   }
 
-  /** 高频实时刷新：倒计时、线长增速、5秒防剪金丝倒计时、蓄力冲锋状态与底部 1~8 主动冷却蒙版！ */
   public tickClockOnly(): void {
     const w = this.world;
     const timerEl = this.root.querySelector('#clock-timer-val');
     if (timerEl) {
       if (w.phase === 'finale_p2_knot') {
-        timerEl.textContent = w.playerFrozenStatue ? '点击中央唤醒破晓' : '绕她闭合最后一圈';
+        timerEl.textContent = w.playerFrozenStatue ? '轻点雪地唤醒破晓' : '绕她织完最后圆环';
       } else {
-        timerEl.textContent = `距黎明 ${Math.max(0, Math.ceil(w.waveTimer))}s`;
+        timerEl.textContent = `距破晓 ${Math.max(0, Math.ceil(w.waveTimer))}s`;
       }
     }
     const subEl = this.root.querySelector('#clock-sub-val');
     if (subEl) {
       const comboTxt = w.comboCount >= 2 ? ` · 连环结 ×${w.comboCount}` : '';
-      subEl.textContent = `已斩杀 ${w.totalKills} 只怪${comboTxt}`;
+      subEl.textContent = `已驱散 ${w.totalKills} 道寒影${comboTxt}`;
     }
     const spoolEl = this.root.querySelector('#live-spool-growth');
     if (spoolEl) {
       const spdBonus = Math.round(Math.min(48, w.killSpeedPct));
-      spoolEl.textContent = `线长 ${w.getMaxScarfLength()}px · 冰刀 +${spdBonus}%`;
+      spoolEl.textContent = `红线 ${w.getMaxScarfLength()}px · 冰刀 +${spdBonus}%`;
     }
 
     const silkEl = this.root.querySelector('#silk-immunity-box') as HTMLElement | null;
@@ -55,22 +54,24 @@ export class HudController {
 
     const dashEl = this.root.querySelector('#btn-dash-hint');
     if (dashEl) {
-      dashEl.classList.remove('charging', 'invincible');
+      dashEl.classList.remove('charging', 'invincible', 'unlocked');
+      if (w.isChargeDashUnlocked) dashEl.classList.add('unlocked');
       if (w.chargeDashTimer > 0) {
         dashEl.classList.add('invincible');
-        dashEl.textContent = '无敌冲锋撞怪中！';
+        dashEl.textContent = '破阵无敌冲锋中！';
       } else if (w.chargeRatio > 0) {
         dashEl.classList.add('charging');
         const pct = Math.round(w.chargeRatio * 100);
-        dashEl.textContent = pct >= 100 ? '满蓄！松开无敌冲锋' : `蓄力冲锋 ${pct}%`;
+        dashEl.textContent = pct >= 100 ? '满蓄！松开破阵冲锋' : `蓄力破阵 ${pct}%`;
       } else if (w.dashCd > 0.05) {
-        dashEl.textContent = `冲锋冷却 ${w.dashCd.toFixed(1)}s`;
+        dashEl.textContent = `轻跃冷却 ${w.dashCd.toFixed(1)}s`;
+      } else if (w.isChargeDashUnlocked) {
+        dashEl.textContent = '[左键/空格] 长按蓄力破阵冲锋';
       } else {
-        dashEl.textContent = '[左键/空格] 点按冲刺 · 长按无敌冲锋';
+        dashEl.textContent = '[左键/空格] 轻跃封口';
       }
     }
 
-    // 实时更新底部 1~8 主动信物道具冷却遮罩
     for (const ks of KEEPSAKES) {
       const mask = this.root.querySelector(`#cd-mask-${ks.id}`) as HTMLElement | null;
       if (!mask) continue;
@@ -84,10 +85,12 @@ export class HudController {
     }
   }
 
+  /** 白羽钢笔彩蛋「忘字不忘爱」：密文加密时永远保留「我、爱、你、她、暖、心、♥、<、3」 */
   private maskText(text: string): string {
     if (this.world.hasSenseActive('pen')) return text;
+    const keep = new Set(['我', '爱', '你', '她', '暖', '心', '♥', '<', '3']);
     return text.replace(/[\u4e00-\u9fa5A-Za-z]/g, (ch, i) =>
-      ['✦', '✧', '☽', '⋆', '◈'][i % 5] ?? ch
+      keep.has(ch) ? ch : (['✦', '✧', '☽', '⋆', '◈'][i % 5] ?? ch)
     );
   }
 
@@ -98,7 +101,6 @@ export class HudController {
       '♥'.repeat(Math.max(0, w.hearts)) + '♡'.repeat(Math.max(0, w.maxHearts - w.hearts));
     const spdBonus = Math.round(Math.min(48, w.killSpeedPct));
 
-    // 1. 左上角立体木雕黄铜护符挂牌带
     let plaquesHtml = '';
     for (let i = 0; i < 5; i++) {
       const knot = w.knots[i];
@@ -109,7 +111,7 @@ export class HudController {
         plaquesHtml += `
           <div class="talisman-plaque" data-knot-idx="${i}"
                style="${isSelected ? 'outline: 3px solid #e84855;' : ''}"
-               title="${comp.name}：${comp.effectDesc}${ks ? ` | 已觉醒 ${ks.knotModTitle}` : ''}">
+               title="${comp.name}：${comp.effectDesc}${ks ? ` | 已赠信物 ${ks.name}` : ''}">
             <span class="talisman-rivet"></span>
             <div class="talisman-icon-frame">${pxImg(comp.icon, 24)}</div>
             <div class="talisman-meta">
@@ -120,17 +122,16 @@ export class HudController {
             </div>
             ${
               ks
-                ? `<div class="talisman-socket-gem" title="已镶嵌：${ks.name} ${ks.knotModTitle}">${pxImg(ks.icon, 14)}</div>`
+                ? `<div class="talisman-socket-gem" title="已赠信物：${ks.name}">${pxImg(ks.icon, 14)}</div>`
                 : ''
             }
             <span class="talisman-stars">${'★'.repeat(knot.stars)}</span>
           </div>`;
       } else {
-        plaquesHtml += `<div class="talisman-empty">护符槽 ${i + 1}</div>`;
+        plaquesHtml += `<div class="talisman-empty">同行位 ${i + 1}</div>`;
       }
     }
 
-    // 2. 底部 1~8 主动战术道具栏（战斗中按数字键 1~8 或直接鼠标点击即可释放技能！）
     const slotsHtml = KEEPSAKES.map((ks) => {
       const intact = w.bodyKeepsakes.has(ks.id);
       const isDrafting = w.phase === 'draft' && intact;
@@ -141,41 +142,26 @@ export class HudController {
              style="${isDrafting ? 'outline: 2px solid #e84855;' : ''}">
           <span class="slot-num">${ks.slotKey}</span>
           ${intact ? pxImg(ks.icon, 24) : pxImg('flower', 22)}
-          <span class="slot-skill-tag">${intact ? ks.activeSkillName.slice(0, 4) : '已觉醒'}</span>
+          <span class="slot-skill-tag">${intact ? ks.activeSkillName.slice(0, 4) : '已赠出'}</span>
           <div class="slot-cd-mask" id="cd-mask-${ks.id}" style="display:${
         intact && cd > 0.05 ? 'flex' : 'none'
       };">${cd.toFixed(1)}s</div>
         </div>`;
     }).join('');
 
-    let tooltipHtml = '';
-    if (this.hoveredKeepsake) {
-      const ks = KEEPSAKE_MAP[this.hoveredKeepsake];
-      const intact = w.bodyKeepsakes.has(ks.id);
-      tooltipHtml = `
-        <div class="oak-panel hover-tooltip">
-          <div style="font-weight:900;font-size:13px;color:#8c3b16;display:flex;align-items:center;gap:6px;">
-            ${pxImg(ks.icon, 18)} [${ks.slotKey}] ${this.maskText(ks.name)}
-            ${
-              intact
-                ? `<span style="color:#d94350;">（按 [${ks.slotKey}] 释放主动技 · 拆件时实时预览）</span>`
-                : '（已镶嵌至护符 · 永久增幅生效中）'
-            }
-          </div>
-          <div><b>主动道具技 (${ks.activeSkillCd}s)：</b>${this.maskText(ks.activeSkillDesc)}</div>
-          <div style="color:#8c3b16;"><b>拆给伙伴觉醒：</b>${ks.knotModTitle} ${this.maskText(ks.knotModDesc)}</div>
-        </div>`;
-    }
-
     const waveTitle = w.isFinale
-      ? '山顶破碎星穹天文台 · 终局'
-      : `冬夜风雪 · 第 ${w.wave} / ${w.maxWaves} 波`;
+      ? '山顶星穹天文台 · 终夜'
+      : `冬夜风雪 · 第 ${w.wave} / ${w.maxWaves} 夜`;
+
+    const dashLabel = w.isChargeDashUnlocked
+      ? '[左键/空格] 长按蓄力破阵冲锋'
+      : '[左键/空格] 轻跃封口';
 
     this.root.innerHTML = `
       <div class="hud-top-left">
         <div class="oak-panel status-badge">
           <div class="status-top-line">
-            <span>UNIT-143</span>
+            <span>No.143</span>
             <span class="hearts-row">${heartsStr}</span>
             <span style="display:inline-flex;align-items:center;gap:2px;" title="冬日干花">
               ${pxImg('flower', 16)}×${w.driedFlowers}
@@ -183,7 +169,7 @@ export class HudController {
           </div>
           <div class="growth-pill-bar">
             ${pxImg('spool', 15)}
-            <span id="live-spool-growth">线长 ${w.getMaxScarfLength()}px · 冰刀 +${spdBonus}%</span>
+            <span id="live-spool-growth">红线 ${w.getMaxScarfLength()}px · 冰刀 +${spdBonus}%</span>
           </div>
           <div class="silk-immunity-pill" id="silk-immunity-box" style="display:${
             w.yarnCutImmunityTimer > 0 ? 'flex' : 'none'
@@ -198,22 +184,21 @@ export class HudController {
 
       <div class="oak-panel hud-top-right">
         <div>${waveTitle}</div>
-        <div class="clock-timer" id="clock-timer-val">距黎明 ${Math.ceil(w.waveTimer)}s</div>
-        <div id="clock-sub-val" style="font-size:11px;color:#7a4b2a;">已斩杀 ${w.totalKills} 只怪</div>
+        <div class="clock-timer" id="clock-timer-val">距破晓 ${Math.ceil(w.waveTimer)}s</div>
+        <div id="clock-sub-val" style="font-size:11px;color:#7a4b2a;">已驱散 ${w.totalKills} 道寒影</div>
       </div>
 
-      ${tooltipHtml}
       ${this.buildModalHtml()}
 
       <div class="hud-bottom-bar">
-        <div class="keycap-hint" id="btn-dash-hint">[左键/空格] 点按冲刺 · 长按无敌冲锋</div>
-        <div class="oak-panel hotbar-slots" title="战斗中按数字键 1~8 或直接点击图标，释放对应信物主动技能！">
+        <div class="keycap-hint ${w.isChargeDashUnlocked ? 'unlocked' : ''}" id="btn-dash-hint">${dashLabel}</div>
+        <div class="oak-panel hotbar-slots" title="雪夜中按 [1]~[8] 或点击槽位可轻触随身信物">
           ${slotsHtml}
         </div>
-        <div class="empty-bonus-tag" title="每拆出一件信物，围巾永久+130px且全局倍率+0.6×">
-          空槽增幅 +${emptyCount}
+        <div class="empty-bonus-tag" title="每赠出一件信物，红围巾便增长 130px，羁绊共鸣 +0.6×">
+          ${pxImg('heart', 14)} 倾心 +${emptyCount}
         </div>
-        <div class="keycap-hint" id="btn-pen-hint">[8/E] 闪电封口</div>
+        <div class="keycap-hint" id="btn-pen-hint">[8/E] 闪电合环</div>
       </div>
     `;
 
@@ -223,30 +208,37 @@ export class HudController {
   private buildModalHtml(): string {
     const w = this.world;
 
+    // 1. Nano Banana 主菜单雪夜信使卷轴框 + 温柔冬日童话文案
     if (w.phase === 'title') {
       return `
         <div class="modal-backdrop">
-          <div class="oak-panel title-card">
-            <div style="font-size:12px;font-weight:900;color:#8c4b20;letter-spacing:1px;">
-              TOP-DOWN RED-YARN SPOOL ROGUELIKE · UNIT-143
-            </div>
-            <h1 class="logo-title">Less Than Three <span class="logo-heart">&lt;3</span></h1>
-            <div style="font-size:15px;font-weight:800;margin:2px 0 10px;">《小于三》· 红毛线画圈爆破肉鸽</div>
-            <p style="font-size:13px;line-height:1.6;margin:0 0 12px;color:#5a321e;">
-              背着旋转毛线轴在俯视冰场极速漂移，<b>首尾相撞闭合麻花红毛线即可全彩绞杀怪群</b>！<br/>
-              <b>杀怪实时吸收毛线变长提速</b>；<b>绕冰晶救伙伴当场入队</b>；<b>圈住篝火触发全场烈焰火球大喷发</b>！
-            </p>
-            <div style="background:#e5ca96;border-radius:6px;padding:8px 12px;font-size:12px;margin-bottom:14px;text-align:left;line-height:1.65;">
-              <b>爽快操作：</b>鼠标指哪滑哪 ▸ <b>左键/空格</b> 点按冲刺、<b>长按蓄力无敌冲锋撞飞怪群</b> ▸ <b>数字键 [1]~[8]</b> 释放下方信物主动技！
-            </div>
+          <div class="banana-modal banana-title-modal" style="background-image:url('./assets/ui/modal_title_frame.png');">
             <div>
-              <button class="oak-btn primary" id="btn-start-standard">▸ 开始冬夜远征（5波 + 山顶守护战）</button>
-              <button class="oak-btn secondary" id="btn-start-quick">▸ 极夜速通 · 评委模式（3波高倍直通终局）</button>
+              <h1 class="logo-title">Less Than Three <span class="logo-heart">&lt;3</span></h1>
+              <div style="font-size:13px;font-weight:900;color:#8c4b20;margin-top:2px;">
+                《小于三》 · 致长夜尽头的星光
+              </div>
+            </div>
+
+            <p class="poetic-quote">
+              她把自己的光、色彩与旋律缝进你的胸口，自己沉睡在雪山之巅。<br/>
+              <b>滑行牵引红围巾首尾合环</b>，驱散寒影、融化被冰封的旅人；<br/>
+              每赠出一件随身信物，你便更残缺一分，却能织出更绵长炽热的春天。
+            </p>
+
+            <div class="controls-ribbon">
+              <b>指针滑行</b>绕圈合环 · <b>左键/空格</b>轻跃封口 · <b>[1]~[8]</b>轻触随身信物 · <b>圈住火堆</b>唤起烈焰火雨
+            </div>
+
+            <div>
+              <button class="oak-btn primary" id="btn-start-standard">踏入雪夜远征（五夜 · 山顶破晓）</button>
+              <button class="oak-btn secondary" id="btn-start-quick">极夜微光试玩（三夜 · 速览终局）</button>
             </div>
           </div>
         </div>`;
     }
 
+    // 2. Nano Banana 林间篝火热可可整备框（含【解锁流派：发条蓄力破阵】天赋选择！）
     if (w.phase === 'draft' && w.currentDraftCompanion) {
       const comp = COMPANION_MAP[w.currentDraftCompanion];
       const intactList = KEEPSAKES.filter((k) => w.bodyKeepsakes.has(k.id));
@@ -254,48 +246,57 @@ export class HudController {
         .map(
           (k) => `
           <div class="awaken-option-card" data-gift-ks="${k.id}">
-            <div style="display:flex;align-items:center;justify-content:space-between;font-weight:900;font-size:12px;color:#3e1f14;">
-              <span>${pxImg(k.icon, 18)} [${k.slotKey}] ${k.name}</span>
+            <div style="display:flex;align-items:center;gap:4px;font-weight:900;font-size:11.5px;color:#3e1f14;">
+              ${pxImg(k.icon, 16)} <span>[${k.slotKey}] 赠出${k.name}</span>
             </div>
-            <div style="font-size:12px;font-weight:900;color:#b82937;margin:3px 0 2px;">
+            <div style="font-size:11.5px;font-weight:900;color:#b82937;margin:2px 0;">
               ➔ ${k.knotModTitle}
             </div>
-            <div style="font-size:11px;color:#4a2a18;line-height:1.35;">
+            <div style="font-size:10.5px;color:#55311c;line-height:1.3;">
               ${this.maskText(k.knotModDesc)}
             </div>
           </div>`
         )
         .join('');
 
+      const talentBtnHtml = !w.isChargeDashUnlocked
+        ? `<button class="oak-btn talent" id="btn-unlock-charge-talent" title="解锁长按左键/空格蓄力无敌冲锋流派，撞飞沿途寒影并触发同行伙伴联动！">
+             ${pxImg('postman', 15)} 习得流派：发条蓄力破阵（长按无敌冲锋）
+           </button>`
+        : '';
+
       return `
-        <div class="modal-backdrop">
-          <div class="oak-panel draft-card">
-            <div class="draft-header">
-              <div class="portrait-box">${pxImg(comp.icon, 40)}</div>
+        <div class="modal-backdrop light-veil">
+          <div class="banana-modal banana-campfire-modal" style="background-image:url('./assets/ui/modal_campfire_frame.png');">
+            <div style="display:flex;align-items:center;gap:12px;border-bottom:1.5px dashed #b57338;padding-bottom:7px;">
+              <div style="width:48px;height:48px;background:#3e1f14;border:2px solid #eca95d;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                ${pxImg(comp.icon, 34)}
+              </div>
               <div style="flex:1;">
-                <div style="font-weight:900;font-size:16px;">
-                  篝火觉醒 · 为【${comp.name}（${comp.shortStat}）】镶嵌一件信物化作常驻神技！
+                <div style="font-weight:900;font-size:15px;color:#3e1f14;">
+                  林间篝火 · 与【${comp.name}（${comp.shortStat}）】围炉夜话
                 </div>
-                <div style="font-size:12px;color:#7a4b2a;margin:2px 0;">
-                  提示：镶嵌将献祭该信物的<b>主动按键技与感官</b>，换取<b>永久自动超强觉醒 + 线长+130px + 全局倍率+0.6×</b>！
+                <div style="font-size:11.5px;color:#6e3f20;margin-top:2px;">
+                  “${this.maskText(comp.quoteSaved)}” — 悬停任意信物可实时感受失去它后的冬夜，点击赠出（红线+130px · 共鸣+0.6×）
                 </div>
               </div>
             </div>
 
             <div class="awaken-grid">
-              ${cardsHtml || '<div style="grid-column:span 4;text-align:center;">已献祭全部信物！</div>'}
+              ${cardsHtml || '<div style="grid-column:span 4;text-align:center;font-size:13px;">你已将所有随身信物留给旅人，请在下方温养羁绊或饮下热可可。</div>'}
             </div>
 
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-              <span style="font-size:11px;color:#6b3e20;">
-                <b>绿邮筒调序：</b>点击左上角两块木雕护符牌可调换连乘顺序（Shift+点击互换信物）
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+              <span style="font-size:11px;color:#6e3f20;">
+                点击左上角两枚护符可调整结算顺序（Shift+点击互换所赠信物）
               </span>
-              <div>
+              <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;">
+                ${talentBtnHtml}
                 <button class="oak-btn secondary" id="btn-upgrade-star" ${w.knots.length === 0 ? 'disabled' : ''}>
-                  ${pxImg('flower', 15)} 保留全部主动道具：护符直接升 +1★
+                  ${pxImg('flower', 15)} 留住信物 · 干花温养 (+1★)
                 </button>
                 <button class="oak-btn" id="btn-heal-cocoa">
-                  ♥ 保留道具：喝热可可 +1 颗心
+                  ${pxImg('cocoa', 15)} 共饮热可可 (+1 ♥)
                 </button>
               </div>
             </div>
@@ -303,103 +304,79 @@ export class HudController {
         </div>`;
     }
 
+    // 终局第2阶段完成死结后：不弹大黑框挡住画面，底部浮一条轻盈唤醒提示条！
     if (w.phase === 'finale_p2_knot' && w.playerFrozenStatue) {
       return `
-        <div class="modal-backdrop" style="background:rgba(10,14,26,0.28);">
-          <div class="oak-panel title-card" style="width:490px;">
-            <div style="font-size:15px;font-weight:900;color:#8c3b16;margin-bottom:8px;">
-              你把最后一个全彩守护死结留给了她，自己在风雪中化作冰雕……
-            </div>
-            <p style="font-size:13px;margin:0 0 12px;">
-              圈内的她睁开了双眼，握紧了那条挂满木雕护符的麻花红毛线。
-            </p>
-            <button class="oak-btn primary" id="btn-finale-awaken" style="font-size:16px;padding:12px 24px;">
-              ♥ 拉动红毛线 · 全屏编织破晓 &lt;3 ♥
-            </button>
+        <div class="oak-panel finale-whisper-bar" id="btn-finale-awaken">
+          <div style="font-size:14px;font-weight:900;color:#8c2f1b;">
+            你把最后的暖环系在了她身旁，自己在风雪里静静凝成冰雕……
+          </div>
+          <div style="font-size:12px;color:#5c3318;margin-top:3px;">
+            圈内的她睁开了眼，轻握红毛线 — <b>点击此处或按空格，织出破晓 &lt;3</b>
           </div>
         </div>`;
     }
 
-    // 精心设计的星露谷×风来之国手账风【战败熄灯 / 破晓凯旋】远征纪念牌
+    // 3 & 4. Nano Banana 战败熄灯冰框 / 破晓凯旋花冠木框
     if (w.phase === 'victory' || w.phase === 'gameover') {
       const win = w.phase === 'victory';
       const bondCount = w.knots.length;
       const headline = win
         ? bondCount >= 2
-          ? '破晓归还 · 我 爱 你 &lt;3'
-          : '微光破晓 · 我 _ 你 &lt;3'
-        : '寒夜熄灯 · 发条停摆';
+          ? '黎明归还 · 我 爱 你 <3'
+          : '微光破晓 · 我 _ 你 <3'
+        : '长夜微寒 · 心灯暂熄';
       const subline = win
-        ? 'UNIT-143 寻呼机密码已解码：1 (I) · 4 (LOVE) · 3 (YOU)'
-        : `停步于第 ${w.wave} 波风雪 · 胸口余温尚存，篝火仍在守候`;
-
-      const forgedIcons =
-        w.knots.length > 0
-          ? w.knots
-              .map((k) => {
-                const c = COMPANION_MAP[k.companionId];
-                return `<span style="display:inline-flex;align-items:center;gap:4px;background:#3e1f14;color:#ffd166;padding:3px 8px;border-radius:4px;font-size:11px;font-weight:800;">${pxImg(
-                  c.icon,
-                  16
-                )} ${c.name}${'★'.repeat(k.stars)}</span>`;
-              })
-              .join(' ')
-          : '<span style="font-size:12px;color:#7a4b2a;">本局尚未结下护符羁绊</span>';
+        ? 'No.143 寻呼机暗语已点亮：1 (I) · 4 (LOVE) · 3 (YOU)'
+        : `第 ${w.wave} 夜的风雪吹凉了发条，可雪地里还留着你织出的暖痕`;
 
       return `
         <div class="modal-backdrop">
-          <div class="oak-panel chronicle-card">
-            <div class="chronicle-banner ${win ? 'victory' : 'defeat'}">
-              <div class="chronicle-emblem">
-                ${pxImg(win ? 'dawn_crown' : 'broken_lantern', 40)}
-              </div>
-              <div style="font-size:24px;font-weight:900;letter-spacing:1px;">${headline}</div>
-              <div style="font-size:12px;opacity:0.9;">${subline}</div>
+          <div class="banana-modal ${win ? 'banana-victory-modal' : 'banana-defeat-modal'}" style="background-image:url('./assets/ui/${win ? 'modal_victory_frame.png' : 'modal_defeat_frame.png'}');">
+            <div>
+              <h2 style="font-size:24px;font-weight:900;margin:0;color:${win ? '#b82937' : '#2d3a54'};">
+                ${headline}
+              </h2>
+              <div style="font-size:12px;font-weight:700;color:#6e4628;margin-top:3px;">${subline}</div>
             </div>
 
-            <div class="chronicle-body">
-              <div class="stat-ledger-grid">
-                <div class="stat-tile">
-                  <div class="stat-tile-val">${w.totalKills}</div>
-                  <div class="stat-tile-lbl">斩杀寒潮怪</div>
-                </div>
-                <div class="stat-tile">
-                  <div class="stat-tile-val">${w.getMaxScarfLength()}px</div>
-                  <div class="stat-tile-lbl">峰值红线长</div>
-                </div>
-                <div class="stat-tile">
-                  <div class="stat-tile-val">${w.maxSingleLoopDamage.toLocaleString()}</div>
-                  <div class="stat-tile-lbl">最高单圈爆发</div>
-                </div>
-                <div class="stat-tile">
-                  <div class="stat-tile-val">${bondCount} / 5</div>
-                  <div class="stat-tile-lbl">结下木雕护符</div>
-                </div>
+            <div class="stat-ledger-grid">
+              <div class="stat-tile">
+                <div class="stat-tile-val">${w.totalKills}</div>
+                <div class="stat-tile-lbl">驱散寒影</div>
               </div>
+              <div class="stat-tile">
+                <div class="stat-tile-val">${w.getMaxScarfLength()}px</div>
+                <div class="stat-tile-lbl">红线绵长</div>
+              </div>
+              <div class="stat-tile">
+                <div class="stat-tile-val">${w.maxSingleLoopDamage.toLocaleString()}</div>
+                <div class="stat-tile-lbl">最炽暖光</div>
+              </div>
+              <div class="stat-tile">
+                <div class="stat-tile-val">${bondCount} / 5</div>
+                <div class="stat-tile-lbl">同行旅人</div>
+              </div>
+            </div>
 
-              <div style="margin-bottom:12px;display:flex;justify-content:center;flex-wrap:wrap;gap:6px;">
-                ${forgedIcons}
-              </div>
+            <div class="controls-ribbon" style="text-align:left;">
+              ${
+                win
+                  ? '<b>破晓手记：</b><i>“Every gift made me less — until your love made us whole.”</i> 下一次远征，试试搭配不同信物与『蓄力破阵』流派！'
+                  : '<b>围炉小记：</b>圈住燃烧的篝火可唤起火环与火球雨（熄灭 5.5s 后复燃）；按 <b>[1]~[8]</b> 可使用随身信物解围，在篝火习得『发条蓄力破阵』即可长按无敌冲锋！'
+              }
+            </div>
 
-              <div class="tip-ribbon">
-                ${
-                  win
-                    ? '<b>远征手记：</b><i>“Every gift made me less — until your love made us whole.”</i> 尝试在下一局拆空更多感官冲击十万级单圈爆发！'
-                    : '<b>破局锦囊：</b>被围困时<b>长按左键蓄力无敌冲锋</b>可直接撞飞怪群；战斗中随时按<b>数字键 [1]~[8]</b> 释放下方信物主动技（如 [5]全屏时停、[8]闪电强行成圈），把<b>篝火</b>圈入环内更能引爆全场火球雨！'
-                }
-              </div>
-
-              <div>
-                ${
-                  !win && w.isFinale
-                    ? `<button class="oak-btn secondary" id="btn-retry-finale">↺ 从山顶天文台重打终局</button>`
-                    : ''
-                }
-                <button class="oak-btn primary" id="btn-retry-same">
-                  ↺ 立即重开本模式（${w.quickJudgeMode ? '极夜速通' : '标准远征'}）
-                </button>
-                <button class="oak-btn" id="btn-back-title">⌂ 返回主菜单</button>
-              </div>
+            <div>
+              ${
+                !win && w.isFinale
+                  ? `<button class="oak-btn secondary" id="btn-retry-finale">回到山顶天文台重守</button>`
+                  : ''
+              }
+              <button class="oak-btn primary" id="btn-retry-same">
+                ${win ? '再织一程雪夜' : '重新点亮心灯'}
+              </button>
+              <button class="oak-btn" id="btn-back-title">回到雪夜路牌</button>
             </div>
           </div>
         </div>`;
@@ -445,7 +422,6 @@ export class HudController {
       });
     };
 
-    // 底部 1~8 快捷栏：战斗中点击直接释放主动技能；篝火整备时悬停试穿感官、点击拆件镶嵌！
     this.root.querySelectorAll('[data-ks-id]').forEach((el) => {
       const ksId = el.getAttribute('data-ks-id') as KeepsakeId;
       previewBind(el, ksId, w.phase === 'draft');
@@ -462,6 +438,12 @@ export class HudController {
       const ksId = el.getAttribute('data-gift-ks') as KeepsakeId;
       previewBind(el, ksId, true);
       el.addEventListener('click', () => this.confirmGiftKeepsake(ksId));
+    });
+
+    this.root.querySelector('#btn-unlock-charge-talent')?.addEventListener('click', () => {
+      w.chargeDashTalentUnlocked = true;
+      sound.playRescueChime();
+      this.advanceAfterDraft();
     });
 
     this.root.querySelector('#btn-upgrade-star')?.addEventListener('click', () => {
@@ -520,12 +502,13 @@ export class HudController {
         ${pxImg(ks.icon, 18)} [${ks.slotKey}] ${this.maskText(ks.name)}
         ${
           intact
-            ? `<span style="color:#d94350;">（按 [${ks.slotKey}] 释放主动技）</span>`
-            : '（已镶嵌至护符 · 永久增幅生效中）'
+            ? `<span style="color:#d94350;">（按 [${ks.slotKey}] 轻触释放）</span>`
+            : '（已留给旅人 · 羁绊共鸣常驻中）'
         }
       </div>
-      <div><b>主动道具技 (${ks.activeSkillCd}s)：</b>${this.maskText(ks.activeSkillDesc)}</div>
-      <div style="color:#8c3b16;"><b>拆给伙伴觉醒：</b>${ks.knotModTitle} ${this.maskText(ks.knotModDesc)}</div>
+      <div><b>随身轻触 (${ks.activeSkillCd}s)：</b>${this.maskText(ks.activeSkillDesc)}</div>
+      <div style="color:#8c3b16;"><b>赠予旅人觉醒：</b>${ks.knotModTitle} ${this.maskText(ks.knotModDesc)}</div>
+      ${ks.memoryNote ? `<div style="margin-top:3px;font-style:italic;color:#7a4b2a;">「${this.maskText(ks.memoryNote)}」</div>` : ''}
     `;
     this.root.appendChild(div);
   }
