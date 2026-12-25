@@ -34,6 +34,24 @@ export class HudController {
       const comboTxt = this.world.comboCount >= 2 ? ` · 连环结 ×${this.world.comboCount}` : '';
       subEl.textContent = `围巾 ${scarf}px${comboTxt}`;
     }
+
+    const dashEl = this.root.querySelector('#btn-dash-hint');
+    if (dashEl) {
+      const w = this.world;
+      dashEl.classList.remove('charging', 'invincible');
+      if (w.chargeDashTimer > 0) {
+        dashEl.classList.add('invincible');
+        dashEl.textContent = '🛡️ 无敌冲锋中！';
+      } else if (w.chargeRatio > 0) {
+        dashEl.classList.add('charging');
+        const pct = Math.round(w.chargeRatio * 100);
+        dashEl.textContent = pct >= 100 ? '⚡ 满蓄！松开无敌冲锋' : `⚡ 蓄力无敌冲锋 ${pct}%`;
+      } else if (w.dashCd > 0.05) {
+        dashEl.textContent = `⏳ 冲锋冷却 ${w.dashCd.toFixed(1)}s`;
+      } else {
+        dashEl.textContent = '[左键/Space] 点按冲刺 · 长按蓄力无敌冲锋';
+      }
+    }
   }
 
   private maskText(text: string): string {
@@ -128,7 +146,7 @@ export class HudController {
       ${modalHtml}
 
       <div class="hud-bottom-bar">
-        <div class="keycap-hint" id="btn-dash-hint">[左键/Space] 冲刺封口</div>
+        <div class="keycap-hint" id="btn-dash-hint">[左键/Space] 点按冲刺 · 长按蓄力无敌冲锋</div>
         <div class="oak-panel hotbar-slots">
           ${slotsHtml}
         </div>
@@ -160,7 +178,7 @@ export class HudController {
               圈外越残缺寂静，圈内绽放的《小丑牌》式连乘水彩火海越毁天灭地！
             </p>
             <div style="background:#e5ca96;border-radius:6px;padding:8px 12px;font-size:12px;margin-bottom:14px;text-align:left;">
-              🎮 <b>3 秒上手：</b>移动鼠标溜冰拖红线 ▸ <b>左键 / 空格</b> 喷气冲刺咬尾封口 ▸ <b>右键</b> 怀表慢放钻缝 ▸ <b>[E]</b> 钢笔闪电强行封口
+              🎮 <b>3 秒上手：</b>移动鼠标溜冰拖红线 ▸ <b>左键 / 空格</b> 点按冲刺、<b>长按蓄力无敌冲锋撞飞怪群</b> ▸ <b>右键</b> 怀表慢放钻缝 ▸ <b>[E]</b> 钢笔闪电强行封口
             </div>
             <div>
               <button class="oak-btn primary" id="btn-start-standard">▸ 开始冬夜远征（5波 + 终局守护战）</button>

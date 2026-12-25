@@ -318,7 +318,7 @@ export class GameWorld {
     this.chargeRamHitIds.clear();
     this.shakeMag = Math.max(this.shakeMag, 4 + p * 6);
 
-    sound.playDash();
+    sound.playChargeRush(p);
     spawnParticles(this, this.player.x, this.player.y, '#ffd166', Math.round(14 + p * 14), 210, 5);
     spawnParticles(this, this.player.x, this.player.y, '#ff4d6d', Math.round(8 + p * 10), 170, 4);
     addPopup(
@@ -413,6 +413,7 @@ export class GameWorld {
         this.updateChargeAimDirection();
         if (this.chargeRatio >= 1 && !this.chargeFullNotified) {
           this.chargeFullNotified = true;
+          sound.playChargeFull();
           spawnParticles(this, this.player.x, this.player.y, '#ffd166', 14, 150, 5);
         }
       }
@@ -645,7 +646,7 @@ export class GameWorld {
           this.grazeBonusChips += 6;
           this.totalDamageDealt += ramDmg;
           this.shakeMag = Math.max(this.shakeMag, 4.5);
-          sound.playGraze();
+          sound.playChargeImpact();
           spawnParticles(this, e.x, e.y, '#ffd166', 10, 180, 4);
           addPopup(this, e.x, e.y - 16, `💥 冲撞 -${ramDmg}`, '#ffd166', 0.95);
         }

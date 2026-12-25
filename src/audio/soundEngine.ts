@@ -123,6 +123,53 @@ export class SoundEngine {
     osc.stop(now + 0.16);
   }
 
+  /** 蓄力达到 100% 满蓄的清脆金铃提示 */
+  public playChargeFull(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    this.playTone(880, 0.14, 'triangle', 0.18, this.masterGain, now);
+    this.playTone(1318.5, 0.24, 'sine', 0.2, this.masterGain, now + 0.055);
+  }
+
+  /** 释放蓄力无敌冲锋：厚重破风推进 + 金属和弦 */
+  public playChargeRush(power: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const p = Math.max(0.2, Math.min(1, power));
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(180 + p * 80, now);
+    osc.frequency.exponentialRampToValueAtTime(760 + p * 240, now + 0.22);
+    g.gain.setValueAtTime(0.2 + p * 0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.27);
+
+    this.playTone(523.25, 0.22, 'triangle', 0.2, this.masterGain, now + 0.02);
+    this.playTone(783.99 * (0.95 + p * 0.1), 0.28, 'triangle', 0.18, this.masterGain, now + 0.05);
+  }
+
+  /** 蓄力无敌冲锋撞飞怪物时的厚实打击感 */
+  public playChargeImpact(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(165, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.12);
+    g.gain.setValueAtTime(0.26, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.14);
+    this.playTone(980, 0.08, 'sine', 0.12, this.masterGain, now);
+  }
+
   /** 画圈闭合爆破 + Balatro式绳结依次升调叮咚和弦！（无视水底闷响直穿云霄！） */
   public playLoopSnap(knotCount: number, isMega: boolean): void {
     if (!this.ctx || !this.masterGain) return;
