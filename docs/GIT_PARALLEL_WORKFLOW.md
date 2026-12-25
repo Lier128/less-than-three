@@ -36,7 +36,7 @@
 
 > **⚠️ 共享契约红线文件**：`src/types.ts`、`src/main.ts`、`package.json`
 > - 尽量不要让两个并行 worktree 同时改 `src/types.ts` 或 `src/main.ts`。
-> - 若多个功能依赖新字段/新事件，先在 `main` 上做一笔小提交（例如 `refactor(types): add snowstorm state fields`），再把所有活跃 worktree 执行 `npm run wt:sync -- <分支名>` 同步基线。
+> - 若多个功能依赖新字段/新事件，先在 `main` 上做一笔小提交（例如 `refactor(types): add snowstorm state fields`），再把所有活跃 worktree 执行 `npm run wt:sync <分支名>` 同步基线。
 
 ### 分支命名约定
 - `feat/<模块>-<简短英文>`：新功能（如 `feat/gameplay-boss-phase2`、`feat/render-snow-particles`）
@@ -58,9 +58,9 @@ npm run wt:list
 ### 2. 开启多个并行开发工作树（0 秒共享 `node_modules`）
 ```powershell
 # 示例：同时派 3 个 AI Agent / 开 3 个终端并行干活
-npm run wt:new -- feat/gameplay-new-enemy
-npm run wt:new -- feat/render-loop-glow
-npm run wt:new -- feat/ui-knot-drag
+npm run wt:new feat/gameplay-new-enemy
+npm run wt:new feat/render-loop-glow
+npm run wt:new feat/ui-knot-drag
 ```
 脚本会自动在 `..\WEIPAI-worktrees\<分支目录>` 创建独立目录，并通过 Windows Junction 秒级挂载主仓的 `node_modules`（不占额外磁盘，立刻能跑 `npm test` 和 `vite`）。
 
@@ -73,27 +73,34 @@ npm run wt:new -- feat/ui-knot-drag
 ### 3. 同步最新 `main`（将分支基线 `rebase` 到最新主干）
 当 A 分支已合入 `main`，B 分支准备收尾前执行：
 ```powershell
-npm run wt:sync -- feat/render-loop-glow
+npm run wt:sync feat/render-loop-glow
 ```
 
 ### 4. 验收测试 + 线性合入 `main` + 自动清理工作树
 ```powershell
-# 默认策略：rebase 到最新 main -> 自动跑 vitest + tsc + vite build -> fast-forward 直线合入 -> 删除 worktree 与旧分支
-npm run wt:merge -- feat/render-loop-glow -Cleanup
+# 一键合流并清理（推荐）：rebase 到最新 main -> 自动跑 vitest + tsc + vite build -> fast-forward 直线合入 -> 自动删除 worktree 与旧分支
+npm run wt:land feat/render-loop-glow
 
-# 若希望保留分支汇合节点（非直线）：
-npm run wt:merge -- feat/render-loop-glow -Strategy merge -Cleanup
+# 若想合入后暂时保留 worktree 继续迭代：
+npm run wt:merge feat/render-loop-glow
+
+# 若希望显式保留分支汇合节点（非直线 merge 策略，在 PowerShell 中直接调用脚本传开关）：
+.\scripts\worktree.ps1 merge feat/render-loop-glow -Strategy merge -Cleanup
 ```
 
 ### 5. 放弃实验 / 手动清理工作树
 ```powershell
-npm run wt:remove -- exp/try-crazy-shader -Force
+# 正常移除已合入或干净的工作树：
+npm run wt:remove feat/render-loop-glow
+
+# 强制丢弃未合入的原型实验：
+.\scripts\worktree.ps1 remove exp/try-crazy-shader -Force
 ```
 > 脚本会先安全解绑 `node_modules` Junction 再移除工作树，**绝不会误删主仓的 `node_modules`**。
 
 ### 6. 随时打一个 Checkpoint（游戏存档点）
 ```powershell
-.\scripts\worktree.ps1 checkpoint before-boss-rework
+npm run wt:checkpoint before-boss-rework
 # 改崩了想秒回档：
 git reset --hard cp-before-boss-rework
 # 回到最初可玩 MVP：
@@ -115,7 +122,7 @@ git reset --hard v3.0.0-mvp
    ```
 3. **重新执行合入**（回到主仓 `main`）：
    ```powershell
-   npm run wt:merge -- <分支名> -Cleanup
+   npm run wt:land <分支名>
    ```
 > 如果发现方向错了想取消这次 rebase，随时运行 `git rebase --abort` 即可无损退回冲突前状态。
 

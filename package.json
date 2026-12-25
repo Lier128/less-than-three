@@ -12,7 +12,9 @@
     "wt:new": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/worktree.ps1 new",
     "wt:sync": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/worktree.ps1 sync",
     "wt:merge": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/worktree.ps1 merge",
-    "wt:remove": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/worktree.ps1 remove"
+    "wt:land": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/worktree.ps1 merge -Cleanup",
+    "wt:remove": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/worktree.ps1 remove",
+    "wt:checkpoint": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/worktree.ps1 checkpoint"
   },
   "devDependencies": {
     "typescript": "^5.6.3",

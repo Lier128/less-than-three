@@ -91,11 +91,16 @@ WEIPAI Git Worktree Parallel Dev Helper (AI Multi-Agent Workflow)
 
 Usage:
   npm run wt:list
-  npm run wt:new    -- <branch> [-Base main]
-  npm run wt:sync   -- <branch> [-Base main]
-  npm run wt:merge  -- <branch> [-Strategy rebase|merge] [-Cleanup] [-SkipChecks]
-  npm run wt:remove -- <branch> [-Force]
-  .\scripts\worktree.ps1 checkpoint <label>
+  npm run wt:new        <branch>
+  npm run wt:sync       <branch>
+  npm run wt:merge      <branch>   (rebase + test/build + ff-only merge, keep worktree)
+  npm run wt:land       <branch>   (rebase + test/build + ff-only merge + auto cleanup)
+  npm run wt:remove     <branch>
+  npm run wt:checkpoint <label>
+
+Advanced flags (call script directly in PowerShell):
+  .\scripts\worktree.ps1 merge <branch> -Strategy merge -Cleanup
+  .\scripts\worktree.ps1 remove <branch> -Force
 
 Recommended branch naming:
   feat/gameplay-<task>   (src/game/*, src/data/*, src/math/*)
@@ -132,7 +137,7 @@ switch ($Action) {
 
     'new' {
         if ([string]::IsNullOrWhiteSpace($Branch)) {
-            Write-Err "Branch name required. Example: npm run wt:new -- feat/render-snow"
+            Write-Err "Branch name required. Example: npm run wt:new feat/render-snow"
             exit 1
         }
         git -C $mainRoot check-ref-format --branch $Branch | Out-Null
@@ -186,7 +191,7 @@ switch ($Action) {
 
     'sync' {
         if ([string]::IsNullOrWhiteSpace($Branch)) {
-            Write-Err "Branch name required. Example: npm run wt:sync -- feat/render-snow"
+            Write-Err "Branch name required. Example: npm run wt:sync feat/render-snow"
             exit 1
         }
         $target = $worktrees | Where-Object { $_.Branch -eq $Branch } | Select-Object -First 1
@@ -218,7 +223,7 @@ switch ($Action) {
 
     'merge' {
         if ([string]::IsNullOrWhiteSpace($Branch)) {
-            Write-Err "Branch name required. Example: npm run wt:merge -- feat/render-snow -Cleanup"
+            Write-Err "Branch name required. Example: npm run wt:land feat/render-snow"
             exit 1
         }
         if ($Branch -eq $Base) {
@@ -306,7 +311,7 @@ switch ($Action) {
 
     'remove' {
         if ([string]::IsNullOrWhiteSpace($Branch)) {
-            Write-Err "Branch name required. Example: npm run wt:remove -- feat/render-snow"
+            Write-Err "Branch name required. Example: npm run wt:remove feat/render-snow"
             exit 1
         }
         $target = $worktrees | Where-Object { $_.Branch -eq $Branch } | Select-Object -First 1
