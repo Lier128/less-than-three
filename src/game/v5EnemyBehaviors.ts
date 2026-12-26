@@ -570,6 +570,7 @@ export function updateV5EnemyAI(
         // 施放【冰棱裂地斩】：沿玩家方向排布 4 枚延迟爆裂冰棱！
         const b = getStageBounds(host.stage);
         for (let step = 1; step <= 4; step++) {
+          if (hz.delayedBombs.length >= 16) hz.delayedBombs.shift();
           const bx = Math.max(b.minX + 35, Math.min(b.maxX - 35, e.x + (dx / d) * step * 82));
           const by = Math.max(b.minY + 35, Math.min(b.maxY - 35, e.y + (dy / d) * step * 82));
           hz.delayedBombs.push({
@@ -614,6 +615,7 @@ export function updateV5EnemyAI(
 export function triggerYetiPineconeSlam(host: V5EnemyHost, yeti: Enemy): void {
   const b = getStageBounds(host.stage);
   for (let i = 0; i < 4; i++) {
+    if (host.hazards.delayedBombs.length >= 16) host.hazards.delayedBombs.shift();
     const a = (i / 4) * Math.PI * 2 + Math.random() * 0.5;
     const r = 95 + Math.random() * 85;
     host.hazards.delayedBombs.push({

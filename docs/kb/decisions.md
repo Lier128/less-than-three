@@ -2,6 +2,62 @@
 
 > 按时间倒序记录关键架构、玩法与工程取舍，明确“选了什么、排除了什么、为何如此”。
 
+## 2026-12-26 | v5.5.1 篝火赠礼弹窗防拥挤排版重构与可读性文案精修
+- **背景**：实机截图显示篝火弹窗在 8 张信物卡与三维角标加入后出现严重纵高溢出：卡片顶部 `top: -8px` 凸出角标压住了上方「你换来」预览文字，最底部「暂留给自己 ➔ 下一夜」按钮被挤出木框底部；同时每张卡片重复书写旅人全名（如连续出现多次「悔恨守林人」）与生硬的「染色· / 交出·」术语，阅读拥挤。
+- **决定**：
+  1. 将 `.banana-campfire-modal` 按原木框 `1.68:1` 比例等比舒展至 `928×550`（`padding: 140px 60px 48px`），确保四角松枝雕花、顶部 HUD 与底部快捷栏全部安全避让；
+  2. 取消负偏移悬空角标，改为卡内首行右对齐紧凑胶囊（`.card-tag-pill`）；固定顶部预览带高度为 `50px` 并单行分栏呈现「失去 ｜ 获得」，卡片区采用 `repeat(2, minmax(0, 1fr))` 严格锁在剩余净高内，确保底栏永远完整可见；
+  3. 全面精修 `src/data/knotSynergy.ts` 与 `src/data/roguelikeData.ts` 卡片与预览文案：移除重复旅人全名与生硬前缀，统一收敛为一眼可读的 3 行短句结构（名称+角标 / 效果 / 代价）。
+- **影响范围**：`src/ui/hudModals.ts`、`src/styles/modals.css`、`src/data/knotSynergy.ts`、`src/data/roguelikeData.ts`、`docs/kb/{rules,decisions}.md`。
+
+## 2026-12-26 | v5.5 移除突兀短红绳与三把红毛线武器高辨识度 16-bit 像素样式全面升级（Spec 015）
+- **背景**：实机截图反馈两大角色视觉痛点：① v5.2 在机器人身后绘制的程序化 4 节直线短围巾尾（`playerScarfTip`）呈现僵硬短红棍违和感（且 `unit143_sheet.png` 本身已自带手绘红围巾与头顶黄铜发条，叠绘第二把发条圈也显冗余）；② `taut_fist`（绷弦红拳）仅以两枚 `6px` 棕色圆点糊在机器人脸上/腰间极不显眼，`shuttle_needle`（飞梭织针）角色本体无挂件且场上飞针仅为简单三角，`loop_scarf`（织环围巾）缺乏专属随身织梭徽记。
+- **决定**：
+  1. 彻底移除 `drawTopDownCourier()` 中的 `playerScarfTip` 直线红棍绘制，并将头顶叠加的粗框双发条改精简为原生发条上的细腻流光星芒；
+  2. 通过 Nano Banana 与逐像素脚本（`scripts/process_v54_weapons.py`）产出三把武器专属 16-bit 像素精灵：`weapon_taut_gauntlet.png`（缠红线黄铜机械重拳套）、`weapon_shuttle_needle.png`（黄铜红玉织梭长针）与 `weapon_loop_charm.png`（鎏金齿轮绕线织梭挂坠）；
+  3. 在 `topDownSprites.ts`、`stageAndVfxRenderer.ts` 与 `weaponActions.ts` 实装按 3/4 俯视纵深分前后层渲染的三武器动态演出：绷弦双巨拳分列肩外（绝不挡脸）配实时绷紧红弦、拉弓弓弦及轻重拳前轰动画；飞梭按剩余可射针数呈弧形扇面悬停背后实时瞄准光标、场上换用精绘长针与带余针刻度的黄铜准星；织环环绕旋转鎏金织梭挂坠并强化闭环瞬斩金红引导线。
+- **影响范围**：`src/render/{assets,topDownSprites,stageAndVfxRenderer,canvasRenderer}.ts`、`src/game/{gameWorld,loopResolver,weaponActions,gameWorld.test}.ts`、`src/main.ts`、`scripts/process_v54_weapons.py`、`public/assets/sprites/weapon_*.png`、`docs/kb/*`。
+
+## 2026-12-26 | v5.4 「红线织法」命名重塑、6 大双色织鸣与「知音专精 × 跨界染色」双轨信物羁绊（Spec 014）
+- **背景**：检视 v5.1~v5.3 玩法循环暴露三项核心设计摩擦：① 篝火每夜仅坐 1 位旅人，其 `preferredKeepsake` 被置顶并额外白送 `+1★` 与 `+1` 朵稀缺干花，导致其余 7 件信物沦为伪选择，吞掉了「感官代价取舍 × 主动技保留 × 元素构筑拼图」三维策略，且 6 组知音因标签完全重叠反而拼不出双元素共鸣；② `BoundKnot(companionId, keepsakeId)` 在结算中各算各的 `switch`，4 件信物不吃星级，`重击 / 广域` 无共鸣，而 `口琴老人 / 发条伴星` 单卡自带双标签免费自亮超导；③ 「海克斯」属外部游戏术语，与红毛线童话 × 黄铜发条机器人世界观出戏。
+- **决定**：
+  1. **世界观命名统一**：全仓移除「海克斯」，统一重塑为 **【红线织法 / 织法】**（白银织法 · 初雪起针 / 鎏金织法 · 发条缠丝 / 棱彩织法 · 星辉成锦）与 **【双色织鸣】**；
+  2. **6 大双独立来源【双色织鸣】**：将 `口琴老人` 校准为 `chill+zone`、`发条伴星` 校准为 `spark+zone`，并在 `computeActiveDuoResonances()` 强制要求至少 2 个独立来源（`S1 !== S2`）提供标签杜绝任何单卡自亮；将 `多米诺回响` 泛化升级为 **【极光连爆】**（`彩墨+电弧` 或 `叠影画布+回响双结`，落雷/`[E]`/十字激光扫过均可连爆画布），新增 **【雪崩引力】**（`重击+广域`）与 **【碎冰重锤】**（`重击+寒霜`），实现 6 大标签全覆盖；
+  3. **「♥ 知音专精」vs「✦ 跨界染色」双轨平权 + 全信物星级缩放**：新建 `src/data/knotSynergy.ts`，移除知音白送 `+1` 干花霸权并保持篝火 `1~8` 自然键位排列，并列亮出 `♥ 知音专精 +1★`（解锁 8 组独特专精被动，如画师全队免站位增幅、守林人 `[E]` 免剪雷棘、老邮差冲锋落点星轨、火柴女孩火域提速）与 `★ 立亮双色织鸣 / ✦ 跨界染色`（八音盒/水晶镜/羊皮图继承持有旅人火/彩/冰/雷/重属性染色，`[E]` 钢笔额外瞬发持有旅人支援技，日记本/怀表跨界扩域增效，配意料之外的温暖台词），同时补齐全部 8 件信物吃伙伴星级成长。
+- **影响范围**：`src/types.ts`、`src/data/{buildTree,roguelikeData,knotSynergy}.ts`、`src/game/{gameWorld,loopResolver,playerSkills,enemyBehaviors,gameWorld.test}.ts`、`src/render/{assets,pixelIcons}.ts`、`src/ui/{hud,hudModals}.ts`、`src/styles/{modals,stardew}.css`、`docs/kb/*`。
+
+## 2026-12-26 | v5.3 全场全图鉴多朝向旋转视角补全（6 套 3×2 行走精灵表 + 方向感知 3D 叠层，Spec 013）
+- **背景**：实机巡检反馈，除山顶北缘固定的终局大 Boss 外，全场仍有 6 个立绘型 Boss/生态怪（第 5 夜小 Boss 永冬雪崩巨像 `avalanche_warden`、镜像残躯 `mirror_husk`、报时铜傀 `pendulum_golem`、风雪唤潮者 `storm_herald`、冰刃滑行者 `ice_skater_wraith` 与滚雪球小妖 `snow_roller`）停留在单帧正面贴图加左右镜像，360° 追逐玩家时呈现平面纸片感；且既有 `drawWalkSheetFrame()` 的侧面视角区间偏窄（仅 66°）。
+- **决定**：
+  1. 通过 Nano Banana 补齐全部 6 套 `3 行（正面 / 朝右侧面 / 背面）× 2 步态帧` 绿幕精灵表，经 `scripts/process_v53_sheets.py` 四边连通洪泛去绿幕（完整保留 `UNIT-089` 氧化铜绿与冰晶青色）+ 封闭孔洞清理 + 两轮贴边 Despill 切片产出 `public/assets/sprites/*_sheet.png`，连同此前 5 套怪表、主角表与 9 种纯俯视 360° 实转向怪，实现除终局大 Boss 外全图鉴 20/20 多朝向动态视角全覆盖；
+  2. 抽出并导出 `getWalkSheetFacing(angle)` 统一均衡四象限阈值（正面 `~78°` / 背面 `~78°` / 左右侧面各 `~102°`），提升绕行转向切换的灵敏度与自然度；
+  3. 为 `topDownSprites.ts`、`bossRenderer.ts` 与 `monsterCraftRenderer.ts` 接入方向感知深度排序与部件显隐（滚雪球小妖背面推球时雪球自动绘在躯体后方、雪崩巨像背面隐藏胸口漩涡并露出双背甲旋转齿轮、报时铜傀与唤潮者随朝向切换盾牌/法杖锚点）。
+- **影响范围**：`src/render/{assets,topDownSprites,bossRenderer,monsterCraftRenderer}.ts`、`src/main.ts`、`src/game/gameWorld.test.ts`、`scripts/process_v53_sheets.py`、`public/assets/sprites/{avalanche_warden,mirror_husk,pendulum_golem,storm_herald,ice_skater_wraith,snow_roller}{,_sheet}.png`、`docs/kb/*`。
+
+## 2026-12-26 | v5.2 终局高难双阶段 Boss 战重塑、全场 Boss/怪物与机器人精细动作质感及爽感特效体系（Spec 012）
+- **背景**：实机体验指出三大核心体验落差：① 山顶终局 `finale_p1` 过简（仅 `1000` 血、空地画圈白嫖掉血、38s 倒计时归零可逃课跳关、Boss 仅单一慢速扇形寒潮且无血条）；② 全场 Boss 与早期怪存在美术工艺断层（终局 Boss 腰部齐平硬切、裁缝蛛王扁平、吞火兽偏幼态、重犀与棱镜炮台偏简陋），且多数怪与主角机器人 `UNIT-143` 缺乏次级物理动作质感；③ 粒子为单一实心方块、落雷仅 2 段折线、拳风与冲击波偏平，战斗打击爽感不足。
+- **决定**：
+  1. **终局高张力双阶段 Boss 战**：上调 `bossMaxHp` 至 `2800`（速览 `2200`）配 `3` 层永冬冰甲，严禁 `waveTimer <= 0` 逃课且屏蔽南侧空地画空气白嫖伤害；为永冬时钟圣像打造 5 套循环招式（风暴扇 / 时序逆转螺旋弹幕 / 寒渊落冰雨 / 双拳震地霜环 / 55% 血二阶段裂甲暴走解锁「零度扫射射线」），她体温跌至 0 触发真实寒霜反噬扣心，星辰透镜三镜聚焦直削 25% 血并碎尽冰甲触发 4.5s 虚弱易伤；
+  2. **全图美术工艺统一 + 独立多部件渲染**：通过 Nano Banana 生成并连通洪泛切片重绘 8 份高精细 32-bit 资产（终局一/二阶段圣像 + 独立左右悬浮巨拳、冰晶黄铜裁缝蛛王、熔火炉笼吞火霜兽 3×2 行走表、霜铃歌者 3×2 行走表、霜壳战犀、星盘棱镜炮台），新增 `src/render/bossRenderer.ts` 与 `src/render/monsterCraftRenderer.ts` 为全部 5 大 Boss 与 17 类生态怪补全活体关节/齿轮/风核/蛇尾/双剪/发条钥匙/盾针/尾迹与受击弹性回弹；同步升级 `UNIT-143` 压弯倾侧、3D 旋转发条、4 节物理短红围巾、停驻呼吸雾、冲刺像素残影与缠线黄铜重拳套；
+  3. **零 `ctx.filter` 高爽感特效体系**：新增 `src/render/vfxRenderer.ts`，实现 6 形态带阻尼/重力/旋转的物理粒子、双层白热冲击波、放射冲击速度线、5~6 段分叉锯齿落雷、多层次月牙拳风涂抹、菱形丝刃、彗星拖尾弹幕、弹性 Pop-in 伤害跳字与极轻屏幕冲击闪边。
+- **影响范围**：`src/types.ts`、`src/data/stageRosters.ts`、`src/game/{finaleDirector,gameWorld,loopResolver,stageHazards,weaponActions,enemyBehaviors,gameWorld.test}.ts`、`src/render/{assets,bossRenderer,monsterCraftRenderer,vfxRenderer,topDownSprites,canvasRenderer,stageAndVfxRenderer,stageEcologyRenderer}.ts`、`src/ui/hud.ts`、`src/audio/soundEngine.ts`、`src/main.ts`、`scripts/process_v52_assets.py`、`public/assets/sprites/*.png`、`docs/kb/*`。
+
+## 2026-12-26 | v5.1.1 闪退根因修复、零 `ctx.filter` 渲染/HUD 提速与鼠标悬停停驻（Spec 011）
+- **背景**：实机游玩反馈存在闪退、运行发卡以及鼠标停住不动时主角围着光标打转三大体验痛点。经审计定位到根因：① `enemyBehaviors.ts` 碰线循环持有雪塑少女时未 `break` 且 `emitKillThreadGrowth()` 无幂等锁，单只裂影雪团可在单帧内被重复击杀分裂数十只并引发连锁爆破；② 全仓角度归一化使用 `while`、主循环无 `dt` 限幅与 `try/catch` 兜底、鼠标映射未防 `rect.width===0` 除零；③ 渲染主循环每帧对多达 20+ 只怪频繁切换 `ctx.filter` 并分配数十个 `createRadialGradient`，围巾每帧 200~330 次 `save/restore`，战斗内射针/护盾高频重建 `#hud-root` `innerHTML`；④ `updatePlayerSkating()` 在近光标处保留最低 `0.35×` 移速且未覆盖终局 P2/P3，导致人物无法停在鼠标处。
+- **决定**：
+  1. **防闪退加固**：引入 `Enemy.deadProcessed` 幂等锁、碰线首次命中即 `break`、分裂与特效全数组硬上限、O(1) `NaN`/`Infinity` 安全 `normalizeAngleDiff()`、`main.ts` 主循环容错与 `dt` 限幅 + `roundRect` polyfill、WebAudio 节点 `onended` 主动断开；
+  2. **零 `ctx.filter` 高帧率管线**：新增 `src/render/spriteCache.ts` 用一次性离线像素缓存替代全部每帧 `ctx.filter`、`nightCanvas` 降至 `320×180` + 预渲染挖光与柔光贴图、围巾改单轮 Chaikin + `step=6.8` + 矩阵直设并缓存静止轨迹、`HudController` 结构签名防战斗内重建 `innerHTML` + DOM 引用脏检查；
+  3. **鼠标悬停停驻**：`updatePlayerSkating()` 统一在无键盘输入且非冲刺时施加 `58px` 防过冲刹车减速与 `14px` 锁朝向停驻死区，同步 `playerIsMoving` 让停驻站姿平稳自然。
+- **影响范围**：`src/main.ts`、`src/types.ts`、`src/math/loopGeometry.ts`、`src/game/{gameWorld,enemyBehaviors,loopResolver,stageHazards,v5EnemyBehaviors,finaleDirector,weaponActions,gameWorld.test}.ts`、`src/render/{spriteCache,topDownSprites,scarfRenderer,canvasRenderer,stageAndVfxRenderer,stageEcologyRenderer}.ts`、`src/ui/hud.ts`、`src/audio/soundEngine.ts`、`docs/kb/*`。
+
+## 2026-12-26 | v5.1 「我爱你」全流程主题深化、感官割爱强反馈与 8 位旅人专属像素形象（Spec 010）
+- **背景**：v5.0 实机试玩暴露三项影响主题共鸣的核心体验问题：① 战斗扩张稀释了开局与中段的情感表达，`<3` 反转缺乏全程伏笔；② 篝火赠出信物时旅人未表达求助需求、点击即刻切关换地图导致玩家分不清感官变化是自己割爱还是新关卡美术，且 `[4]~[7]` 感官代价与战斗反馈偏弱；③ 8 位不同名字的旅人共用同一张小男孩 `villager.png` 贴图，角色辨识度弱。
+- **决定**：
+  1. 通过 Nano Banana 分批生成 2 张 2×2 纯绿幕表并经 `scripts/process_companions_assets.py` 连通洪泛切片产出 8 位旅人专属 `128×128` 透明精灵，全面实装于战场冰晶、破冰 0.95s 欢呼轻跳、篝火立绘与终局 P3 现身送光；
+  2. 为 8 位旅人建立一对一 `preferredKeepsake`（知音信物）、直白求助语与温柔体谅语；赠礼立刻提供回心/开局暖盾 + 知音升星赠花，并在切关前留在当前雪地舞台播放 1.75s 原地流光剥离剧场，同时补齐 8 件信物强感官印记（如 `[4]` 霜雾隧道、`[5]` 倒计时迷失 `??s` + 全屏金色时钟波纹、`[6]` 真实冰面甩尾漂移、`[7]` 预警极淡 + 1280×720 贯屏十字激光、`[2]` 素描下敌群同步灰度唯留红线鲜红、`[8]` 战场飘字/Boss 名同步忘字不忘爱）；
+  3. 深化全程主题：标题页诗意回归与三武器情感副标、右上山顶里程与北方引路极光、5 夜出厂测试录音碎片 `#01→#143`、心灯 `< 3` 伪故障告警与「残心炽热」、`1-4-3` 听觉母题常态化、结余干花山顶春绽，以及终局 P3「你滑左半心 × 苏醒的她镜像滑右半心，心尖相拥闭合 `<3`」。
+- **影响范围**：`src/types.ts`、`src/data/{roguelikeData,stages,buildTree}.ts`、`src/audio/soundEngine.ts`、`src/game/{gameWorld,loopResolver,finaleDirector,gameWorld.test}.ts`、`src/render/{assets,topDownSprites,canvasRenderer,stageAndVfxRenderer}.ts`、`src/ui/{hud,hudModals}.ts`、`src/styles/{stardew,modals}.css`、`scripts/process_companions_assets.py`、`public/assets/sprites/companion_*.png`、`docs/kb/specs/010-love-theme-depth-and-companions.md`。
+
 ## 2026-12-26 | v5.0 关卡生态大重构（`feat/stage-ecology-v5` / Spec 009）：一关一生态 + 双向地形玩具 + 双新小 Boss + 独立第 5 夜舞台
 - **背景**：v4.5 虽已有不同场景底图，但第 2~5 夜共享近似怪物大锅炖池，第 5 夜复用冰湖底图与吞火霜兽，第 3 夜缺失守门小 Boss，且风带/裂冰仅惩罚玩家、无法被反利用坑杀怪物，导致关卡核心玩法感受偏同质化。
 - **决定**：

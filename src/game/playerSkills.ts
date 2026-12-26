@@ -1,13 +1,16 @@
 import { sound } from '../audio/soundEngine';
+import { getCompanionDyeColor, getCompanionDyeElement } from '../data/knotSynergy';
 import { KEEPSAKE_MAP } from '../data/roguelikeData';
 import { computePolygonMetrics, dist } from '../math/loopGeometry';
 import { getPlayerSpoolAnchor } from '../render/topDownSprites';
-import { KeepsakeId } from '../types';
+import { BoundKnot, KeepsakeId } from '../types';
 import {
   LoopWorldContext,
   addPopup,
+  addSparkStacks,
   applyBurn,
   applyDamageToEnemy,
+  detonateNearbyPaintedZones,
   fireCrossStarBeam,
   fireHomingBolts,
   pushShockwave,
@@ -20,6 +23,7 @@ export interface SkillHost extends LoopWorldContext {
   activeCds: Record<KeepsakeId, number>;
   tempLengthBonus: number;
   tempLengthTimer: number;
+  yarnCutImmunityTimer: number;
   trail: { x: number; y: number }[];
   yarnBrokenTimer: number;
   usesScarf: boolean;
@@ -144,8 +148,122 @@ export function castBodyKeepsakeActive(host: SkillHost, id: KeepsakeId): boolean
   return true;
 }
 
+function triggerPenHolderInstantAssist(host: SkillHost, penKnot: BoundKnot): void {
+  const starBonus = 1 + (penKnot.stars - 1) * 0.25;
+  switch (penKnot.companionId) {
+    case 'forester': {
+      // 知音专精【护林雷棘】：3.5s 金丝免剪 + 185px 荆棘破甲震波！
+      host.yarnCutImmunityTimer = Math.max(host.yarnCutImmunityTimer, 3.5);
+      pushShockwave(host, {
+        x: host.player.x,
+        y: host.player.y,
+        radius: 16,
+        maxRadius: 185,
+        color: '#90be6d',
+        life: 0.34,
+        maxLife: 0.34,
+      });
+      for (const e of host.enemies) {
+        if (e.hp > 0 && dist(e, host.player) < 185) {
+          applyDamageToEnemy(host, e, Math.round(52 * starBonus), { armorPierce: 1, tag: 'impact' });
+        }
+      }
+      addPopup(host, host.player.x, host.player.y - 30, '护林雷棘 · 免剪破甲！', '#90be6d', 1.04);
+      break;
+    }
+    case 'shiba': {
+      for (const e of host.enemies) {
+        if (e.hp > 0 && dist(e, host.player) < 250) {
+          e.vx += (host.player.x - e.x) * 2.6;
+          e.vy += (host.player.y - e.y) * 2.6;
+        }
+      }
+      pushShockwave(host, {
+        x: host.player.x,
+        y: host.player.y,
+        radius: 210,
+        maxRadius: 34,
+        color: '#f4b942',
+        life: 0.3,
+        maxLife: 0.3,
+      });
+      addPopup(host, host.player.x, host.player.y - 30, '瞬发聚怪雷！', '#f4b942', 1.02);
+      break;
+    }
+    case 'grandpa':
+    case 'sculptor': {
+      host.enemyProjectiles = host.enemyProjectiles.filter((ep) => dist(ep, host.player) > 195);
+      pushShockwave(host, {
+        x: host.player.x,
+        y: host.player.y,
+        radius: 16,
+        maxRadius: 195,
+        color: '#72efdd',
+        life: 0.34,
+        maxLife: 0.34,
+      });
+      for (const e of host.enemies) {
+        if (e.hp > 0 && dist(e, host.player) < 195) {
+          e.frozenTimer = Math.max(e.frozenTimer, 1.4 * starBonus);
+        }
+      }
+      addPopup(host, host.player.x, host.player.y - 30, '瞬发冰封清弹雷！', '#72efdd', 1.02);
+      break;
+    }
+    case 'match_girl': {
+      pushShockwave(host, {
+        x: host.player.x,
+        y: host.player.y,
+        radius: 16,
+        maxRadius: 195,
+        color: '#ff7b29',
+        life: 0.34,
+        maxLife: 0.34,
+      });
+      for (const e of host.enemies) {
+        if (e.hp > 0 && dist(e, host.player) < 195) {
+          applyBurn(e, 3.6, 26);
+          applyDamageToEnemy(host, e, Math.round(42 * starBonus), { armorPierce: 1, tag: 'burn' });
+        }
+      }
+      addPopup(host, host.player.x, host.player.y - 30, '瞬发融甲烈焰雷！', '#ff7b29', 1.02);
+      break;
+    }
+    case 'painter': {
+      pushShockwave(host, {
+        x: host.player.x,
+        y: host.player.y,
+        radius: 16,
+        maxRadius: 230,
+        color: '#ff5d8f',
+        life: 0.34,
+        maxLife: 0.34,
+      });
+      for (const e of host.enemies) {
+        if (e.hp > 0 && dist(e, host.player) < 230) {
+          e.paintMarked = true;
+        }
+      }
+      detonateNearbyPaintedZones(host, host.player, 220, Math.round(46 * starBonus));
+      addPopup(host, host.player.x, host.player.y - 30, '瞬发泼墨连爆雷！', '#ff5d8f', 1.02);
+      break;
+    }
+    default: {
+      host.ghostSpeedTimer = Math.max(host.ghostSpeedTimer, 1.8);
+      for (const e of host.enemies) {
+        if (e.hp > 0 && dist(e, host.player) < 210) {
+          addSparkStacks(host, e, 2, Math.round(48 * starBonus));
+        }
+      }
+      addPopup(host, host.player.x, host.player.y - 30, '瞬发疾电超频！', '#ffd166', 1.02);
+      break;
+    }
+  }
+}
+
 export function castLightningSpecial(host: SkillHost): boolean {
-  const knotHasPen = host.knots.some((k) => k.keepsakeId === 'pen');
+  const penKnot = host.knots.find((k) => k.keepsakeId === 'pen');
+  const knotHasPen = !!penKnot;
   const bodyHasPen = host.bodyKeepsakes.has('pen');
   if (
     host.weapon === 'shuttle_needle' &&
@@ -157,11 +275,25 @@ export function castLightningSpecial(host: SkillHost): boolean {
   if (!knotHasPen && !bodyHasPen) return false;
   if (host.activeCds.pen > 0) return false;
 
-  const cd = knotHasPen ? 3.2 : 6.0;
+  const cd = penKnot
+    ? penKnot.stars >= 3
+      ? 2.3
+      : penKnot.stars === 2
+      ? 2.7
+      : 3.2
+    : 6.0;
+
+  const finalizePenAssist = () => {
+    if (penKnot) triggerPenHolderInstantAssist(host, penKnot);
+    if (host.activeDuos.includes('domino_echo')) {
+      detonateNearbyPaintedZones(host, host.player, 225, 48);
+    }
+  };
 
   if (host.weapon === 'taut_fist') {
     host.activeCds.pen = cd;
     sound.playGadgetCast(8);
+    finalizePenAssist();
     resolveTautFistHeavySlam(host, 1.0, true);
     host.onHudDirty?.();
     return true;
@@ -171,6 +303,7 @@ export function castLightningSpecial(host: SkillHost): boolean {
     if (host.tetheredNeedles.length === 0) return false;
     host.activeCds.pen = cd;
     sound.playGadgetCast(8);
+    finalizePenAssist();
     recallShuttleNeedles(host, true);
     host.onHudDirty?.();
     return true;
@@ -184,6 +317,7 @@ export function castLightningSpecial(host: SkillHost): boolean {
   const poly = [...host.trail, spool, { ...host.trail[0] }];
   const metrics = computePolygonMetrics(poly);
   if (metrics.area > 680) {
+    finalizePenAssist();
     resolveClosedLoop(
       host,
       { polygon: poly, intersection: { ...host.trail[0] }, cutIndex: 0, ...metrics },
@@ -267,8 +401,14 @@ export function updateAutonomousSystems(host: SkillHost, dt: number): void {
 
     knot.autoFireCd -= dt;
     if (knot.autoFireCd <= 0 && host.enemies.length > 0) {
-      knot.autoFireCd = 1.15;
+      const isGrandpaSoulmate = knot.companionId === 'grandpa';
+      const baseCd = Math.max(0.66, 0.96 - (knot.stars - 1) * 0.1);
+      knot.autoFireCd = isGrandpaSoulmate ? baseCd * 0.78 : baseCd;
       knot.pulseTimer = 0.35;
+      if (isGrandpaSoulmate) {
+        // 知音专精【双声部合奏】：每次齐射同步震碎身边 155px 敌方弹幕
+        host.enemyProjectiles = host.enemyProjectiles.filter((ep) => dist(ep, host.player) > 155);
+      }
       let pos = host.player;
       if (host.usesScarf && host.trail.length > 3) {
         const anchorIdx = Math.max(
@@ -277,10 +417,23 @@ export function updateAutonomousSystems(host: SkillHost, dt: number): void {
         );
         pos = host.trail[anchorIdx] ?? host.player;
       }
-      fireHomingBolts(host, pos, 1 + knot.stars, Math.round(18 + knot.stars * 6), '#ffd166', 0.2, {
-        sparkApply: true,
-        pierce: 1,
-      });
+      const dye = getCompanionDyeElement(knot.companionId);
+      const boltColor = getCompanionDyeColor(knot.companionId);
+      const boltCount = 1 + knot.stars + (dye === 'impact' ? 1 : 0);
+      fireHomingBolts(
+        host,
+        pos,
+        boltCount,
+        Math.round(18 + knot.stars * 6),
+        boltColor,
+        dye === 'chill' ? 0.9 : 0.18,
+        {
+          burnSec: dye === 'burn' ? 3.0 : undefined,
+          paintApply: dye === 'paint',
+          sparkApply: true,
+          pierce: dye === 'impact' || dye === 'spark' ? 2 : 1,
+        }
+      );
     }
   }
 

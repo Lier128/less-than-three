@@ -132,6 +132,7 @@ export const WEAPON_FORMS: WeaponFormDef[] = [
     accentColor: '#ff5d8f',
     usesScarf: true,
     procCoeff: 1.2,
+    loveSubtitle: '「把需要守护的人，一圈圈抱进怀里」',
     controlHint: '鼠标滑行绕圈 · 左键【织步滑闪】（闭环即瞬斩闪烁 / 否则定向冲锋）· 空格轻跃',
     shortSummary:
       '最高风险 × 最高天花板：默认 2 层破甲、软墙兜怪与一锅端多怪阶梯爆发；左键发动织步滑闪，终点与红线闭环立刻瞬斩闪烁！',
@@ -145,6 +146,7 @@ export const WEAPON_FORMS: WeaponFormDef[] = [
     accentColor: '#ff9f1c',
     usesScarf: false,
     procCoeff: 0.65,
+    loveSubtitle: '「缠紧双臂红线，替身后的人劈开风雪」',
     controlHint: '轻点左键快拳 · 按住左键减速拉弦蓄力 → 松手定向窄扇形重拳（撞柱/撞怪保龄球破甲）',
     shortSummary:
       '高风险贴身重拳：按住左键拉紧双臂红线减速蓄力，松手朝前方 110° 窄扇形突进重轰；把怪轰撞柱子、边界或其他怪可触发保龄球眩晕崩甲！',
@@ -158,6 +160,7 @@ export const WEAPON_FORMS: WeaponFormDef[] = [
     accentColor: '#00f5d4',
     usesScarf: false,
     procCoeff: 0.85,
+    loveSubtitle: '「走得再远，红线另一头始终系着你」',
     controlHint: 'WASD 独立滑行走位 · 鼠标瞄准左键射穿透针 · 右键随时一键猛扯收线 · 空格换位',
     shortSummary:
       '纯双摇杆风筝流：WASD 走位与鼠标瞄准彻底解耦，左键自由钉针（不强迫射空），右键随时秒扯红线回割，多线交织撕破厚冰甲！',
@@ -294,7 +297,7 @@ export const WEAVE_RELICS: WeaveRelicDef[] = [
     iconImg: './assets/augments/clockwork_stars.png',
     accentColor: '#ffd166',
     baseTier: 'gold',
-    tags: ['spark', 'chill'],
+    tags: ['spark', 'zone'],
     desc: '伙伴化作绕身发条星体拦截冰锥，爆破时齐射追踪元素星弹。',
     synergyHint: '自动继承火 / 冰 / 彩墨 / 电弧元素特效',
     tiers: {
@@ -650,9 +653,9 @@ export const AUGMENT_TIER_META: Record<
   silver: {
     rank: 1,
     roman: 'I',
-    label: '白银阶',
-    ceremonyTitle: '白银海克斯 · 初雪锻织',
-    ceremonySub: '奠定核心手感与元素底色 · 可消耗 1 朵干花单独重随任意卡片',
+    label: '白银织法',
+    ceremonyTitle: '白银织法 · 初雪起针',
+    ceremonySub: '奠定红毛线手感与元素底色 · 可消耗 1 朵干花单独重随任意织法卡',
     frameImg: './assets/ui/card_silver_frame.png',
     accentColor: '#8ba4b8',
     upgradeCost: 3,
@@ -661,9 +664,9 @@ export const AUGMENT_TIER_META: Record<
   gold: {
     rank: 2,
     roman: 'II',
-    label: '鎏金阶',
-    ceremonyTitle: '鎏金海克斯 · 发条共鸣',
-    ceremonySub: '核心连携引擎成型 · 直接以鎏金品质入列，解锁额外机制强化',
+    label: '鎏金织法',
+    ceremonyTitle: '鎏金织法 · 发条缠丝',
+    ceremonySub: '核心连携引擎成型 · 直接以鎏金阶入列，解锁进阶编织特效',
     frameImg: './assets/ui/card_gold_frame.png',
     accentColor: '#d9982e',
     upgradeCost: 5,
@@ -672,9 +675,9 @@ export const AUGMENT_TIER_META: Record<
   prismatic: {
     rank: 3,
     roman: 'III',
-    label: '棱彩阶',
-    ceremonyTitle: '棱彩海克斯 · 星辉质变',
-    ceremonySub: '最高阶规则改写 · 保底混入武器质变或共鸣关键件，构筑迎来高光时刻',
+    label: '棱彩织法',
+    ceremonyTitle: '棱彩织法 · 星辉成锦',
+    ceremonySub: '最高阶规则改写 · 保底混入武器专属质变或双色织鸣关键件',
     frameImg: './assets/ui/card_prismatic_frame.png',
     accentColor: '#c9417c',
     upgradeCost: null,
@@ -692,9 +695,9 @@ export const SYNERGY_TAG_LABEL: Record<SynergyTag, { name: string; color: string
 };
 
 /**
- * 按夜数固定节奏决定本夜海克斯抽卡品质（Spec 007）：
- * - 标准 5 夜：第 1 夜破晓 → 白银；第 2 夜 → 鎏金；第 3 夜 → 棱彩；第 4 夜 → 棱彩
- * - 3 夜速览：第 1 夜破晓 → 鎏金；第 2 夜 → 棱彩
+ * 按夜数固定节奏决定本夜红线织法抽卡品质（Spec 008 / 014）：
+ * - 标准 5 夜：第 1 夜破晓 → 白银织法；第 2 夜 → 鎏金织法；第 3 夜 → 棱彩织法；第 4 夜 → 棱彩织法
+ * - 3 夜速览：第 1 夜破晓 → 鎏金织法；第 2 夜 → 棱彩织法
  */
 export function getDraftTierForWave(clearedWave: number, quickMode: boolean): AugmentTier {
   if (quickMode) {
@@ -723,29 +726,43 @@ export const DUO_RESONANCES: DuoResonanceDef[] = [
     id: 'neon_blaze',
     name: '霓虹烈焰',
     accentColor: '#ff5d8f',
-    reqLabel: '火系 + 彩墨',
-    desc: '全彩画布自动燃起霓虹余烬，同时附着彩墨与灼烧，并显著强化引爆伤害！',
+    reqLabel: '灼烧 + 彩墨',
+    desc: '全彩画布自动燃起霓虹彩焰，同时附着彩墨与灼烧，彩墨尸爆同步引燃周围！',
   },
   {
     id: 'superconduct_shatter',
     name: '超导碎甲',
     accentColor: '#72efdd',
-    reqLabel: '冰系 + 电弧',
-    desc: '电弧劈中冰冻敌人触发高压超导，直接粉碎 2 层厚冰甲并连锁跳跃 3 只怪！',
+    reqLabel: '寒霜 + 电弧',
+    desc: '电弧劈中冰冻敌人触发高压超导，直接粉碎 2 层厚冰甲并连锁多跳 1 敌！',
   },
   {
     id: 'thermal_shock',
     name: '热胀融裂',
     accentColor: '#ff9f1c',
-    reqLabel: '火系 + 冰系',
-    desc: '火打冰冻或冰打灼烧炸出 125px 蒸汽冲击波，溅射破甲并清散小雪球！',
+    reqLabel: '灼烧 + 寒霜',
+    desc: '火打冰冻或冰打灼烧炸出 135px 蒸汽冲击波，溅射破甲并清散小雪球！',
   },
   {
     id: 'domino_echo',
-    name: '多米诺回响',
+    name: '极光连爆',
     accentColor: '#c77dff',
-    reqLabel: '叠影画布 + 回响双结',
-    desc: '画布连爆与延迟回响相互触发，如多米诺骨牌自动串联引爆邻近所有画布！',
+    reqLabel: '彩墨 + 电弧 / 画布回响',
+    desc: '电弧落雷、[E]闪电、十字激光或延迟回响扫过彩墨区时，串联引爆沿途全部画布！',
+  },
+  {
+    id: 'avalanche_gravity',
+    name: '雪崩引力',
+    accentColor: '#f4b942',
+    reqLabel: '重击 + 广域',
+    desc: '核心爆破产生 235px 向心雪崩引力牵引，并将内圈敌人震晕 0.85s！',
+  },
+  {
+    id: 'shatter_hammer',
+    name: '碎冰重锤',
+    accentColor: '#64dfdf',
+    reqLabel: '重击 + 寒霜',
+    desc: '爆破或重击命中冰冻/减速目标时炸裂 4 枚破甲冰刺，并返还随身主动技 25% 冷却！',
   },
 ];
 
@@ -753,8 +770,39 @@ export const DUO_RESONANCE_MAP: Record<DuoResonanceId, DuoResonanceDef> = Object
   DUO_RESONANCES.map((d) => [d.id, d])
 ) as Record<DuoResonanceId, DuoResonanceDef>;
 
+function collectTagSources(
+  knots: BoundKnot[],
+  relics: Set<WeaveRelicId>
+): Array<Set<SynergyTag>> {
+  const sources: Array<Set<SynergyTag>> = [];
+  for (const k of knots) {
+    sources.push(new Set(COMPANION_MAP[k.companionId].tags));
+    if (k.keepsakeId) {
+      sources.push(new Set(KEEPSAKE_MAP[k.keepsakeId].tags));
+    }
+  }
+  for (const rId of relics) {
+    sources.push(new Set(WEAVE_RELIC_MAP[rId].tags));
+  }
+  return sources;
+}
+
+function hasBipartiteTags(
+  sources: Array<Set<SynergyTag>>,
+  tagA: SynergyTag,
+  tagB: SynergyTag
+): boolean {
+  for (let i = 0; i < sources.length; i++) {
+    if (!sources[i].has(tagA)) continue;
+    for (let j = 0; j < sources.length; j++) {
+      if (i !== j && sources[j].has(tagB)) return true;
+    }
+  }
+  return false;
+}
+
 /**
- * 汇总当前玩家已激活的全部元素标签（来自同行伙伴 + 已赠觉醒信物 + 已拾取编织改件）
+ * 汇总当前玩家已激活的全部元素标签（来自同行伙伴 + 已赠觉醒信物 + 已习得红线织法）
  */
 export function collectActiveSynergyTags(
   knots: BoundKnot[],
@@ -774,18 +822,25 @@ export function collectActiveSynergyTags(
 }
 
 /**
- * 计算当前已自然涌现点亮的隐藏双元素共鸣（Duo Resonance）
+ * 计算当前已自然涌现点亮的 6 大双色织鸣（严格要求至少 2 个独立来源拼接，杜绝单卡自亮！）
  */
 export function computeActiveDuoResonances(
   knots: BoundKnot[],
   relics: Set<WeaveRelicId>
 ): DuoResonanceId[] {
-  const tags = collectActiveSynergyTags(knots, relics);
+  const sources = collectTagSources(knots, relics);
   const out: DuoResonanceId[] = [];
-  if (tags.has('burn') && tags.has('paint')) out.push('neon_blaze');
-  if (tags.has('chill') && tags.has('spark')) out.push('superconduct_shatter');
-  if (tags.has('burn') && tags.has('chill')) out.push('thermal_shock');
-  if (relics.has('prism_canvas') && relics.has('echo_knot')) out.push('domino_echo');
+  if (hasBipartiteTags(sources, 'burn', 'paint')) out.push('neon_blaze');
+  if (hasBipartiteTags(sources, 'chill', 'spark')) out.push('superconduct_shatter');
+  if (hasBipartiteTags(sources, 'burn', 'chill')) out.push('thermal_shock');
+  if (
+    hasBipartiteTags(sources, 'paint', 'spark') ||
+    (relics.has('prism_canvas') && relics.has('echo_knot'))
+  ) {
+    out.push('domino_echo');
+  }
+  if (hasBipartiteTags(sources, 'impact', 'zone')) out.push('avalanche_gravity');
+  if (hasBipartiteTags(sources, 'impact', 'chill')) out.push('shatter_hammer');
   return out;
 }
 
@@ -810,6 +865,9 @@ export function computeCardLiveSynergyHint(
     return { kind: 'unlock', text: `★ 选取即觉醒共鸣：${names}` };
   }
 
+  if ( newlyUnlocked.length === 0 ) {
+    // fallback handled below
+  }
   const def = WEAVE_RELIC_MAP[relicId];
   const curTags = collectActiveSynergyTags(knots, ownedRelics);
   if (relicId === 'harmonic_tether') {
@@ -817,16 +875,19 @@ export function computeCardLiveSynergyHint(
     return { kind: 'progress', text: `当前已凑 ${nextTags} 种元素 · 立即生效` };
   }
   if (def.tags.includes('burn') && !curTags.has('paint')) {
-    return { kind: 'progress', text: '再配【彩墨 / 寒霜】可觉醒双元素共鸣' };
+    return { kind: 'progress', text: '再配【彩墨 / 寒霜】可觉醒双色织鸣' };
   }
   if (def.tags.includes('paint') && !curTags.has('burn')) {
-    return { kind: 'progress', text: '再配【火系 / 回响双结】可觉醒双元素共鸣' };
+    return { kind: 'progress', text: '再配【灼烧 / 电弧】可觉醒双色织鸣' };
   }
   if (def.tags.includes('chill') && !curTags.has('spark')) {
-    return { kind: 'progress', text: '再配【电弧 / 火系】可觉醒双元素共鸣' };
+    return { kind: 'progress', text: '再配【电弧 / 重击 / 灼烧】可觉醒双色织鸣' };
   }
   if (def.tags.includes('spark') && !curTags.has('chill')) {
-    return { kind: 'progress', text: '再配【寒霜】可觉醒【超导碎甲】共鸣' };
+    return { kind: 'progress', text: '再配【寒霜 / 彩墨】可觉醒双色织鸣' };
+  }
+  if (def.tags.includes('impact') && !curTags.has('zone')) {
+    return { kind: 'progress', text: '再配【广域 / 寒霜】可觉醒【雪崩引力/碎冰重锤】' };
   }
   return { kind: 'note', text: def.synergyHint };
 }
@@ -841,10 +902,10 @@ function shuffleList<T>(arr: T[]): T[] {
 }
 
 /**
- * 为当夜品质抽取 3 张不重复的海克斯天赋：
+ * 为当夜品质抽取 3 张不重复的红线织法：
  * - 白银夜：优先从基础手感/元素入门池抽取
  * - 鎏金夜：优先从核心机制/流派引擎池抽取，有机会混入武器改件
- * - 棱彩夜：保底带 1 张当前武器专属质变改件（若尚未集齐），并优先推荐能立亮双元素共鸣的卡
+ * - 棱彩夜：保底带 1 张当前武器专属质变改件（若尚未集齐），并优先推荐能立亮双色织鸣的卡
  */
 export function rollHexAugmentChoices(
   weapon: WeaponFormId,
@@ -899,7 +960,7 @@ export function rollHexAugmentChoices(
 }
 
 /**
- * 海克斯单卡独立重随：仅替换指定槽位的卡片，绝不与当前另外两张或本夜已刷出卡重复
+ * 织法单卡独立重随：仅替换指定槽位的卡片，绝不与当前另外两张或本夜已刷出卡重复
  */
 export function rollSingleReplacementAugment(
   weapon: WeaponFormId,
@@ -928,7 +989,7 @@ export function rollSingleReplacementAugment(
   return shuffleList(pickFrom)[0].id;
 }
 
-/** 向后兼容导出名（委托至新海克斯抽卡函数） */
+/** 向后兼容导出名（委托至新织法抽卡函数） */
 export function rollCampfireRelicChoices(
   weapon: WeaponFormId,
   owned: Set<WeaveRelicId>,

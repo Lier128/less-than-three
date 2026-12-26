@@ -5,18 +5,21 @@
 ## 玩法 / 架构 / 渲染禁忌
 - **不要**把 `docs/` 中历史旧版文档（v1.0 `320×180` 终端风、v2.0 `7×7` 战棋案 `GDD_FINAL_Less_Than_Three.md` / `GAMEPLAY_RULES_FINAL_V2.md`）或 `GDD_V3` 里未实现的构想（如 8 字双环暴击、老邮差头尾瞬移）当作当前代码现状；**改为**以 `src/` 实际源码与 `docs/kb/specs/` 为准。
 - **不要**在 Canvas 护符或 DOM HUD 中使用系统默认 Emoji；**改为**调用 `src/render/pixelIcons.ts` 的 `getPixelIconCanvas()` / `getPixelIconUrl()` 渲染统一 `12×12` 16-bit 像素图标。
-- **不要**把主角、常规怪物、冰封居民或篝火退回无动作的静态单帧平移贴纸或粗糙矢量圆，也不要对左右对称的纯俯视朝下怪（如 `frost_rhino` / `tailor_spider`）仅做 `scale(-1, 1)` 水平翻转，且不要让红毛线直接从主角身体中心拉出；**改为**通过 `src/render/topDownSprites.ts` 驱动 3×2 多朝向行走帧精灵表（正面/侧面/背面 × 2 帧）或 `facingAngle` 360° 平滑实转向 + 步态雪尘，并始终以 `getPlayerSpoolAnchor()` 作为背部毛线轴出线锚点。
+- **不要**在 `UNIT-143` 身上叠绘与原生精灵重复的直线红绳尾（`playerScarfTip`）或第二把粗描边发条，也不要用微小 `ctx.arc` 圆点/简易四点三角充当三把红毛线武器的外观或让武器悬浮糊在机器人脸上；**改为**保留 `unit143_sheet.png` 原生手绘红围巾与发条，通过 `drawTautFistWeaponLayer()` / `drawShuttleNeedleWeaponLayer()` / `drawLoopScarfCharmLayer()` 按前后纵深分层绘制 `weapon_{taut_gauntlet,shuttle_needle,loop_charm}.png` 像素武器精灵、绷紧红弦、弧形悬浮余针列阵与绕身鎏金织梭。
+- **不要**把主角、常规怪物、小 Boss、冰封居民或篝火退回无动作的静态单帧正面纸片贴图（仅 `scale(-1, 1)` 平移）或粗糙矢量圆，也不要对左右对称的纯俯视朝下怪（如 `frost_rhino` / `tailor_spider`）仅做水平翻转，且不要在立绘怪转到背面时仍把胸前核心/盾面/雪球穿透绘制在背面之上，也不要让红毛线直接从主角身体中心拉出；**改为**除山顶北缘固定的终局大 Boss 外，全场所有立绘角色均通过 `src/render/topDownSprites.ts` 的 `getWalkSheetFacing()` + `drawWalkSheetFrame()` 驱动 3×2 多朝向行走精灵表（正/侧+镜像/背 × 2 帧）并做方向感知 3D 遮挡，纯俯视怪走 `facingAngle` 360° 平滑实转向 + 步态雪尘，且始终以 `getPlayerSpoolAnchor()` 作为背部毛线轴出线锚点。
 - **不要**在冬日蜜糖橡木手绘世界观中混入赛博蓝黑 CMD 终端框、压在屋顶上的大块黑虚线空占位框、Canvas 硬直角黑底荧光条或系统文字心形 `♥♡`；**改为**统一使用暖羊皮纸/黄铜发条打字纸带、黄铜红线小扣点、圆角暖木胶囊标签 `drawWoodPillTag()` 及 `pixelIcons.ts` 像素心（`heart` / `heart_empty`）。
-- **不要**将 `driedFlowers` 干花图标复用于底部已赠出信物空槽，也不要让干花只累加不扣除，更不要让常规精英 100% 无上限掉花或允许在篝火以平价无限加抽天赋/无限制购买补给（顺风局会买空全游戏并抹平构筑差异）；**改为**已赠槽使用专属红线同心结 `knot_seal`，干花通过破晓保底 `+1` + 每夜至多 1 只「衔花精英（`carriesFlower`）」`+1` + 小 Boss `+2` + 高温救人 `+1` 严格控量，消费聚焦于海克斯单卡重随（`1` 朵/卡，每卡限 1 次）与篝火每夜限购 1 项补给（回血 `2` / 天赋淬炼升阶 `3→5` / 扩容 `4→6`）。
-- **不要**把小 Boss 顶部血条放在 `y < 88`（会与左上同行护符牌横向碰撞）或在 `draft` 阶段继续绘制 Canvas 首波新手引导条，也不要用 `transition: width` 做进度条动画；**改为**将 Boss 血条置于 `y = 94`、引导条仅限 `phase === 'playing'`、进度条统一用 `transform: scaleX(...)` GPU 合成动画。
+- **不要**将 `driedFlowers` 干花图标复用于底部已赠出信物空槽，不要在 UI 或文案中使用出戏的「海克斯」称呼，也不要让篝火「知音信物」白送干花或强行置顶压死其余 7 件选择，更不要让单张双标签卡自我点亮双色织鸣；**改为**统一使用 **【红线织法 / 织法】**（白银/鎏金/棱彩织法）与 **【双色织鸣】**（`computeActiveDuoResonances` 强制 `S1 !== S2` 至少两个独立来源），篝火保持 `1~8` 自然键位并通过 `src/data/knotSynergy.ts` 驱动「♥ 知音专精（`+1★`+专属被动，无额外干花）」与「✦ 跨界染色（载体属性染色/`[E]` 瞬发旅人连携/立亮双色织鸣）」双轨平权，干花严格由战斗/破晓/高温救人产出并用于织法单卡重随与每夜限购 1 项补给。
+- **不要**把小 Boss 顶部血条放在 `y < 88`（会与左上同行护符牌横向碰撞）、把终局 Boss 血条盖在山顶圣像躯体上或让飘字纵向防重叠间距小于 `44px`，也不要在 `draft` 阶段继续绘制 Canvas 首波新手引导条或用 `transition: width` 做进度条动画；**改为**常规小 Boss 血条置于 `y = 94`、终局 Boss 血条置于 `y = 84`（`64..116`）且将山顶永冬时钟圣像置于 `cy = 198` 避开血条、飘字防撞步进 `>= 44px`、引导条仅限 `phase === 'playing'`、进度条统一用 `transform: scaleX(...)` GPU 合成动画。
+- **不要**允许终局 P1（`finale_p1`）因倒计时 `waveTimer <= 0` 自动跳关，或允许在空地画空圈直接白嫖削减终局 Boss 血量；**改为**必须将永冬时钟圣像血量击破至 `<= 0` 方可推进至 `finale_p2_knot`，且仅在命中场上敌军传导伤害、贴近北侧圣像投影域（`y <= 255`）、反砸陨冰或点亮三枚星辰透镜时结算 Boss 伤害。
 - **不要**在 `src/math/loopGeometry.ts` 中调用遗留的 `segmentsIntersect()`；**改为**调用已修复的 `segmentIntersectionExact()`，并保留 `detectSelfLoop()` 的最小周长/面积防抖阈值避免原地抖动误成圈。
 - **不要**让常规怪物无预警贴脸刷新；**改为**经 `GameWorld.queueEnemySpawn()` 生成 `1.25s` 破冰预警圈（`SpawnTelegraph`，尽量距玩家 `> 135px`）倒计时结束后再调用 `materializeEnemy()`。
-- **不要**用简单向鼠标位置线性插值替代角速度转向（会导致主角绕鼠标无限打转）；**改为**保留 `GameWorld.updatePlayerSkating()` 的角速度追踪 + 近光标/急弯减速压弯机制。
+- **不要**用简单向鼠标位置线性插值替代角速度转向，也不要在近光标时保留最低正移速导致人物绕静止鼠标打转；**改为**保留 `GameWorld.updatePlayerSkating()` 的角速度追踪 + `58px` 防过冲刹车减速区 + `14px` 锁朝向完全停驻死区。
 - **不要**让拆件后的黑夜/黑白滤镜遮蔽关键必见提示；**改为**保证终局第 2 阶段纯白星霜引导环、画师彩墨标记及圈内 `ctx.clip()` 全彩区域在任何感官缺失状态下清晰可见。
 - **不要**在战斗进行阶段（`playing` / `finale_p1`）允许点击左上角护符牌调序；**改为**仅在非战斗整备阶段（如 `draft`）允许护符换位或按住 `Shift` 互换镶嵌信物。
 - **不要**在 `GameWorld.update(rawDt)` 的非战斗阶段早退 `return` 之后才衰减 `shakeMag`，也不要在 `gameover` 态继续施加画布随机抖动偏移；**改为**在 `update()` 最顶部无条件衰减 `shakeMag` 并在进入 `gameover` / `victory` / `draft` 时将 `shakeMag` 归零。
 - **不要**用 `ctx.setLineDash` 虚线或高频相位抖动正弦线渲染红毛线围巾；**改为**通过 `src/render/scarfRenderer.ts`（`ScarfRenderer`）沿 Chaikin 平滑曲线切片贴合 `public/assets/sprites/scarf_tile.png` / `scarf_tail.png`（及暗夜烈焰版 `scarf_tile_fire.png` / `scarf_tail_fire.png`），并以 `totalFeedDist - sFromHead` 锚定纹理坐标防止静止蠕动或裁尾频闪，全程不使用 `ctx.shadowBlur`。
-- **不要**让 `particles`、`projectiles`、`paintedZones`、`skateTracks` 无上限增长，也不要在弹幕循环内大量使用 `ctx.shadowBlur` 或在主画布直接调用 `destination-out`；**改为**使用 `CAPS` 硬上限、独立离屏 `nightCanvas` 与双层半透明晕光，防止浏览器 GPU 崩溃闪退。
+- **不要**让 `particles`、`projectiles`、`paintedZones`、`skateTracks`、`starBeams`、`timeFreezePulses`、`delayedEchoes`、`flyingFlowers` 或分裂雪球无上限增长，不要在渲染主循环中调用 `ctx.filter` 或每帧大量 `createRadialGradient` / `ctx.shadowBlur`，也不要在主画布直接调用 `destination-out`；**改为**使用 `CAPS` 硬上限、`src/render/spriteCache.ts` 离屏像素着色与预渲染柔光贴图、1/4 分辨率离屏 `nightCanvas` 与双层半透明晕光，防止掉帧与浏览器 GPU 崩溃闪退。
+- **不要**使用 `while (d > Math.PI)` 规整角度（遇到 `Infinity` 会直接卡死标签页），不要在红线碰怪循环内对同一只怪重复结算死亡或漏加 `Enemy.deadProcessed` 幂等锁，也不要让高频战斗事件（射针/收线/护盾/冷却）触发 `#hud-root` 全量 `innerHTML` 重建；**改为**统一使用 `normalizeAngleDiff()` O(1) 非有限数安全函数、碰线首次命中即 `break`、`emitKillThreadGrowth()` 幂等守卫与 `HudController` 结构签名比对 + DOM 引用缓存。
 - **不要**让篝火固定在死坐标、无限次触发或发射全图追踪秒杀火球（会架空画圈核心玩法）；**改为**随机安全坐标生成、每堆上限 `3` 次燃料（燃尽后 `8.5s` 异地重燃），圈住/重击火堆仅局部引燃灼烧破冰甲并给邻近旅人回温（吞火霜兽连火包圈触发反烹破甲）。
 - **不要**把新怪物做成纯加血换皮，或让单次溢出伤害无脑一圈秒杀重坦/小 Boss；**改为**通过 `armorShells` 多段冰甲门控 + 元素跨流派反应（灼烧融甲、超导碎甲、热胀融裂、画布连爆）保持中后期战斗策略张力。
 - **不要**让近战/高频/自律形态自动出拳、靠空地跑图白嫖 360° 无敌炸屏，或让近战默认破甲/单次系数高于织环绕圈，也不要无上限堆叠独立伤害乘区；**改为**严格执行「加算增伤池（上限 `3.2×`）× 操作奖赏（≤`1.35×`）× 元素反应（≤`1.50×`）× 武器触发系数（织环 `1.20×` 默认 `2` 破甲 / 绷弦蓄力窄扇形 `0.38~0.65×` 默认 `1` 破甲 / 飞梭按针 `0.48~0.95×`）」，近战高爆必须承受按住左键蓄力减速破绽并通过撞柱/撞墙/保龄球撞怪兑现。
@@ -24,8 +27,9 @@
 - **不要**在绕空柱/空圈（`0` 敌人）时发放地形互动护盾，也不要让护盾永久驻留或叠加多层；**改为**仅在绕柱/顺风带/借篝火命中 `>=1` 敌人且冷却就绪（`6.0s`）时发放上限 `1` 层、持续 `4.5s` 的限时【织绒护盾】。
 - **不要**让多关卡共享同一张“全明星大锅炖”刷怪表，也不要让地形机关只单向惩罚玩家或只兼容红毛线；**改为**按 `StageId` 在 `src/data/stageRosters.ts` 隔离生态物种，并通过 `stageHazards.ts` + `LoopWorldContext.triggerTerrain` 让织环、绷弦、飞梭与冲锋均可双向反利用地形机关。
 - **不要**对带有冰青色或铜绿锈迹的新精灵用全图绿值阈值暴力抠图（会误抠内部高光与铜锈）；**改为**像 `scripts/process_v5_assets.py` 一样先从四边做连通洪泛清除 `#00FF00` 外围绿幕，仅对紧邻透明边缘的像素执行 Despill。
+- **不要**在篝火 4×2 信物卡片上使用负 `top` 悬浮角标（会压住上方预览框与上排卡片），也不要在每张卡片里重复堆砌当前旅人全名或长括号说明（导致多行撑爆弹窗、挤掉底部跳过按钮）；**改为**将 `♥ 知音 +1★` / `★ 织鸣名` / `✦ 织法名` 作为紧凑内联胶囊嵌入卡片首行右侧，严格控制 3 行单行文案并用固定高度预览带（`height: 50px`）+ `grid-template-rows: repeat(2, minmax(0, 1fr))` 保护底部按钮与四角木框雕花留白。
 - **不要**用 `left: 50%; transform: translateX(-50%)` 无宽约束包裹底部多元素 Flex 快捷栏，也不要在底部摆放常驻巨型操作提示牌或让物品栏侵入冰场围栏内（`y < 660`）；**改为** `.hud-bottom-bar` 全宽 `left: 0; right: 0; bottom: 4px` 居中极薄 `.hotbar-dock`（`48px` 高、严格退居围栏外），操作提示仅在首波引导轻显、冲刺状态仅由左上角 `#dash-live-pill` 按需显示。
-- **不要**在 `SoundEngine.unlock()` 中未经 `typeof window === 'undefined'` 保护直接访问 `window.AudioContext`；**改为**先判定浏览器环境再初始化，确保无头 `vitest` 单测调用 `GameWorld.startNewRun()` 零报错。
+- **不要**在 `SoundEngine.unlock()` 中未经 `typeof window === 'undefined'` 保护访问 `window.AudioContext`，也不要在 `pixelIcons.ts` 的 `getPixelIconUrl()` 中未经 `typeof document === 'undefined'` 保护直接调用 `document.createElement('canvas')`；**改为**先判定浏览器 DOM 环境再初始化或返回空串兜底，确保无头 Node `vitest` 单测调用 `GameWorld` 与 `hudModals` 零报错。
 
 ## Git / Worktree / 环境运行禁忌
 - **不要**在同一个工作目录反复 `git checkout` 切分支导致多 Agent 相互踩踏；**改为**用 `npm run wt:new <branch>` 在 `../WEIPAI-worktrees/` 创建独立工作树并按四赛道分工（见 `docs/GIT_PARALLEL_WORKFLOW.md`）。

@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { AUGMENT_TIER_META, computeActiveDuoResonances } from '../data/buildTree';
+import { evaluateCampfireKeepsakeOption } from '../data/knotSynergy';
 import { maskTextWithLovePreserved } from '../data/roguelikeData';
+import { getWalkSheetFacing } from '../render/topDownSprites';
+import { buildModalHtml } from '../ui/hudModals';
 import { createEnemyFromSpec, spawnMiniBoss } from './enemyBehaviors';
 import { enterFinaleUninstallRitual } from './finaleDirector';
 import { GameWorld } from './gameWorld';
 import { applyDamageToEnemy, resolveClosedLoop } from './loopResolver';
+import { castLightningSpecial } from './playerSkills';
 import { fireShuttleNeedle, recallShuttleNeedles } from './weaponActions';
 
 describe('v4.0 Multi-stage arenas, limited tactical campfire, and balanced Wave 1', () => {
@@ -546,7 +551,7 @@ describe('v4.7 Hex Augment Fixed Cadence, Per-Card Reroll, Bounded Flower Econom
     expect(world.driedFlowers).toBe(flowersBefore + 1); // 破晓保底 +1 干花
     expect(world.draftRelicChoices.length).toBe(3);
 
-    // 海克斯单卡独立重随：只替换槽位 1，不动槽位 0/2，扣 1 朵干花，且同槽位不可二次重随
+    // 织法单卡独立重随：只替换槽位 1，不动槽位 0/2，扣 1 朵干花，且同槽位不可二次重随
     const slot0Before = world.draftRelicChoices[0];
     const slot1Before = world.draftRelicChoices[1];
     const slot2Before = world.draftRelicChoices[2];
@@ -759,5 +764,492 @@ describe('v4.7 Hex Augment Fixed Cadence, Per-Card Reroll, Bounded Flower Econom
     for (let i = 0; i < 15; i++) world.update(0.04);
     expect(Math.cos(rhino.facingAngle)).toBeGreaterThan(0.8); // 已转向朝右直面玩家
     expect(rhino.animPhase).toBeGreaterThan(startPhase + 1.0);
+  });
+});
+
+describe('v5.1 Love Theme Depth, Soulmate Gifting Ceremony, Sensory Signatures & Dual-Weave Heart (Spec 010)', () => {
+  it('rewards soulmate keepsake gifting with +1 star, +1 dried flower, immediate sustain/shield, and in-place gift ceremony', () => {
+    const world = new GameWorld();
+    world.startNewRun(false);
+    world.waveTimer = 0.01;
+    world.enemies = [];
+    world.update(0.04);
+    expect(world.phase).toBe('draft');
+
+    // 进入篝火阶段并模拟与卖火柴女孩（最渴望 lantern）围炉夜话
+    world.selectWeaveRelic(world.draftRelicChoices[0]);
+    expect(world.draftStep).toBe('campfire');
+    world.currentDraftCompanion = 'match_girl';
+    world.hearts = 2; // 不满血时赠礼立刻回 +1 心
+    const flowersBefore = world.driedFlowers;
+
+    expect(world.startGiftCeremony('match_girl', 'lantern')).toBe(true);
+    expect(world.draftStep).toBe('gift_ceremony');
+    expect(world.giftCeremony?.matched).toBe(true);
+    expect(world.hearts).toBe(3); // 立刻回血 +1！
+    expect(world.driedFlowers).toBe(flowersBefore); // 取消知音白送干花霸权，与跨界染色平权
+    expect(world.knots.find((k) => k.companionId === 'match_girl')?.stars).toBe(2);
+    expect(world.hasSenseActive('lantern')).toBe(false);
+
+    // 留在当前雪地演完 1.75s 剥离演出后自动进入第 2 夜并携带夜渡记忆录音！
+    for (let i = 0; i < 40; i++) world.update(0.05);
+    expect(world.phase).toBe('playing');
+    expect(world.wave).toBe(2);
+    expect(world.nightMemoryBanner?.text).toContain('测试 #14');
+  });
+
+  it('triggers <3 error foreshadowing on low hearts, carries full-HP gift shield to next night, and fires screen-spanning map starBeam & watch clock pulse', () => {
+    const world = new GameWorld();
+    world.startNewRun(false);
+
+    // 满血赠礼给予下夜开局 6s 暖心织绒护盾
+    world.hearts = 3;
+    world.giftKeepsakeToCompanion('postman', 'map');
+    world.beginWave(2);
+    expect(world.yarnShieldTimer).toBeGreaterThanOrEqual(5.5);
+
+    // 掉血跌破 3 颗心：触发 [ERR: < 3] 伏笔日志！
+    world.yarnShieldTimer = 0;
+    world.invulnTimer = 0;
+    world.damagePlayerHeart();
+    expect(world.hearts).toBe(2);
+    expect(world.systemLogs.some((l) => l.codeLine.includes('ERR: < 3'))).toBe(true);
+
+    // 赠出 [7] 羊皮图 + [5] 怀表后，成圈同时触发全屏十字星轨光柱与金色时钟波纹！
+    world.giftKeepsakeToCompanion('sculptor', 'watch');
+    const dummy = createEnemyFromSpec(950, 'slime', 640, 360, 1, 1);
+    world.enemies = [dummy];
+    resolveClosedLoop(
+      world,
+      {
+        polygon: [
+          { x: 580, y: 310 },
+          { x: 700, y: 310 },
+          { x: 700, y: 410 },
+          { x: 580, y: 410 },
+        ],
+        intersection: { x: 580, y: 310 },
+        cutIndex: 0,
+        area: 12000,
+        perimeter: 440,
+        centroid: { x: 640, y: 360 },
+      },
+      false
+    );
+    expect(world.starBeams.length).toBeGreaterThan(0);
+    expect(world.timeFreezePulses.length).toBeGreaterThan(0);
+  });
+
+  it('blooms leftover dried flowers at the summit and mirrors awakened her across x=640 during P3 dual heart weave', () => {
+    const world = new GameWorld();
+    world.startNewRun(true);
+    world.driedFlowers = 5;
+    world.beginWave(world.maxWaves + 1);
+    world.triggerFinaleHeartSupernova();
+
+    expect(world.finaleFlowersBrought).toBe(5);
+    expect(world.finaleSpringFlowers.length).toBe(9); // 基础 4 朵 + 结余 5 朵
+
+    for (let i = 0; i < 40; i++) {
+      if (world.finaleP3Sub === 'player_weave_heart') break;
+      world.update(0.05);
+    }
+    expect(world.finaleP3Sub).toBe('player_weave_heart');
+
+    // 玩家滑向左侧 (420, 360) -> 苏醒的她镜像滑向右侧 (~860, 360) 并拉出右半颗心丝带！
+    world.player = { x: 420, y: 360 };
+    world.mousePos = { x: 420, y: 360 };
+    for (let i = 0; i < 12; i++) world.update(0.05);
+    expect(world.herWeavePos.x).toBeGreaterThan(800);
+    expect(world.herTrail.length).toBeGreaterThan(1);
+  });
+});
+
+describe('v5.1.1 Crash Hardening, Performance Safety & Mouse Hover-to-Stop (Spec 011)', () => {
+  it('stops completely without spinning when the mouse cursor hovers over or near the player', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    world.enemies = [];
+    world.player = { x: 640, y: 360 };
+    world.playerAngle = 0.4;
+    world.mousePos = { x: 646, y: 364 }; // dist ~7.2px <= HOVER_STOP_RADIUS (14px)
+
+    const startX = world.player.x;
+    const startY = world.player.y;
+    const startAngle = world.playerAngle;
+
+    for (let i = 0; i < 30; i++) {
+      world.update(0.016);
+    }
+
+    expect(Math.hypot(world.player.x - startX, world.player.y - startY)).toBeLessThan(0.01);
+    expect(world.playerAngle).toBeCloseTo(startAngle, 5);
+    expect(world.playerIsMoving).toBe(false);
+  });
+
+  it('smoothly brakes and settles at a stationary cursor without overshooting or orbiting in circles', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    world.enemies = [];
+    world.player = { x: 480, y: 360 };
+    world.playerAngle = Math.PI; // 初始背对光标，模拟需要掉头并停在光标处的最严苛工况
+    world.mousePos = { x: 600, y: 360 };
+
+    for (let i = 0; i < 80; i++) {
+      world.update(0.02);
+    }
+
+    // 应平稳抵达光标停驻死区内并彻底停下，绝不绕光标打转！
+    expect(Math.hypot(world.player.x - 600, world.player.y - 360)).toBeLessThanOrEqual(15);
+    expect(world.playerIsMoving).toBe(false);
+
+    const settledX = world.player.x;
+    const settledY = world.player.y;
+    const settledAngle = world.playerAngle;
+    for (let i = 0; i < 30; i++) {
+      world.update(0.02);
+    }
+    expect(Math.hypot(world.player.x - settledX, world.player.y - settledY)).toBeLessThan(0.01);
+    expect(world.playerAngle).toBeCloseTo(settledAngle, 5);
+  });
+
+  it('prevents duplicate death triggers when a multi-segment scarf kills a split_snowball with Sculptor active', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    world.knots.push({
+      uid: 'sc1',
+      companionId: 'sculptor',
+      keepsakeId: null,
+      stars: 1,
+      pulseTimer: 0,
+      autoFireCd: 0.4,
+    });
+
+    // 构造多段重叠经过同一位置的红毛线轨迹，放 1 只 1 血裂影雪团在其上
+    world.trail = [];
+    for (let i = 0; i < 24; i++) {
+      world.trail.push({ x: 640 + (i % 2) * 2, y: 360 });
+    }
+    const snowball = createEnemyFromSpec(991, 'split_snowball', 640, 360, 1, 1);
+    snowball.hp = 0.1;
+    world.enemies = [snowball];
+    world.player = { x: 900, y: 500 };
+    world.mousePos = { x: 900, y: 500 };
+
+    world.update(0.04);
+
+    // 仅触发 1 次击杀与 1 次分裂（3 只小雪球），绝不按线段数重复分裂数十只导致卡死闪退！
+    expect(world.totalKills).toBe(1);
+    expect(world.enemies.filter((e) => e.kind === 'mini_snowball').length).toBe(3);
+  });
+
+  it('survives NaN / extreme dt spikes safely without corrupting player coordinates', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    world.mousePos = { x: Number.NaN, y: Number.POSITIVE_INFINITY };
+    world.update(Number.NaN);
+    world.update(999);
+    expect(Number.isFinite(world.player.x)).toBe(true);
+    expect(Number.isFinite(world.player.y)).toBe(true);
+    expect(Number.isFinite(world.playerAngle)).toBe(true);
+  });
+});
+
+describe('v5.2 Finale P1 Multi-Phase Boss Difficulty, Anti-Cheese, Robot Fine-Motion & Styled VFX (Spec 012)', () => {
+  it('enforces real Finale P1 Boss fight: high HP + armor, no timer skip, no empty-air cheese, Phase 2 enrage at <=55%, and warmth stakes', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    world.beginWave(world.maxWaves + 1);
+
+    expect(world.phase).toBe('finale_p1');
+    expect(world.bossMaxHp).toBe(2800);
+    expect(world.bossHp).toBe(2800);
+    expect(world.finaleBoss.phase).toBe(1);
+    expect(world.finaleBoss.armorShells).toBe(3);
+
+    // 1. 倒计时归零绝不允许逃课跳过终局 Boss！
+    world.waveTimer = 0.01;
+    world.enemies = [];
+    world.update(0.04);
+    expect(world.phase).toBe('finale_p1');
+
+    // 2. 在南侧空地画空圈（0 敌人且未触及北侧 Boss 投影域）绝不白嫖 Boss 血量！
+    resolveClosedLoop(
+      world,
+      {
+        polygon: [
+          { x: 560, y: 460 },
+          { x: 720, y: 460 },
+          { x: 720, y: 560 },
+          { x: 560, y: 560 },
+        ],
+        intersection: { x: 560, y: 460 },
+        cutIndex: 0,
+        area: 16000,
+        perimeter: 520,
+        centroid: { x: 640, y: 510 },
+      },
+      false
+    );
+    expect(world.bossHp).toBe(2800);
+
+    // 3. 贴近北侧圣像核心投影域（y <= 200）画圈可直伤 Boss 并剥落 1 层永冬冰甲！
+    resolveClosedLoop(
+      world,
+      {
+        polygon: [
+          { x: 560, y: 140 },
+          { x: 720, y: 140 },
+          { x: 720, y: 220 },
+          { x: 560, y: 220 },
+        ],
+        intersection: { x: 560, y: 140 },
+        cutIndex: 0,
+        area: 12800,
+        perimeter: 480,
+        centroid: { x: 640, y: 180 },
+      },
+      false
+    );
+    expect(world.bossHp).toBeLessThan(2800);
+    expect(world.finaleBoss.armorShells).toBe(2);
+
+    // 4. 压低 Boss 血量至 55% 以下 -> 触发二阶段「极夜永冬暴走」并再生 2 层冰甲 + 发射震地环！
+    world.damageFinaleBoss(1450, { bypassArmor: true });
+    expect(world.finaleBoss.phase).toBe(2);
+    expect(world.finaleBoss.armorShells).toBe(2);
+    expect(world.finaleBoss.enrageBannerTimer).toBeGreaterThan(2.0);
+
+    // 5. 二阶段循环推进可触发零度扫射射线蓄力与横扫！
+    world.finaleBoss.action = 'idle';
+    world.finaleBoss.actionTimer = 0.01;
+    world.finaleBoss.patternIndex = 0;
+    world.hitstopTimer = 0;
+    world.update(0.05);
+    expect(world.finaleBoss.action).toBe('beam_charge');
+    expect(world.finaleBoss.beam).not.toBeNull();
+
+    // 6. 漏防极寒风暴导致她的体温跌至 0 -> 触发真实寒霜反噬扣心并回弹至 34（不再无害卡在 15！）
+    world.herWarmth = 10;
+    world.invulnTimer = 0;
+    world.yarnShieldTimer = 0;
+    world.hearts = 3;
+    world.bossFrostWaves = [
+      {
+        x: 640,
+        y: 112,
+        angle: Math.PI / 2,
+        spread: 0.6,
+        radius: 260,
+        maxRadius: 345,
+        life: 0.25,
+        maxLife: 1.5,
+        blockedByPlayer: false,
+      },
+    ];
+    world.player = { x: 250, y: 500 }; // 远离不挡风
+    world.update(0.05);
+    expect(world.hearts).toBe(2);
+    expect(world.herWarmth).toBe(34);
+
+    // 7. 彻底击破 Boss（bossHp <= 0）后正确推进至 finale_p2_knot！
+    world.damageFinaleBoss(9999, { bypassArmor: true });
+    expect(world.bossHp).toBe(0);
+    world.update(0.05);
+    expect(world.phase).toBe('finale_p2_knot');
+  });
+
+  it('drives robot fine-motion kinematics (banking, windup key, scarf tip, dash afterimages) and spawns typed VFX particles & impact lines', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    world.enemies = [];
+
+    // 1. 急转压弯应产生非零压弯角、旋转发条与 4 节物理短围巾尾
+    world.player = { x: 640, y: 360 };
+    world.playerAngle = 0;
+    world.mousePos = { x: 640, y: 180 }; // 90 度急左转！
+    for (let i = 0; i < 6; i++) world.update(0.03);
+    expect(Math.abs(world.playerBankAngle)).toBeGreaterThan(0.02);
+    expect(world.playerWindupAngle).toBeGreaterThan(0.5);
+    expect(world.playerScarfTip.length).toBe(4);
+
+    // 2. 冲刺滑行应留下铜金像素残影队列
+    world.triggerDash();
+    for (let i = 0; i < 6; i++) world.update(0.03);
+    expect(world.playerAfterimages.length).toBeGreaterThan(0);
+
+    // 3. 成圈击中多怪应产生放射冲击速度线与形态化火花/星芒粒子
+    const foes = [
+      createEnemyFromSpec(981, 'slime', 625, 360, 1, 1),
+      createEnemyFromSpec(982, 'slime', 655, 360, 1, 1),
+    ];
+    world.enemies = foes;
+    world.impactLines = [];
+    world.particles = [];
+    resolveClosedLoop(
+      world,
+      {
+        polygon: [
+          { x: 580, y: 310 },
+          { x: 700, y: 310 },
+          { x: 700, y: 410 },
+          { x: 580, y: 410 },
+        ],
+        intersection: { x: 580, y: 310 },
+        cutIndex: 0,
+        area: 12000,
+        perimeter: 440,
+        centroid: { x: 640, y: 360 },
+      },
+      false
+    );
+    expect(world.impactLines.length).toBeGreaterThan(0);
+    expect(world.particles.some((p) => p.shape === 'spark' || p.shape === 'star')).toBe(true);
+  });
+
+  it('resolves balanced 4-direction walk-sheet quadrants (front / right-side / left-side / back) across 360 degrees', () => {
+    // 朝下正面 (+PI/2)
+    expect(getWalkSheetFacing(Math.PI / 2)).toEqual({ row: 0, dir: 'front', flipX: false });
+    // 朝上背面 (-PI/2)
+    expect(getWalkSheetFacing(-Math.PI / 2)).toEqual({ row: 2, dir: 'back', flipX: false });
+    // 朝右侧面 (0)
+    expect(getWalkSheetFacing(0)).toEqual({ row: 1, dir: 'side', flipX: false });
+    // 朝左侧面 (PI) — 复用侧面并水平镜像
+    expect(getWalkSheetFacing(Math.PI)).toEqual({ row: 1, dir: 'side', flipX: true });
+    // 45° 斜向（右前/右后/左前/左后）：sin=±0.707 > 0.62 且 |cos|=0.707 < 0.785 -> 正/背面；30° 斜向 -> 侧面
+    expect(getWalkSheetFacing(Math.PI / 6)).toEqual({ row: 1, dir: 'side', flipX: false });
+    expect(getWalkSheetFacing(-Math.PI / 6)).toEqual({ row: 1, dir: 'side', flipX: false });
+    expect(getWalkSheetFacing((5 * Math.PI) / 6)).toEqual({ row: 1, dir: 'side', flipX: true });
+    expect(getWalkSheetFacing((-5 * Math.PI) / 6)).toEqual({ row: 1, dir: 'side', flipX: true });
+  });
+
+  it('tracks alternating jab and twin-fist heavy slam animations for taut_fist weapon craft', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'taut_fist');
+    world.enemies = [];
+    world.player = { x: 640, y: 360 };
+    world.mousePos = { x: 780, y: 360 };
+
+    // 轻拳左键快速点按：交替出拳动画
+    const firstSide = world.fistPunchSide;
+    world.handlePrimaryMouseDown();
+    world.handlePrimaryMouseUp();
+    expect(world.fistPunchAnimTimer).toBeGreaterThan(0);
+    expect(world.fistPunchHeavy).toBe(false);
+    expect(world.fistPunchSide).toBe(firstSide === 1 ? -1 : 1);
+
+    // 蓄力满释重拳：双拳齐出重击动画（单帧 safeRawDt 限幅 0.1s，故用多步推进 0.7s）
+    world.fistAttackCd = 0;
+    world.handlePrimaryMouseDown();
+    for (let i = 0; i < 14; i++) world.update(0.05);
+    world.handlePrimaryMouseUp();
+    expect(world.fistPunchAnimTimer).toBeGreaterThan(0);
+    expect(world.fistPunchHeavy).toBe(true);
+  });
+});
+
+describe('v5.4 Weave Arts Naming, 6 Bipartite Duo Resonances & Soulmate vs Cross-Dye Parity (Spec 014)', () => {
+  it('replaces Hex naming with Weave Arts (白银/鎏金/棱彩织法) and requires 2 distinct sources for all 6 Duo Resonances', () => {
+    expect(AUGMENT_TIER_META.silver.label).toBe('白银织法');
+    expect(AUGMENT_TIER_META.gold.label).toBe('鎏金织法');
+    expect(AUGMENT_TIER_META.prismatic.label).toBe('棱彩织法');
+
+    const world = new GameWorld();
+    world.startNewRun(false);
+    world.waveTimer = 0.01;
+    world.enemies = [];
+    world.update(0.04);
+    const draftHtml = buildModalHtml(world, 'gift', null);
+    expect(draftHtml).toContain('织法');
+    expect(draftHtml).not.toContain('海克斯');
+
+    // 单卡防白嫖：仅救出柴犬（重击+广域）或口琴老人，或仅拿发条伴星，绝不单独点亮双色织鸣
+    const singleGrandpa = computeActiveDuoResonances(
+      [{ uid: 'g1', companionId: 'grandpa', keepsakeId: null, stars: 1, pulseTimer: 0, autoFireCd: 0 }],
+      new Set()
+    );
+    expect(singleGrandpa).toEqual([]);
+    const singleShiba = computeActiveDuoResonances(
+      [{ uid: 's1', companionId: 'shiba', keepsakeId: null, stars: 1, pulseTimer: 0, autoFireCd: 0 }],
+      new Set()
+    );
+    expect(singleShiba).toEqual([]);
+    expect(computeActiveDuoResonances([], new Set(['clockwork_stars']))).toEqual([]);
+
+    // 双来源拼接点亮新增共鸣：柴犬(重击/广域) + 荆棘织铠(重击/广域) -> 雪崩引力；雪塑(寒霜) + 守林人(重击/电弧) -> 超导碎甲 + 碎冰重锤；画师(彩墨) + 钢笔(电弧/重击) -> 极光连爆 + 雪崩引力
+    const avDuos = computeActiveDuoResonances(
+      [{ uid: 's1', companionId: 'shiba', keepsakeId: null, stars: 1, pulseTimer: 0, autoFireCd: 0 }],
+      new Set(['thorn_weave'])
+    );
+    expect(avDuos).toContain('avalanche_gravity');
+
+    const iceHammerDuos = computeActiveDuoResonances(
+      [
+        { uid: 'sc', companionId: 'sculptor', keepsakeId: null, stars: 1, pulseTimer: 0, autoFireCd: 0 },
+        { uid: 'fo', companionId: 'forester', keepsakeId: null, stars: 1, pulseTimer: 0, autoFireCd: 0 },
+      ],
+      new Set()
+    );
+    expect(iceHammerDuos).toContain('shatter_hammer');
+    expect(iceHammerDuos).toContain('superconduct_shatter');
+
+    const auroraDuos = computeActiveDuoResonances(
+      [{ uid: 'pa', companionId: 'painter', keepsakeId: 'pen', stars: 1, pulseTimer: 0, autoFireCd: 0 }],
+      new Set()
+    );
+    expect(auroraDuos).toContain('domino_echo');
+  });
+
+  it('delivers distinct Cross-Color Dyeing & Soulmate Specializations while scaling all 8 keepsakes with stars', () => {
+    // 1. 跨界染色：盲眼女画师持有【发条八音盒】 -> 自动齐射彩墨染色音刃（paintApply: true），且篝火评估准确识别跨界双色织鸣
+    const world = new GameWorld();
+    world.startNewRun(false, 'taut_fist');
+    const evalCross = evaluateCampfireKeepsakeOption('lantern', 'painter', [
+      { uid: 'p0', companionId: 'painter', keepsakeId: null, stars: 1, pulseTimer: 0, autoFireCd: 0 },
+    ], new Set());
+    expect(evalCross.isSoulmate).toBe(false);
+    expect(evalCross.unlockedDuos).toContain('neon_blaze');
+
+    expect(world.startGiftCeremony('painter', 'musicbox')).toBe(true);
+    expect(world.giftCeremony?.matched).toBe(false);
+    expect(world.giftCeremony?.thankLine).toContain('摇篮旋律');
+    world.finishDraftCeremonyNow();
+    world.phase = 'playing';
+
+    const target = createEnemyFromSpec(1201, 'slime', world.player.x + 120, world.player.y, 1, 1);
+    world.enemies = [target];
+    const painterKnot = world.knots.find((k) => k.companionId === 'painter')!;
+    painterKnot.autoFireCd = 0.01;
+    world.update(0.05);
+    expect(world.projectiles.some((p) => p.paintApply === true)).toBe(true);
+
+    // 2. 跨界染色：雪夜柴犬持有【白羽钢笔】 -> 按 [E] 瞬发 250px 聚怪牵引，且钢笔冷却随星级缩短（1★ 3.2s -> 3★ 2.3s）
+    const wPen = new GameWorld();
+    wPen.startNewRun(false, 'taut_fist');
+    wPen.giftKeepsakeToCompanion('shiba', 'pen');
+    const foe = createEnemyFromSpec(1202, 'slime', wPen.player.x + 150, wPen.player.y, 1, 1);
+    wPen.enemies = [foe];
+    expect(castLightningSpecial(wPen)).toBe(true);
+    expect(wPen.activeCds.pen).toBeCloseTo(3.2, 2);
+    expect(foe.vx).toBeLessThan(0); // 被拉向左侧玩家！
+
+    const shibaKnot = wPen.knots.find((k) => k.companionId === 'shiba')!;
+    shibaKnot.stars = 3;
+    wPen.activeCds.pen = 0;
+    expect(castLightningSpecial(wPen)).toBe(true);
+    expect(wPen.activeCds.pen).toBeCloseTo(2.3, 2);
+
+    // 3. 知音专精：守林人 + 白羽钢笔 -> 按 [E] 张开 3.5s 金丝免剪护体；日记本线长随星级成长 (+120 -> +190px)
+    const wSoul = new GameWorld();
+    wSoul.startNewRun(false, 'taut_fist');
+    wSoul.giftKeepsakeToCompanion('forester', 'pen'); // 知音自动 2★
+    wSoul.activeCds.pen = 0;
+    expect(castLightningSpecial(wSoul)).toBe(true);
+    expect(wSoul.yarnCutImmunityTimer).toBeGreaterThanOrEqual(3.4);
+
+    wSoul.giftKeepsakeToCompanion('painter', 'diary'); // 1★ 日记本
+    const len1Star = wSoul.getMaxScarfLength();
+    wSoul.knots.find((k) => k.keepsakeId === 'diary')!.stars = 3;
+    expect(wSoul.getMaxScarfLength() - len1Star).toBe(70);
   });
 });

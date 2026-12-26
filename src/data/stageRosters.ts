@@ -113,20 +113,21 @@ export function getStageRosterConfig(stageId: StageId, waveNum: number): StageRo
     case 'observatory':
     default:
       return {
-        initialEnemies: 7,
-        spawnInterval: 1.15,
-        maxEnemies: 22,
-        doubleSpawnChance: 0.48,
-        hpScale: 2.15,
-        speedScale: 1.38,
+        initialEnemies: 5,
+        spawnInterval: 1.05,
+        maxEnemies: 24,
+        doubleSpawnChance: 0.56,
+        hpScale: 2.35,
+        speedScale: 1.44,
         weights: {
-          wisp: 0.26,
           ice_skater_wraith: 0.24,
           icicle_caster: 0.22,
-          mirror_husk: 0.16,
+          mirror_husk: 0.18,
+          frost_rhino: 0.14,
           scissor_crab: 0.12,
+          frost_priest: 0.10,
         },
-        caps: { scissor_crab: 2, mirror_husk: 2 },
+        caps: { scissor_crab: 2, mirror_husk: 2, frost_rhino: 2, frost_priest: 2 },
       };
   }
 }

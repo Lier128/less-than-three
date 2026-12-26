@@ -84,6 +84,7 @@ export class SoundEngine {
     const heart143Pattern = [1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0];
 
     this.bgmTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       if (!this.ctx || !this.bgmFilter || this.ctx.state !== 'running') return;
       const now = this.ctx.currentTime;
       const freq = melody[this.stepIdx % melody.length];
@@ -109,20 +110,82 @@ export class SoundEngine {
   private playHeartbeatThump(t0: number): void {
     if (!this.ctx || !this.masterGain) return;
     try {
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(66, t0);
-      osc.frequency.exponentialRampToValueAtTime(42, t0 + 0.14);
-      g.gain.setValueAtTime(0.001, t0);
-      g.gain.exponentialRampToValueAtTime(0.085, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.18);
-      osc.connect(g);
-      g.connect(this.masterGain);
-      osc.start(t0);
-      osc.stop(t0 + 0.19);
+      // 清晰可辨的双搏动（lub-dub）暖心跳，让拆掉八音盒后的 1-4-3 节拍一听即懂
+      for (const [offset, fStart, fEnd, peak] of [
+        [0, 74, 44, 0.14],
+        [0.09, 62, 38, 0.085],
+      ] as const) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(fStart, t0 + offset);
+        osc.frequency.exponentialRampToValueAtTime(fEnd, t0 + offset + 0.13);
+        g.gain.setValueAtTime(0.001, t0 + offset);
+        g.gain.exponentialRampToValueAtTime(peak, t0 + offset + 0.018);
+        g.gain.exponentialRampToValueAtTime(0.0008, t0 + offset + 0.17);
+        osc.connect(g);
+        g.connect(this.masterGain);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            g.disconnect();
+          } catch {
+            // safe no-op
+          }
+        };
+        osc.start(t0 + offset);
+        osc.stop(t0 + offset + 0.18);
+      }
     } catch {
       // safe no-op
+    }
+  }
+
+  /**
+   * 全程听觉母题：1 - 4 - 3（I · LOVE · YOU）音型，贯穿启程、割爱、终局卸载与破晓重逢
+   */
+  public playMotif143(style: 'start' | 'heartbeat' | 'dawn' | 'gift'): void {
+    if (!this.ctx || !this.masterGain || !this.canPlay(`motif_${style}`, 450)) return;
+    const now = this.ctx.currentTime;
+    if (style === 'heartbeat') {
+      const beats = [0, 0.34, 0.49, 0.64, 0.79, 1.14, 1.29, 1.44];
+      for (const dt of beats) this.playHeartbeatThump(now + dt);
+      return;
+    }
+    if (style === 'gift') {
+      // 割爱剥离瞬间：一轻一暖的回响滑音 + 1-4-3 尾韵
+      this.playTone(659.25, 0.42, 'triangle', 0.18, this.masterGain, now);
+      this.playTone(523.25, 0.45, 'sine', 0.16, this.masterGain, now + 0.12);
+      this.playTone(392.0, 0.6, 'sine', 0.18, this.masterGain, now + 0.28);
+      return;
+    }
+    const notes: Array<[number, number]> =
+      style === 'dawn'
+        ? [
+            [0.0, 523.25],
+            [0.24, 659.25],
+            [0.36, 783.99],
+            [0.48, 880.0],
+            [0.6, 1046.5],
+            [0.86, 783.99],
+            [1.0, 880.0],
+            [1.14, 1046.5],
+          ]
+        : [
+            [0.0, 523.25],
+            [0.22, 659.25],
+            [0.32, 783.99],
+            [0.42, 659.25],
+            [0.52, 783.99],
+            [0.74, 659.25],
+            [0.86, 587.33],
+            [0.98, 523.25],
+          ];
+    for (const [dt, freq] of notes) {
+      this.playTone(freq, style === 'dawn' ? 0.55 : 0.3, 'triangle', style === 'dawn' ? 0.2 : 0.13, this.masterGain, now + dt);
+      if (style === 'dawn') {
+        this.playTone(freq * 1.5, 0.42, 'sine', 0.08, this.masterGain, now + dt + 0.02);
+      }
     }
   }
 
@@ -147,6 +210,14 @@ export class SoundEngine {
       g.gain.exponentialRampToValueAtTime(0.0008, t0 + Math.max(0.05, duration));
       osc.connect(g);
       g.connect(dest);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          g.disconnect();
+        } catch {
+          // safe no-op
+        }
+      };
       osc.start(t0);
       osc.stop(t0 + Math.max(0.05, duration) + 0.02);
     } catch {
@@ -261,6 +332,38 @@ export class SoundEngine {
     [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
       this.playTone(f, 0.34, 'triangle', 0.2, this.masterGain!, now + idx * 0.07);
     });
+  }
+
+  public playArmorShatter(): void {
+    if (!this.ctx || !this.masterGain || !this.canPlay('shatter', 90)) return;
+    const now = this.ctx.currentTime;
+    this.playTone(130, 0.18, 'triangle', 0.25, this.masterGain, now);
+    this.playTone(1174.66, 0.14, 'sine', 0.17, this.masterGain, now + 0.02);
+    this.playTone(1567.98, 0.18, 'triangle', 0.16, this.masterGain, now + 0.055);
+  }
+
+  public playBossLaserCharge(): void {
+    if (!this.ctx || !this.masterGain || !this.canPlay('blaser_c', 300)) return;
+    const now = this.ctx.currentTime;
+    this.playTone(196, 0.55, 'sawtooth', 0.12, this.masterGain, now);
+    this.playTone(392, 0.48, 'triangle', 0.16, this.masterGain, now + 0.18);
+    this.playTone(783.99, 0.38, 'sine', 0.16, this.masterGain, now + 0.42);
+  }
+
+  public playBossLaserSweep(): void {
+    if (!this.ctx || !this.masterGain || !this.canPlay('blaser_s', 300)) return;
+    const now = this.ctx.currentTime;
+    this.playTone(146.83, 0.72, 'sawtooth', 0.18, this.masterGain, now);
+    this.playTone(622.25, 0.65, 'triangle', 0.15, this.masterGain, now + 0.04);
+  }
+
+  public playBossEnrage(): void {
+    if (!this.ctx || !this.masterGain || !this.canPlay('benrage', 500)) return;
+    const now = this.ctx.currentTime;
+    this.playTone(110, 0.85, 'sawtooth', 0.24, this.masterGain, now);
+    this.playTone(164.81, 0.75, 'triangle', 0.22, this.masterGain, now + 0.06);
+    this.playTone(880, 0.4, 'sine', 0.18, this.masterGain, now + 0.14);
+    this.playTone(1174.66, 0.55, 'triangle', 0.18, this.masterGain, now + 0.24);
   }
 }
 

@@ -1,10 +1,22 @@
-import { COMPANION_MAP } from '../data/roguelikeData';
+import { COMPANION_MAP, maskTextWithLovePreserved } from '../data/roguelikeData';
 import { GameWorld } from '../game/gameWorld';
+import { getMaxShuttlePins } from '../game/weaponActions';
 import { dist, generateHeartPolygon } from '../math/loopGeometry';
 import { Vec2 } from '../types';
-import { sprites } from './assets';
+import { getCompanionSprite, sprites } from './assets';
+import {
+  drawFinaleBossAttacksLayer,
+  drawFinaleBossBar,
+  drawFinaleColossusBoss,
+} from './bossRenderer';
 import { getPixelIconCanvas } from './pixelIcons';
 import { ScarfRenderer } from './scarfRenderer';
+import {
+  drawGlowStamp,
+  getEraseLightStamp,
+  getScreenOverlayCanvas,
+  getTintedSprite,
+} from './spriteCache';
 import {
   drawCombatVfxLayer,
   drawFinaleInteractiveLayer,
@@ -13,6 +25,7 @@ import {
   resolveStageArenaImages,
 } from './stageAndVfxRenderer';
 import {
+  drawRescuedCompanionCheer,
   drawTopDownCampfire,
   drawTopDownCourier,
   drawTopDownEnemy,
@@ -20,6 +33,13 @@ import {
   drawWoodPillTag,
   getPlayerSpoolAnchor,
 } from './topDownSprites';
+import {
+  drawEnhancedProjectilesAndParticles,
+  drawEnhancedShockwaves,
+  drawImpactLinesLayer,
+  drawImpactScreenFlash,
+  drawJuicyPopups,
+} from './vfxRenderer';
 
 export class CanvasRenderer {
   private ctx: CanvasRenderingContext2D;
@@ -28,15 +48,19 @@ export class CanvasRenderer {
   private nightCtx: CanvasRenderingContext2D;
   private width = 1280;
   private height = 720;
+  private readonly nightW = 320;
+  private readonly nightH = 180;
+  private readonly nightScale = 0.25;
 
   constructor(canvas: HTMLCanvasElement) {
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d', { alpha: false }) ?? canvas.getContext('2d');
     if (!context) throw new Error('Canvas 2D context unavailable');
     this.ctx = context;
 
+    // 暗夜遮罩仅含低频柔光梯度，降采样至 1/4 分辨率（320×180）可降低 93.75% 填充开销且光边更柔润
     this.nightCanvas = document.createElement('canvas');
-    this.nightCanvas.width = this.width;
-    this.nightCanvas.height = this.height;
+    this.nightCanvas.width = this.nightW;
+    this.nightCanvas.height = this.nightH;
     this.nightCtx = this.nightCanvas.getContext('2d')!;
   }
 
@@ -72,8 +96,13 @@ export class CanvasRenderer {
       this.drawNightDarknessOverlay(world);
     }
 
-    this.drawClippedColorfulLoopZones(world, colorBg, timeSec);
-    this.drawShockwaveRings(world);
+    // 北方山顶极光微光：每过一夜越发明亮温暖，即使拆掉煤油灯也能看见她在山顶引路！
+    if (world.phase !== 'title') {
+      this.drawNorthSummitAurora(world, timeSec);
+    }
+
+    this.drawClippedColorfulLoopZones(world, colorBg, timeSec, hasColor, hasLight);
+    drawEnhancedShockwaves(ctx, world);
 
     if (world.phase === 'playing' && !world.isFinale && world.wave === 1 && world.tutorialStep < 3) {
       this.drawLiveOnboardingGuide(world, timeSec);
@@ -82,7 +111,7 @@ export class CanvasRenderer {
     this.drawSpawnTelegraphs(world, timeSec);
 
     if (world.isFinale) {
-      this.drawFinaleBossAndHer(world, timeSec);
+      this.drawFinaleBossAndHer(world, timeSec, hasColor);
     }
 
     this.drawCampfiresAndVillagers(world, timeSec);
@@ -97,23 +126,39 @@ export class CanvasRenderer {
     this.drawChargeVfxAndCourier(world, timeSec);
     this.drawFlyingThreads(world);
     this.drawFlyingFlowers(world, timeSec);
-    this.drawProjectilesAndParticles(world);
-    if (world.isFinale) drawFinaleInteractiveLayer(ctx, world, timeSec);
+    drawEnhancedProjectilesAndParticles(ctx, world);
+    drawImpactLinesLayer(ctx, world);
+    if (world.isFinale) {
+      drawFinaleBossAttacksLayer(ctx, world, timeSec);
+      drawFinaleInteractiveLayer(ctx, world, timeSec);
+    }
     drawMiniBossBar(ctx, world);
-    this.drawBalatroPopups(world, timeSec);
+    drawFinaleBossBar(ctx, world, timeSec);
+    drawJuicyPopups(ctx, world, timeSec);
+    drawImpactScreenFlash(ctx, world);
 
+    // [4] 占星水晶镜失明感官：外围凝起冰霜星雾隧道暗边！
+    if (!world.hasSenseActive('mirror') && world.phase !== 'title') {
+      this.drawMirrorFrostTunnel(timeSec);
+    }
+
+    // [3] 发条八音盒失声感官：与 1-4-3 节拍同步的暖红心跳暗角！
     if (!world.hasSenseActive('musicbox')) {
       this.drawHeartbeatVignette(timeSec);
+    }
+
+    // 篝火割爱 1.75s 沉浸剥离演出：直接在当前雪地舞台展示把信物递给旅人的一幕！
+    if (world.phase === 'draft' && world.draftStep === 'gift_ceremony' && world.giftCeremony) {
+      this.drawGiftCeremonyOverlay(world, timeSec);
     }
     ctx.restore();
   }
 
   private drawArenaBackground(img: HTMLImageElement | null, fallbackGrayscale: boolean): void {
     const ctx = this.ctx;
-    if (img) {
-      if (fallbackGrayscale) ctx.filter = 'grayscale(100%) contrast(108%) sepia(14%)';
-      ctx.drawImage(img, 0, 0, this.width, this.height);
-      if (fallbackGrayscale) ctx.filter = 'none';
+    if (img && img.complete && img.naturalWidth > 0) {
+      const src = fallbackGrayscale ? getTintedSprite(img, 'grayscale') : img;
+      ctx.drawImage(src, 0, 0, this.width, this.height);
     } else {
       ctx.fillStyle = fallbackGrayscale ? '#cfc8b8' : '#cfe2f3';
       ctx.fillRect(0, 0, this.width, this.height);
@@ -136,44 +181,42 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  private drawShockwaveRings(world: GameWorld): void {
-    const ctx = this.ctx;
-    for (const sw of world.shockwaves) {
-      const alpha = Math.max(0, sw.life / sw.maxLife);
-      ctx.save();
-      ctx.globalAlpha = alpha * 0.36;
-      ctx.beginPath();
-      ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
-      ctx.strokeStyle = sw.color;
-      ctx.lineWidth = 14 * alpha + 4;
-      ctx.stroke();
-
-      ctx.globalAlpha = alpha;
-      ctx.lineWidth = 4 * alpha + 1.5;
-      ctx.stroke();
-      ctx.restore();
-    }
-  }
-
   private drawNightDarknessOverlay(world: GameWorld): void {
     const nctx = this.nightCtx;
-    nctx.clearRect(0, 0, this.width, this.height);
+    const s = this.nightScale;
+    nctx.globalAlpha = 1;
     nctx.globalCompositeOperation = 'source-over';
+    nctx.clearRect(0, 0, this.nightW, this.nightH);
     nctx.fillStyle = 'rgba(13, 18, 34, 0.72)';
-    nctx.fillRect(0, 0, this.width, this.height);
+    nctx.fillRect(0, 0, this.nightW, this.nightH);
 
+    const stamp = getEraseLightStamp();
     nctx.globalCompositeOperation = 'destination-out';
     const punchLight = (x: number, y: number, r: number, strength = 0.88) => {
-      const g = nctx.createRadialGradient(x, y, r * 0.12, x, y, r);
-      g.addColorStop(0, `rgba(0,0,0,${strength})`);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      nctx.fillStyle = g;
-      nctx.beginPath();
-      nctx.arc(x, y, r, 0, Math.PI * 2);
-      nctx.fill();
+      if (!Number.isFinite(x) || !Number.isFinite(y) || r <= 0) return;
+      const sx = x * s;
+      const sy = y * s;
+      const sr = r * s;
+      if (stamp) {
+        nctx.globalAlpha = strength;
+        nctx.drawImage(stamp, sx - sr, sy - sr, sr * 2, sr * 2);
+      } else {
+        const g = nctx.createRadialGradient(sx, sy, sr * 0.12, sx, sy, sr);
+        g.addColorStop(0, `rgba(0,0,0,${strength})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        nctx.fillStyle = g;
+        nctx.beginPath();
+        nctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        nctx.fill();
+      }
     };
 
     punchLight(world.player.x, world.player.y, 145, 0.92);
+    // 即使在黑夜里，北方山顶她的方向与冰封求救旅人的微光依然柔和可辨（看不清路，却看得清需要我的人）
+    punchLight(640, 26, 175, 0.65);
+    for (const v of world.villagers) {
+      if (!v.saved && !v.frozenLost) punchLight(v.x, v.y, 92, 0.78);
+    }
     if (world.isFinale) punchLight(world.herPos.x, world.herPos.y, 150, 0.95);
     for (const c of world.campfires) {
       if (!c.extinguished && c.cooldown <= 0 && c.usesLeft > 0) punchLight(c.x, c.y, 155, 0.9);
@@ -185,52 +228,100 @@ export class CanvasRenderer {
     for (const l of world.hazards.lanterns) {
       if (l.litTimer > 0) punchLight(l.x, l.y, l.kind === 'heat_beacon' ? 185 : 155, 0.9);
     }
-    for (let i = 0; i < world.trail.length; i += 6) {
-      punchLight(world.trail[i].x, world.trail[i].y, 68, 0.56);
+    for (let i = 0; i < world.trail.length; i += 8) {
+      punchLight(world.trail[i].x, world.trail[i].y, 72, 0.56);
     }
+    nctx.globalAlpha = 1;
 
-    this.ctx.drawImage(this.nightCanvas, 0, 0);
+    const prevSmooth = this.ctx.imageSmoothingEnabled;
+    this.ctx.imageSmoothingEnabled = true;
+    this.ctx.drawImage(this.nightCanvas, 0, 0, this.width, this.height);
+    this.ctx.imageSmoothingEnabled = prevSmooth;
   }
 
   private drawClippedColorfulLoopZones(
     world: GameWorld,
     colorBg: HTMLImageElement | null,
-    timeSec: number
+    timeSec: number,
+    hasColor: boolean,
+    hasLight: boolean
   ): void {
     const ctx = this.ctx;
+    const needBgReveal = (!hasColor || !hasLight) && !!colorBg && colorBg.complete && colorBg.naturalWidth > 0;
+    const lineW = 4.5 + Math.sin(timeSec * 12) * 1.0;
+
     for (const z of world.paintedZones) {
       if (z.polygon.length < 3 || z.alpha <= 0.02) continue;
       ctx.save();
       ctx.globalAlpha = Math.min(1, z.alpha * 1.12);
       ctx.beginPath();
       ctx.moveTo(z.polygon[0].x, z.polygon[0].y);
-      for (let i = 1; i < z.polygon.length; i++) ctx.lineTo(z.polygon[i].x, z.polygon[i].y);
-      ctx.closePath();
-      ctx.clip();
-
-      if (colorBg) ctx.drawImage(colorBg, 0, 0, this.width, this.height);
-      const g = ctx.createRadialGradient(z.centroid.x, z.centroid.y, 10, z.centroid.x, z.centroid.y, 240);
-      if (z.isFireZone) {
-        g.addColorStop(0, 'rgba(255, 195, 75, 0.48)');
-        g.addColorStop(0.6, 'rgba(255, 84, 0, 0.30)');
-        g.addColorStop(1, 'rgba(255, 209, 102, 0.14)');
-      } else {
-        g.addColorStop(0, 'rgba(255, 105, 155, 0.34)');
-        g.addColorStop(0.5, 'rgba(100, 223, 223, 0.25)');
-        g.addColorStop(1, 'rgba(255, 209, 102, 0.16)');
+      let minX = z.polygon[0].x;
+      let maxX = z.polygon[0].x;
+      let minY = z.polygon[0].y;
+      let maxY = z.polygon[0].y;
+      for (let i = 1; i < z.polygon.length; i++) {
+        const pt = z.polygon[i];
+        ctx.lineTo(pt.x, pt.y);
+        if (pt.x < minX) minX = pt.x;
+        if (pt.x > maxX) maxX = pt.x;
+        if (pt.y < minY) minY = pt.y;
+        if (pt.y > maxY) maxY = pt.y;
       }
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.closePath();
+
+      // 仅在素描/星夜状态下执行 clip 并在包围盒内局部撕开全彩春色（全彩昼间直接填充多边形，省去 7× 全屏重绘！）
+      if (needBgReveal && colorBg) {
+        const bx = Math.max(0, Math.floor(minX));
+        const by = Math.max(0, Math.floor(minY));
+        const bw = Math.min(this.width - bx, Math.ceil(maxX - bx));
+        const bh = Math.min(this.height - by, Math.ceil(maxY - by));
+        if (bw > 2 && bh > 2) {
+          ctx.save();
+          ctx.clip();
+          const sx = (bx / this.width) * colorBg.naturalWidth;
+          const sy = (by / this.height) * colorBg.naturalHeight;
+          const sw = (bw / this.width) * colorBg.naturalWidth;
+          const sh = (bh / this.height) * colorBg.naturalHeight;
+          ctx.drawImage(colorBg, sx, sy, sw, sh, bx, by, bw, bh);
+          ctx.restore();
+        }
+      }
+
+      ctx.fillStyle = z.isFireZone ? 'rgba(255, 132, 36, 0.30)' : 'rgba(255, 122, 165, 0.24)';
+      ctx.fill();
+      if (Number.isFinite(z.centroid.x) && Number.isFinite(z.centroid.y)) {
+        drawGlowStamp(
+          ctx,
+          z.centroid.x,
+          z.centroid.y,
+          Math.min(180, Math.max(60, Math.max(maxX - minX, maxY - minY) * 0.55)),
+          z.isFireZone ? 'rgba(255, 195, 75, 0.42)' : 'rgba(100, 223, 223, 0.28)',
+          z.isFireZone ? 'rgba(255, 84, 0, 0.16)' : 'rgba(255, 209, 102, 0.14)'
+        );
+      }
 
       ctx.strokeStyle = z.isFireZone ? '#ff9f1c' : '#ff758f';
-      ctx.lineWidth = 4.5 + Math.sin(timeSec * 12) * 1.0;
+      ctx.lineWidth = lineW;
       ctx.stroke();
+
+      // 闭合后前 0.26s 弹性白热瞬闪边缘（增强画圈收网的爽感拍点！）
+      const ageSec = (performance.now() - z.createdAt) / 1000;
+      if (ageSec < 0.26) {
+        const snapT = 1 - ageSec / 0.26;
+        ctx.globalAlpha = snapT * 0.92;
+        ctx.strokeStyle = '#fffdf5';
+        ctx.lineWidth = lineW + 6 * snapT;
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
 
   private drawSpawnTelegraphs(world: GameWorld, timeSec: number): void {
     const ctx = this.ctx;
+    const hasMapRadar = world.hasSenseActive('map');
+    const penActive = world.hasSenseActive('pen');
     for (const tg of world.spawnTelegraphs) {
       const progress = 1 - tg.timer / tg.maxTimer;
       const isElite =
@@ -243,6 +334,7 @@ export class CanvasRenderer {
       const col = isElite ? '#ff3355' : '#00b4d8';
 
       ctx.save();
+      if (!hasMapRadar) ctx.globalAlpha = 0.24;
       ctx.translate(tg.x, tg.y);
       ctx.fillStyle = isElite ? 'rgba(255, 51, 85, 0.20)' : 'rgba(0, 180, 216, 0.18)';
       ctx.beginPath();
@@ -272,7 +364,7 @@ export class CanvasRenderer {
         storm_herald: '!唤潮',
         mirror_husk: '!089',
       };
-      const tag = tagMap[tg.kind] ?? '!';
+      const tag = maskTextWithLovePreserved(tagMap[tg.kind] ?? '!', penActive);
       ctx.fillStyle = isElite ? '#ffccd5' : '#caf0f8';
       ctx.font = '900 12px monospace';
       ctx.textAlign = 'center';
@@ -287,19 +379,26 @@ export class CanvasRenderer {
     ctx.save();
     let targetX = 640;
     let targetY = 215;
-    let r = 74;
-    let msg = '① 绕寒影滑一圈首尾相撞 ➔ 驱散寒潮并吸取红毛线变长提速';
-    let col = '#ff4d6d';
+    let r = 64;
+    let msg = '① 绕寒影画圈一锅端 · 左键【织步滑闪】与红线闭环即瞬斩闪烁！';
+    let col = '#ffd166';
+    let pillLabel = '绕一圈';
+    let showOrbitArrows = world.weapon === 'loop_scarf';
 
     if (world.tutorialStep === 0 && world.enemies.length > 0) {
       targetX = world.enemies[0].x;
       targetY = world.enemies[0].y;
       if (world.weapon === 'taut_fist') {
         msg = '① 按住左键减速拉弦蓄力 ➔ 松手向前方窄扇形突进重拳（撞柱/撞怪破甲）！';
+        pillLabel = '蓄力重拳';
+        showOrbitArrows = false;
       } else if (world.weapon === 'shuttle_needle') {
         msg = '① WASD 独立走位 · 鼠标瞄准左键射针 ➔ 右键随时一键猛扯收线割裂！';
+        pillLabel = '射针收线';
+        showOrbitArrows = false;
       } else {
         msg = '① 绕寒影画圈一锅端 · 左键【织步滑闪】与红线闭环即瞬斩闪烁！';
+        pillLabel = '绕一圈';
       }
     } else if (world.tutorialStep === 1) {
       const v = world.villagers.find((x) => !x.saved && !x.frozenLost);
@@ -311,6 +410,12 @@ export class CanvasRenderer {
       targetY = v.y;
       r = 54;
       col = '#ffd166';
+      pillLabel =
+        world.weapon === 'taut_fist'
+          ? '重拳破冰'
+          : world.weapon === 'shuttle_needle'
+          ? '钉针救人'
+          : '绕圈救人';
       msg =
         world.weapon === 'taut_fist'
           ? '② 对准冰晶按住左键拉弦蓄力重拳 ➔ 破冰救出同行旅人'
@@ -320,22 +425,55 @@ export class CanvasRenderer {
     } else if (world.tutorialStep === 2 && world.campfires.length > 0) {
       targetX = world.campfires[0].x;
       targetY = world.campfires[0].y;
-      r = 58;
+      r = 56;
       col = '#ff9f1c';
+      pillLabel = '借火破甲';
       msg = '③ 借随机篝火命中敌人 ➔ 灼烧破甲 + 获得限时【织绒护盾】（限3薪）';
     } else {
       ctx.restore();
       return;
     }
 
-    // 柔光引导环
+    // 暖金旋转虚线引导环 + 顺时针绕圈小箭头（避免红圈被误判为怪物爆炸预警！）
+    const ringR = r + Math.sin(timeSec * 4.5) * 3.5;
+    ctx.save();
+    ctx.translate(targetX, targetY);
+    ctx.rotate(timeSec * 0.9);
     ctx.beginPath();
-    ctx.arc(targetX, targetY, r + Math.sin(timeSec * 5.5) * 4.5, 0, Math.PI * 2);
+    ctx.arc(0, 0, ringR, 0, Math.PI * 2);
     ctx.strokeStyle = col;
     ctx.lineWidth = 2.4;
-    ctx.setLineDash([8, 6]);
+    ctx.setLineDash([9, 7]);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    if (showOrbitArrows) {
+      ctx.fillStyle = col;
+      for (let i = 0; i < 2; i++) {
+        const a = i * Math.PI;
+        ctx.save();
+        ctx.rotate(a);
+        ctx.translate(ringR, 0);
+        ctx.beginPath();
+        ctx.moveTo(0, 6);
+        ctx.lineTo(-4.8, -3.5);
+        ctx.lineTo(4.8, -3.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+
+    drawWoodPillTag(
+      ctx,
+      targetX,
+      targetY - ringR - 14,
+      pillLabel,
+      '#fff5dc',
+      col,
+      'bold 11px "Microsoft YaHei", sans-serif'
+    );
 
     // 精致暖羊皮纸橡木卷轴引导飘带（彻底替换丑陋的霓虹粉黑框！）
     ctx.font = 'bold 12.5px "Microsoft YaHei", sans-serif';
@@ -395,14 +533,20 @@ export class CanvasRenderer {
       );
     }
 
+    const penActive = world.hasSenseActive('pen');
     for (const v of world.villagers) {
-      if (v.saved || v.frozenLost) continue;
+      if (v.saved) {
+        drawRescuedCompanionCheer(this.ctx, v, timeSec);
+        continue;
+      }
+      if (v.frozenLost) continue;
       drawTopDownFrozenVillager(
         this.ctx,
         v,
         COMPANION_MAP[v.companionId].name,
         timeSec,
-        world.isVillagerEmbraced(v)
+        world.isVillagerEmbraced(v),
+        penActive
       );
     }
   }
@@ -417,10 +561,19 @@ export class CanvasRenderer {
       this.scarfRenderer.drawMainScarfAndPlaques(ctx, world, timeSec, isFireLine);
     }
 
-    // 终局第3阶段：逆序飞回的发光信物彗星（双层半透明辉光，零 shadowBlur）+ 编织全屏 <3 破晓红丝带！
+    // 终局第3阶段：逆序飞回的发光信物彗星 + 对应旅人真实像素形象现身送光 + 编织全屏 <3 破晓红丝带！
     if (world.phase === 'finale_p3_heart') {
       for (const c of world.finaleReturnComets) {
         ctx.save();
+        // 在彗星出发点显现送出暖光的对应旅人真实像素精灵！
+        if (c.companionId) {
+          const sp = getCompanionSprite(c.companionId);
+          if (sp && sp.complete && sp.naturalWidth > 0) {
+            ctx.globalAlpha = Math.max(0.15, 1 - c.progress * 0.72);
+            ctx.drawImage(sp, c.startX - 24, c.startY - 26, 48, 48);
+          }
+        }
+        ctx.globalAlpha = 1;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(c.x, c.y);
@@ -469,17 +622,22 @@ export class CanvasRenderer {
     const isChargeRushing = world.chargeDashTimer > 0;
 
     if (isChargeRushing && !world.playerFrozenStatue) {
-      for (let i = 3; i >= 1; i--) {
-        const gx = world.player.x - world.playerVel.x * i * 16;
-        const gy = world.player.y - world.playerVel.y * i * 16;
-        ctx.save();
-        ctx.globalAlpha = 0.28 - i * 0.06;
-        ctx.fillStyle = i === 1 ? '#ffd166' : '#ff4d6d';
+      const rushAng = Math.atan2(world.playerVel.y, world.playerVel.x);
+      ctx.save();
+      ctx.translate(world.player.x, world.player.y);
+      ctx.rotate(rushAng);
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.78)';
+      ctx.lineWidth = 3;
+      for (let i = 0; i < 3; i++) {
+        const ox = -18 - i * 14;
+        ctx.globalAlpha = 0.72 - i * 0.2;
         ctx.beginPath();
-        ctx.arc(gx, gy, 20 - i * 2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+        ctx.moveTo(ox + 12, -16 + i * 3);
+        ctx.lineTo(ox + 22, 0);
+        ctx.lineTo(ox + 12, 16 - i * 3);
+        ctx.stroke();
       }
+      ctx.restore();
     }
 
     if (chargeRatio > 0 && !world.playerFrozenStatue) {
@@ -511,6 +669,16 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
+    const aimDx = world.mousePos.x - world.player.x;
+    const aimDy = world.mousePos.y - world.player.y;
+    const aimAngle = Math.hypot(aimDx, aimDy) > 8 ? Math.atan2(aimDy, aimDx) : world.playerAngle;
+    const shuttleMaxCount = getMaxShuttlePins(world);
+    const shuttleReadyCount = Math.max(0, shuttleMaxCount - world.tetheredNeedles.length);
+    const fistPunchAnimRatio =
+      world.fistPunchAnimTimer > 0 && world.fistPunchDuration > 0
+        ? Math.min(1, world.fistPunchAnimTimer / world.fistPunchDuration)
+        : 0;
+
     drawTopDownCourier(
       ctx,
       world.player,
@@ -521,7 +689,34 @@ export class CanvasRenderer {
       world.invulnTimer > 0 && !isChargeRushing && Math.floor(timeSec * 16) % 2 === 0,
       world.weapon === 'taut_fist',
       8 - world.bodyKeepsakes.size,
-      world.playerAnimPhase
+      world.playerAnimPhase,
+      world.hearts > 0 && world.hearts < 3 && world.phase === 'playing',
+      world.playerIsMoving,
+      {
+        bankAngle: world.playerBankAngle,
+        squash: world.playerSquash,
+        recoilX: world.playerRecoilX,
+        recoilY: world.playerRecoilY,
+        windupAngle: world.playerWindupAngle,
+        scarfTip: world.playerScarfTip,
+        afterimages: world.playerAfterimages,
+        fistChargeRatio: world.fistChargeRatio,
+        isChargingFist: world.isChargingFist,
+        fistAimAngle: world.fistAimAngle,
+        fistPunchAnimRatio,
+        fistPunchSide: world.fistPunchSide,
+        fistPunchHeavy: world.fistPunchHeavy,
+        fistPunchAngle: world.fistPunchAngle,
+        weapon: world.weapon,
+        usesScarf: world.usesScarf,
+        aimAngle,
+        shuttleReadyCount,
+        shuttleMaxCount,
+        shuttleFullPinFlash: world.shuttleFullPinFlash,
+        weaveSlideReady: world.weaveSlideCd <= 0,
+        loopFlowActive: world.loopFlowTimer > 0,
+        comboCount: world.comboCount,
+      }
     );
 
     if (isChargeRushing && !world.playerFrozenStatue) {
@@ -574,21 +769,13 @@ export class CanvasRenderer {
     const ctx = this.ctx;
     const icon = getPixelIconCanvas('flower', 2);
     for (const fl of world.flyingFlowers) {
-      ctx.save();
       const pulse = 1 + Math.sin(timeSec * 12 + fl.id) * 0.14;
-      const glow = ctx.createRadialGradient(fl.x, fl.y, 2, fl.x, fl.y, 18 * pulse);
-      glow.addColorStop(0, 'rgba(255, 220, 120, 0.72)');
-      glow.addColorStop(1, 'rgba(255, 165, 65, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(fl.x, fl.y, 18 * pulse, 0, Math.PI * 2);
-      ctx.fill();
+      drawGlowStamp(ctx, fl.x, fl.y, 18 * pulse, 'rgba(255, 220, 120, 0.72)');
       ctx.drawImage(icon, fl.x - 11, fl.y - 11, 22, 22);
-      ctx.restore();
     }
   }
 
-  private drawFinaleBossAndHer(world: GameWorld, timeSec: number): void {
+  private drawFinaleBossAndHer(world: GameWorld, timeSec: number, hasColor: boolean): void {
     const ctx = this.ctx;
 
     // 终局 P2 寒潮降临：边缘渐进收拢的冷霜幕布，强化红围巾逐寸冻短的紧迫感
@@ -604,12 +791,7 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
-    if (world.phase !== 'finale_p3_heart') {
-      ctx.save();
-      ctx.translate(640, 88 + Math.sin(timeSec * 2.2) * 6);
-      if (sprites.bossColossus) ctx.drawImage(sprites.bossColossus, -76, -66, 152, 132);
-      ctx.restore();
-    }
+    drawFinaleColossusBoss(ctx, world, timeSec, hasColor);
 
     // 终局 P2 冰封瞬间：圈内的她苏醒，向圈外化作冰雕的你牵出一道双层流光金红丝线（零 shadowBlur）
     if (world.phase === 'finale_p2_knot' && world.playerFrozenStatue) {
@@ -662,18 +844,74 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
+    // 终局 P3 结余干花春绽：一路舍不得花掉的冬日干花，在山顶全部开成真实春花！
+    if (world.phase === 'finale_p3_heart' && world.finaleSpringFlowers.length > 0) {
+      ctx.save();
+      for (const fl of world.finaleSpringFlowers) {
+        const bloom = Math.min(1, Math.max(0, (world.heartSupernovaAnim + world.finaleHeartWeaveProgress + 0.35 - fl.delay * 0.35)));
+        if (bloom <= 0.05) continue;
+        ctx.save();
+        ctx.translate(fl.x, fl.y);
+        const s = fl.scale * (0.45 + bloom * 0.55) * (1 + Math.sin(timeSec * 3.5 + fl.x) * 0.05);
+        ctx.scale(s, s);
+        for (let p = 0; p < 5; p++) {
+          const a = (p / 5) * Math.PI * 2 + timeSec * 0.25;
+          ctx.fillStyle = fl.petalColor;
+          ctx.beginPath();
+          ctx.ellipse(Math.cos(a) * 6.5, Math.sin(a) * 6.5, 4.8, 3.3, a, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = fl.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // 终局 P3 双向镜像织心：绘制苏醒的她牵引的右半颗心暖金红丝带！
+    if (
+      world.phase === 'finale_p3_heart' &&
+      world.finaleP3Sub === 'player_weave_heart' &&
+      world.herTrail.length > 1
+    ) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(world.herTrail[0].x, world.herTrail[0].y);
+      for (let i = 1; i < world.herTrail.length; i++) {
+        ctx.lineTo(world.herTrail[i].x, world.herTrail[i].y);
+      }
+      ctx.globalAlpha = 0.35;
+      ctx.strokeStyle = '#ff5d8f';
+      ctx.lineWidth = 14;
+      ctx.stroke();
+      ctx.globalAlpha = 0.96;
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 5.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const drawHerAt =
+      world.phase === 'finale_p3_heart' && world.finaleP3Sub === 'player_weave_heart'
+        ? world.herWeavePos
+        : world.herPos;
+
     ctx.save();
-    ctx.translate(world.herPos.x, world.herPos.y);
+    ctx.translate(drawHerAt.x, drawHerAt.y);
 
     if (world.playerFrozenStatue || world.phase === 'finale_p3_heart') {
-      const aura = ctx.createRadialGradient(0, 0, 10, 0, 0, 68 + Math.sin(timeSec * 4) * 6);
-      aura.addColorStop(0, 'rgba(255, 225, 140, 0.55)');
-      aura.addColorStop(0.6, 'rgba(255, 117, 143, 0.24)');
-      aura.addColorStop(1, 'rgba(255, 117, 143, 0)');
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(0, 0, 74, 0, Math.PI * 2);
-      ctx.fill();
+      drawGlowStamp(
+        ctx,
+        0,
+        0,
+        68 + Math.sin(timeSec * 4) * 6,
+        'rgba(255, 225, 140, 0.55)',
+        'rgba(255, 117, 143, 0.24)'
+      );
     }
 
     const herSprite =
@@ -711,67 +949,105 @@ export class CanvasRenderer {
     ctx.restore();
   }
 
-  private drawProjectilesAndParticles(world: GameWorld): void {
+  private drawNorthSummitAurora(world: GameWorld, timeSec: number): void {
+    const overlay = getScreenOverlayCanvas('north_aurora');
+    if (!overlay) return;
+    const progress = world.isFinale ? 1 : Math.min(0.88, 0.22 + (world.wave - 1) * 0.16);
+    const shimmer = 0.78 + Math.sin(timeSec * 2.2) * 0.22;
     const ctx = this.ctx;
-    for (const p of world.projectiles) {
-      ctx.fillStyle = p.color;
-      ctx.globalAlpha = 0.3;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius * 1.65, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fff8e7';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius * 0.45, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    for (const pt of world.particles) {
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-      ctx.fillStyle = pt.color;
-      ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
-    }
-    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.globalAlpha = (0.24 + progress * 0.26) * shimmer;
+    ctx.drawImage(overlay, 0, 0, this.width, this.height);
+    ctx.restore();
   }
 
-  private drawBalatroPopups(world: GameWorld, timeSec: number): void {
+  private drawMirrorFrostTunnel(timeSec: number): void {
+    const overlay = getScreenOverlayCanvas('frost_tunnel');
+    if (!overlay) return;
     const ctx = this.ctx;
-    for (const pop of world.popups) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, (pop.life / pop.maxLife) * 1.4);
-      ctx.translate(pop.x, pop.y);
-      ctx.rotate(Math.sin(timeSec * 18 + pop.x) * 0.04);
-      ctx.scale(pop.scale, pop.scale);
+    ctx.save();
+    ctx.globalAlpha = 0.92 + Math.sin(timeSec * 2.4) * 0.08;
+    ctx.drawImage(overlay, 0, 0, this.width, this.height);
+    ctx.restore();
+  }
 
-      ctx.font = '900 22px "Trebuchet MS", "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = '#2a120b';
-      ctx.strokeText(pop.label, 0, 0);
-      ctx.fillStyle = pop.color;
-      ctx.fillText(pop.label, 0, 0);
+  private drawGiftCeremonyOverlay(world: GameWorld, timeSec: number): void {
+    const cer = world.giftCeremony;
+    if (!cer) return;
+    const ctx = this.ctx;
+    const comp = COMPANION_MAP[cer.companionId];
+    const p = Math.min(1, cer.elapsed / Math.max(0.1, cer.duration));
+    const flyP = Math.min(1, p / 0.45);
+    const ease = 1 - Math.pow(1 - flyP, 3);
 
-      if (pop.subLabel) {
-        ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
-        ctx.lineWidth = 3.5;
-        ctx.strokeText(pop.subLabel, 0, 19);
-        ctx.fillStyle = '#fff8e7';
-        ctx.fillText(pop.subLabel, 0, 19);
-      }
-      ctx.restore();
+    const robotPos = { x: 470, y: 350 };
+    const compPos = { x: 810, y: 350 };
+    const orbX = robotPos.x + (compPos.x - robotPos.x) * ease;
+    const orbY = robotPos.y - Math.sin(ease * Math.PI) * 72;
+
+    ctx.save();
+    // 柔暗四周，突出中央递出信物的舞台焦点（但保留周围雪镇的真实暗夜/素描变化清晰可见！）
+    const vig = ctx.createRadialGradient(640, 350, 150, 640, 350, 680);
+    vig.addColorStop(0, 'rgba(14, 18, 30, 0.08)');
+    vig.addColorStop(1, 'rgba(14, 18, 30, 0.48)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    // 左侧 UNIT-143 俯身递出信物
+    drawTopDownCourier(ctx, robotPos, { x: 1, y: 0 }, timeSec, false, false, false, false, 8 - world.bodyKeepsakes.size, 0, false, false);
+
+    // 右侧对应旅人真实像素精灵：收到信物瞬间被暖金/专属光晕彻底点亮！
+    if (flyP >= 0.85) {
+      const lit = Math.max(0, Math.min(1, (p - 0.38) / 0.28));
+      drawGlowStamp(
+        ctx,
+        compPos.x,
+        compPos.y,
+        76 * lit + 16,
+        'rgba(255, 232, 150, 0.72)',
+        `${comp.accentColor}55`
+      );
     }
+    const sp = getCompanionSprite(cer.companionId);
+    if (sp && sp.complete && sp.naturalWidth > 0) {
+      const hop = flyP >= 0.9 ? Math.abs(Math.sin(timeSec * 12)) * 6 : 0;
+      ctx.drawImage(sp, compPos.x - 32, compPos.y - 36 - hop, 64, 64);
+    }
+
+    // 从胸口飞向旅人的流光信物轨迹
+    ctx.beginPath();
+    ctx.moveTo(robotPos.x, robotPos.y - 6);
+    ctx.quadraticCurveTo(640, 275, compPos.x, compPos.y - 6);
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.45)';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([8, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#2b160e';
+    ctx.beginPath();
+    ctx.arc(orbX, orbY, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = cer.matched ? '#ff5d8f' : '#ffd166';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.drawImage(getPixelIconCanvas(cer.keepsakeId, 2), orbX - 12, orbY - 12, 24, 24);
+    ctx.restore();
   }
 
   private drawHeartbeatVignette(timeSec: number): void {
-    const ctx = this.ctx;
-    const pulse = Math.pow(Math.max(0, Math.sin(timeSec * 4.2)), 4) * 0.28;
+    const overlay = getScreenOverlayCanvas('heartbeat');
+    if (!overlay) return;
+    // 与 SoundEngine 1-4-3 节拍同步的 16 步暖红搏动！
+    const step = Math.floor(timeSec / 0.35) % 16;
+    const beat143 = [1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0];
+    const frac = (timeSec % 0.35) / 0.35;
+    const pulse = beat143[step] ? Math.pow(1 - frac, 1.8) * 0.34 : 0.04;
     if (pulse <= 0.01) return;
-    const g = ctx.createRadialGradient(640, 360, 340, 640, 360, 740);
-    g.addColorStop(0, 'rgba(232, 72, 85, 0)');
-    g.addColorStop(1, `rgba(232, 72, 85, ${pulse})`);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, this.width, this.height);
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    ctx.drawImage(overlay, 0, 0, this.width, this.height);
+    ctx.restore();
   }
 }

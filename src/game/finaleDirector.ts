@@ -1,21 +1,25 @@
 import { sound } from '../audio/soundEngine';
 import { COMPANION_MAP, KEEPSAKE_MAP } from '../data/roguelikeData';
-import { dist, generateHeartPolygon, pointInPolygon } from '../math/loopGeometry';
+import { getStageBounds } from '../data/stages';
+import { dist, distToSegment, generateHeartPolygon, normalizeAngleDiff, pointInPolygon } from '../math/loopGeometry';
 import { getPlayerSpoolAnchor } from '../render/topDownSprites';
+import { spawnImpactLines, spawnStyledParticles } from '../render/vfxRenderer';
 import {
   BossFrostWave,
   CompanionId,
+  FinaleBossAction,
+  FinaleBossState,
   FinaleP2SubPhase,
   FinaleP3SubPhase,
   FinaleReturnComet,
+  FinaleSpringFlower,
   GamePhase,
   GiftedRecord,
   HeartGuideNode,
   KeepsakeId,
-  SystemLogEntry,
   Vec2,
 } from '../types';
-import { LoopWorldContext, addPopup, pushPaintedZone, pushShockwave, spawnParticles } from './loopResolver';
+import { CAPS, LoopWorldContext, addPopup, pushPaintedZone, pushShockwave, spawnParticles } from './loopResolver';
 
 const ALL_KEEPSAKE_IDS: KeepsakeId[] = [
   'lantern',
@@ -31,15 +35,22 @@ const ALL_KEEPSAKE_IDS: KeepsakeId[] = [
 export interface FinaleHost extends LoopWorldContext {
   phase: GamePhase;
   herPos: Vec2;
+  herWeavePos: Vec2;
+  herTrail: Vec2[];
   herWarmth: number;
+  finaleSpringFlowers: FinaleSpringFlower[];
+  finaleFlowersBrought: number;
   bossHp: number;
   bossMaxHp: number;
+  finaleBoss: FinaleBossState;
   bossFrostWaves: BossFrostWave[];
   bossWaveTimer: number;
   playerFrozenStatue: boolean;
   hearts: number;
   maxHearts: number;
   invulnTimer: number;
+  isInvincibleDashing: boolean;
+  ghostSpeedTimer: number;
   trail: Vec2[];
   giftedHistory: GiftedRecord[];
   finaleP2Sub: FinaleP2SubPhase;
@@ -67,52 +78,599 @@ export interface FinaleHost extends LoopWorldContext {
   trimTrailToMaxLength: () => void;
   cancelDashCharge: () => void;
   syncAudioSense: () => void;
+  damagePlayerHeart: () => void;
+}
+
+export function createInitialFinaleBossState(): FinaleBossState {
+  return {
+    phase: 1,
+    armorShells: 3,
+    maxArmorShells: 3,
+    vulnerableTimer: 0,
+    hitFlashTimer: 0,
+    hitRecoilY: 0,
+    action: 'idle',
+    actionTimer: 1.9,
+    actionDuration: 1.9,
+    patternIndex: 0,
+    clockAngle: 0,
+    enrageBannerTimer: 0,
+    beam: null,
+    meteorWarns: [],
+    shockRings: [],
+    leftHandX: 518,
+    leftHandY: 212,
+    rightHandX: 762,
+    rightHandY: 212,
+  };
 }
 
 /**
- * 终局第 1 幕（P1）：永冬巨影周期性吹出极寒暴风雪扇形寒潮，玩家可冲入风口替她硬扛伤害！
+ * 统一终局 Boss 受伤、冰甲削减、虚弱倍率与 55% 血二阶段「极夜永冬暴走」转换处理器
  */
-export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
-  host.bossWaveTimer -= dt;
-  if (host.bossWaveTimer <= 0) {
-    host.bossWaveTimer = 5.2;
-    const bossOrigin = { x: 640, y: 112 };
-    const ang = Math.atan2(host.herPos.y - bossOrigin.y, host.herPos.x - bossOrigin.x);
-    host.bossFrostWaves.push({
-      x: bossOrigin.x,
-      y: bossOrigin.y,
-      angle: ang,
-      spread: 0.56,
-      radius: 36,
-      maxRadius: 340,
-      life: 1.65,
-      maxLife: 1.65,
-      blockedByPlayer: false,
+export function applyDamageToFinaleBoss(
+  host: FinaleHost,
+  rawDamage: number,
+  opts: { armorPierce?: number; bypassArmor?: boolean; sourceLabel?: string } = {}
+): number {
+  if (host.phase !== 'finale_p1' || host.bossHp <= 0) return 0;
+  const boss = host.finaleBoss;
+  let dmg = rawDamage;
+  const pierce = opts.armorPierce ?? 0;
+
+  if (boss.armorShells > 0 && !opts.bypassArmor) {
+    if (pierce > 0) {
+      const broken = Math.min(boss.armorShells, pierce);
+      boss.armorShells -= broken;
+      sound.playArmorShatter();
+      spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 118, {
+        color: '#90e0ef',
+        coreColor: '#ffffff',
+        count: 14,
+        speed: 240,
+        size: 6.5,
+        shape: 'shard',
+      });
+      if (host.impactLines) {
+        spawnImpactLines(host.impactLines, 640, 118, '#72efdd', 10, 32, 78);
+      }
+      if (boss.armorShells === 0) {
+        boss.vulnerableTimer = Math.max(boss.vulnerableTimer, 4.5);
+        boss.action = 'staggered';
+        boss.actionTimer = 4.5;
+        boss.actionDuration = 4.5;
+        boss.beam = null;
+        host.shakeMag = Math.max(host.shakeMag, 9.5);
+        host.triggerImpactFlash?.('#ffd166', 0.2);
+        addPopup(host, 640, 168, '★ 永冬冰甲碎裂 · 圣像瘫痪易伤 ×1.55！', '#ffd166', 1.32);
+      } else {
+        addPopup(host, 640, 152, `冰甲剥落！(剩 ${boss.armorShells} 层)`, '#72efdd', 1.05);
+      }
+    }
+    if (boss.armorShells > 0) {
+      dmg *= 0.52;
+    }
+  } else if (opts.bypassArmor && pierce >= 99 && boss.armorShells > 0) {
+    boss.armorShells = 0;
+    boss.vulnerableTimer = Math.max(boss.vulnerableTimer, 4.5);
+    boss.action = 'staggered';
+    boss.actionTimer = 4.5;
+    boss.actionDuration = 4.5;
+    boss.beam = null;
+    sound.playArmorShatter();
+    spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 118, {
+      color: '#ffd166',
+      coreColor: '#ffffff',
+      count: 20,
+      speed: 280,
+      size: 7,
+      shape: 'shard',
     });
-    sound.playFrostShrinkTick();
-    addPopup(host, 640, 155, '极寒风暴袭向她！可迎风替她挡下！', '#90e0ef', 1.06);
+    if (host.impactLines) {
+      spawnImpactLines(host.impactLines, 640, 118, '#ffd166', 14, 38, 105);
+    }
   }
 
+  if (boss.vulnerableTimer > 0) {
+    dmg *= 1.55;
+  }
+
+  const finalDmg = Math.max(8, Math.round(dmg));
+  host.bossHp = Math.max(0, host.bossHp - finalDmg);
+  boss.hitFlashTimer = 0.16;
+  boss.hitRecoilY = -12;
+  spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 112, {
+    color: boss.vulnerableTimer > 0 ? '#ffd166' : '#72efdd',
+    count: 8,
+    speed: 210,
+    size: 5.5,
+    shape: 'spark',
+  });
+
+  // 55% 血触发二阶段「极夜永冬暴走」：裂甲觉醒 + 冰甲再生 + 解锁零度扫射射线！
+  if (boss.phase === 1 && host.bossHp > 0 && host.bossHp <= host.bossMaxHp * 0.55) {
+    boss.phase = 2;
+    boss.armorShells = 2;
+    boss.maxArmorShells = 2;
+    boss.vulnerableTimer = 0;
+    boss.enrageBannerTimer = 3.2;
+    boss.action = 'shock_ring';
+    boss.actionTimer = 1.1;
+    boss.actionDuration = 1.1;
+    boss.patternIndex = 0;
+    boss.beam = null;
+
+    sound.playBossEnrage();
+    host.shakeMag = Math.max(host.shakeMag, 12);
+    host.triggerImpactFlash?.('#72efdd', 0.24);
+    pushShockwave(host, {
+      x: 640,
+      y: 112,
+      radius: 26,
+      maxRadius: 460,
+      color: '#72efdd',
+      life: 0.65,
+      maxLife: 0.65,
+    });
+    spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 112, {
+      color: '#ffd166',
+      coreColor: '#ffffff',
+      count: 24,
+      speed: 310,
+      size: 7,
+      shape: 'shard',
+    });
+    if (host.impactLines) {
+      spawnImpactLines(host.impactLines, 640, 112, '#72efdd', 16, 44, 130);
+    }
+    addPopup(
+      host,
+      640,
+      195,
+      '⚠ 二阶段 · 极夜永冬暴走！',
+      '#72efdd',
+      1.42,
+      '时钟裂甲再生 · 零度扫射射线已解锁！'
+    );
+    host.pushSystemLog(
+      '[CRITICAL] 永冬时钟圣像裂甲过载 · 核心时序全面崩解',
+      '> 警告：零度极寒射线与双层暴雪已激活，抓住星辰透镜聚焦破甲！',
+      'warn'
+    );
+    host.onHudDirty?.();
+  }
+
+  return finalDmg;
+}
+
+const PHASE1_PATTERN: FinaleBossAction[] = [
+  'frost_gale',
+  'spiral_barrage',
+  'meteor_slam',
+  'frost_gale',
+  'shock_ring',
+];
+
+const PHASE2_PATTERN: FinaleBossAction[] = [
+  'beam_charge',
+  'frost_gale',
+  'meteor_slam',
+  'spiral_barrage',
+  'shock_ring',
+  'beam_charge',
+  'frost_gale',
+];
+
+function launchFrostGaleWave(host: FinaleHost, isPhase2: boolean): void {
+  const bossOrigin = { x: 640, y: 194 };
+  const ang = Math.atan2(host.herPos.y - bossOrigin.y, host.herPos.x - bossOrigin.x);
+  if (host.bossFrostWaves.length >= 8) host.bossFrostWaves.shift();
+  host.bossFrostWaves.push({
+    x: bossOrigin.x,
+    y: bossOrigin.y,
+    angle: ang,
+    spread: isPhase2 ? 0.66 : 0.56,
+    radius: 36,
+    maxRadius: 310,
+    life: isPhase2 ? 1.48 : 1.65,
+    maxLife: isPhase2 ? 1.48 : 1.65,
+    blockedByPlayer: false,
+  });
+  sound.playFrostShrinkTick();
+  addPopup(host, 640, 270, '极寒风暴袭向她！迎风替她挡下充能！', '#90e0ef', 1.1);
+}
+
+function fireClockworkSpiralBurst(host: FinaleHost, count: number, spinOffset: number, speed: number): void {
+  const origin = { x: 640, y: 198 };
+  for (let i = 0; i < count; i++) {
+    if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
+    const a = spinOffset + (i / count) * Math.PI * 2;
+    // 避开最上方出界角度，集中向战场下半区倾泻
+    if (Math.sin(a) < -0.25) continue;
+    host.enemyProjectiles.push({
+      x: origin.x + Math.cos(a) * 38,
+      y: origin.y + Math.sin(a) * 28,
+      vx: Math.cos(a) * speed,
+      vy: Math.sin(a) * speed,
+      radius: 8.5,
+      color: '#72efdd',
+      life: 3.1,
+      fromBoss: true,
+    });
+  }
+  sound.playFrostShrinkTick();
+  spawnStyledParticles(host.particles, CAPS.PARTICLES, origin.x, origin.y, {
+    color: '#72efdd',
+    count: 10,
+    speed: 190,
+    size: 5,
+    shape: 'spark',
+  });
+}
+
+function spawnGlacialMeteorVolley(host: FinaleHost, count: number): void {
+  const boss = host.finaleBoss;
+  const b = getStageBounds(host.stage);
+  const targets: Vec2[] = [
+    {
+      x: Math.max(b.minX + 65, Math.min(b.maxX - 65, host.player.x + host.playerVel.x * 85)),
+      y: Math.max(b.minY + 95, Math.min(b.maxY - 65, host.player.y + host.playerVel.y * 85)),
+    },
+  ];
+  for (let i = 1; i < count; i++) {
+    let px = 300 + Math.random() * 680;
+    let py = 205 + Math.random() * 320;
+    // 避开沉睡的她正中心以免不公平叠炸
+    if (dist({ x: px, y: py }, host.herPos) < 95) {
+      px = px < 640 ? 440 : 840;
+    }
+    targets.push({ x: px, y: py });
+  }
+  for (let i = 0; i < targets.length; i++) {
+    if (boss.meteorWarns.length >= 8) boss.meteorWarns.shift();
+    const dur = 1.18 + i * 0.18;
+    boss.meteorWarns.push({
+      id: host.nextEntityId++,
+      x: targets[i].x,
+      y: targets[i].y,
+      radius: 62,
+      timer: dur,
+      maxTimer: dur,
+    });
+  }
+  sound.playChargeImpact();
+  host.shakeMag = Math.max(host.shakeMag, 6.5);
+  addPopup(host, 640, 165, '巨拳砸空 · 寒渊落冰雨！', '#caf0f8', 1.15);
+}
+
+function spawnColossusShockRing(host: FinaleHost, isPhase2: boolean): void {
+  const boss = host.finaleBoss;
+  if (boss.shockRings.length >= 4) boss.shockRings.shift();
+  boss.shockRings.push({
+    id: host.nextEntityId++,
+    x: 640,
+    y: 204,
+    radius: 42,
+    maxRadius: 620,
+    speed: isPhase2 ? 290 : 245,
+    thickness: 22,
+    color: isPhase2 ? '#ff758f' : '#72efdd',
+    hitPlayer: false,
+  });
+  sound.playFireBurst();
+  host.shakeMag = Math.max(host.shakeMag, 8.5);
+  spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 128, {
+    color: isPhase2 ? '#ffd166' : '#90e0ef',
+    count: 16,
+    speed: 250,
+    size: 6,
+    shape: 'shard',
+  });
+  addPopup(host, 640, 168, '双拳震地霜环 · 轻跃穿环！', isPhase2 ? '#ffd166' : '#72efdd', 1.16);
+}
+
+/**
+ * 终局第 1 幕（P1）：永冬时钟圣像双阶段多招式编排 + 双臂巨拳运动学插值 + 守护她真实压力！
+ */
+export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
+  const boss = host.finaleBoss;
+  const isP2 = boss.phase === 2;
+
+  // 1. 衰减视觉弹性与计时器
+  if (boss.hitFlashTimer > 0) boss.hitFlashTimer = Math.max(0, boss.hitFlashTimer - dt);
+  if (boss.enrageBannerTimer > 0) boss.enrageBannerTimer = Math.max(0, boss.enrageBannerTimer - dt);
+  boss.hitRecoilY += (0 - boss.hitRecoilY) * Math.min(1, dt * 11);
+  if (boss.vulnerableTimer > 0) {
+    boss.vulnerableTimer = Math.max(0, boss.vulnerableTimer - dt);
+    if (boss.vulnerableTimer <= 0 && boss.action === 'staggered') {
+      boss.action = 'idle';
+      boss.actionTimer = 1.1;
+      boss.actionDuration = 1.1;
+    }
+  }
+
+  // 时钟指针运转（螺旋弹幕倒转、二阶段加速狂转！）
+  const clockSpeed =
+    boss.action === 'staggered'
+      ? 0.25
+      : boss.action === 'spiral_barrage'
+      ? -4.8
+      : boss.action === 'beam_charge' || boss.action === 'beam_sweep'
+      ? 6.2
+      : isP2
+      ? 2.2
+      : 1.05;
+  boss.clockAngle += dt * clockSpeed;
+
+  // 2. Boss 招式状态机调度
+  const prevTimer = boss.actionTimer;
+  boss.actionTimer -= dt;
+
+  if (boss.action === 'idle') {
+    if (boss.actionTimer <= 0) {
+      const seq = isP2 ? PHASE2_PATTERN : PHASE1_PATTERN;
+      const nextAct = seq[boss.patternIndex % seq.length];
+      boss.patternIndex++;
+      boss.action = nextAct;
+
+      if (nextAct === 'frost_gale') {
+        boss.actionDuration = isP2 ? 1.5 : 1.7;
+        boss.actionTimer = boss.actionDuration;
+        launchFrostGaleWave(host, isP2);
+      } else if (nextAct === 'spiral_barrage') {
+        boss.actionDuration = isP2 ? 2.1 : 1.9;
+        boss.actionTimer = boss.actionDuration;
+        fireClockworkSpiralBurst(host, isP2 ? 14 : 11, boss.clockAngle, isP2 ? 255 : 220);
+        addPopup(host, 640, 165, '时序逆转 · 碎星冰环弹幕！', '#72efdd', 1.12);
+      } else if (nextAct === 'meteor_slam') {
+        boss.actionDuration = 1.35;
+        boss.actionTimer = boss.actionDuration;
+        spawnGlacialMeteorVolley(host, isP2 ? 4 : 3);
+      } else if (nextAct === 'shock_ring') {
+        boss.actionDuration = isP2 ? 1.65 : 1.2;
+        boss.actionTimer = boss.actionDuration;
+        spawnColossusShockRing(host, isP2);
+      } else if (nextAct === 'beam_charge') {
+        boss.actionDuration = 1.35;
+        boss.actionTimer = boss.actionDuration;
+        const leftToRight = boss.patternIndex % 2 === 0;
+        const startA = leftToRight ? Math.PI * 0.2 : Math.PI * 0.8;
+        const endA = leftToRight ? Math.PI * 0.8 : Math.PI * 0.2;
+        boss.beam = {
+          originX: 640,
+          originY: 202,
+          angle: startA,
+          startAngle: startA,
+          endAngle: endA,
+          chargeTimer: 1.35,
+          maxCharge: 1.35,
+          sweepTimer: 1.65,
+          maxSweep: 1.65,
+          width: 34,
+          hitCooldown: 0,
+        };
+        sound.playBossLaserCharge();
+        addPopup(host, 640, 175, '⚠ 零度极寒射线蓄力 · 准备穿束闪避！', '#ff758f', 1.24);
+      }
+    }
+  } else if (boss.action === 'spiral_barrage') {
+    // 中段再发第二轮交错反向螺旋！
+    const midPoint = boss.actionDuration * 0.48;
+    if (prevTimer > midPoint && boss.actionTimer <= midPoint) {
+      fireClockworkSpiralBurst(host, isP2 ? 14 : 11, -boss.clockAngle + 0.28, isP2 ? 275 : 235);
+    }
+    if (boss.actionTimer <= 0) {
+      boss.action = 'idle';
+      boss.actionDuration = isP2 ? 1.4 : 2.1;
+      boss.actionTimer = boss.actionDuration;
+    }
+  } else if (boss.action === 'shock_ring') {
+    // 二阶段额外砸出第二道连环震地波！
+    const secondWave = boss.actionDuration * 0.45;
+    if (isP2 && prevTimer > secondWave && boss.actionTimer <= secondWave) {
+      spawnColossusShockRing(host, true);
+    }
+    if (boss.actionTimer <= 0) {
+      boss.action = 'idle';
+      boss.actionDuration = isP2 ? 1.35 : 2.0;
+      boss.actionTimer = boss.actionDuration;
+    }
+  } else if (boss.action === 'beam_charge' && boss.beam) {
+    boss.beam.chargeTimer = Math.max(0, boss.beam.chargeTimer - dt);
+    if (Math.random() < 0.65) {
+      const a = Math.random() * Math.PI * 2;
+      spawnStyledParticles(host.particles, CAPS.PARTICLES, 640 + Math.cos(a) * 58, 122 + Math.sin(a) * 58, {
+        color: '#72efdd',
+        count: 1,
+        speed: 95,
+        size: 4.5,
+        shape: 'spark',
+        dirAngle: a + Math.PI,
+        spread: 0.3,
+      });
+    }
+    if (boss.beam.chargeTimer <= 0) {
+      boss.action = 'beam_sweep';
+      boss.actionDuration = boss.beam.maxSweep;
+      boss.actionTimer = boss.beam.maxSweep;
+      sound.playBossLaserSweep();
+      host.shakeMag = Math.max(host.shakeMag, 8);
+    }
+  } else if (boss.action === 'beam_sweep' && boss.beam) {
+    const bm = boss.beam;
+    bm.sweepTimer = Math.max(0, bm.sweepTimer - dt);
+    if (bm.hitCooldown > 0) bm.hitCooldown = Math.max(0, bm.hitCooldown - dt);
+    const sweepProgress = 1 - bm.sweepTimer / Math.max(0.05, bm.maxSweep);
+    const eased = sweepProgress < 0.5
+      ? 2 * sweepProgress * sweepProgress
+      : 1 - Math.pow(-2 * sweepProgress + 2, 2) / 2;
+    bm.angle = bm.startAngle + (bm.endAngle - bm.startAngle) * eased;
+
+    const endPt = {
+      x: bm.originX + Math.cos(bm.angle) * 860,
+      y: bm.originY + Math.sin(bm.angle) * 860,
+    };
+    if (
+      bm.hitCooldown <= 0 &&
+      host.invulnTimer <= 0 &&
+      !host.isInvincibleDashing &&
+      host.ghostSpeedTimer <= 0 &&
+      distToSegment(host.player, { x: bm.originX, y: bm.originY }, endPt) < bm.width * 0.56
+    ) {
+      bm.hitCooldown = 0.7;
+      host.damagePlayerHeart();
+    }
+    if (bm.sweepTimer <= 0) {
+      boss.beam = null;
+      boss.action = 'idle';
+      boss.actionDuration = 1.65;
+      boss.actionTimer = 1.65;
+    }
+  } else if (boss.action !== 'staggered' && boss.actionTimer <= 0) {
+    boss.action = 'idle';
+    boss.actionDuration = isP2 ? 1.45 : 2.1;
+    boss.actionTimer = boss.actionDuration;
+  }
+
+  // 3. 独立左右悬浮冰钢巨拳目标位插值（丝滑关节运动感！）
+  const prog = boss.actionDuration > 0 ? 1 - Math.max(0, boss.actionTimer / boss.actionDuration) : 0;
+  let targetLX = 518;
+  let targetLY = 212;
+  let targetRX = 762;
+  let targetRY = 212;
+  if (boss.action === 'frost_gale') {
+    const thrust = Math.sin(Math.min(1, prog * 1.4) * Math.PI);
+    targetLX = 542 - thrust * 24;
+    targetLY = 216 + thrust * 42;
+    targetRX = 738 + thrust * 24;
+    targetRY = 216 + thrust * 42;
+  } else if (boss.action === 'spiral_barrage') {
+    targetLX = 474;
+    targetLY = 196 + Math.sin(boss.clockAngle * 2.5) * 20;
+    targetRX = 806;
+    targetRY = 196 - Math.sin(boss.clockAngle * 2.5) * 20;
+  } else if (boss.action === 'meteor_slam' || boss.action === 'shock_ring') {
+    const raise = prog < 0.28 ? -44 : 40;
+    targetLX = 508;
+    targetLY = 204 + raise;
+    targetRX = 772;
+    targetRY = 204 + raise;
+  } else if (boss.action === 'beam_charge' || boss.action === 'beam_sweep') {
+    targetLX = 596;
+    targetLY = 224;
+    targetRX = 684;
+    targetRY = 224;
+  } else if (boss.action === 'staggered') {
+    targetLX = 502;
+    targetLY = 248;
+    targetRX = 778;
+    targetRY = 248;
+  }
+  const handLerp = Math.min(1, dt * 8.5);
+  boss.leftHandX += (targetLX - boss.leftHandX) * handLerp;
+  boss.leftHandY += (targetLY - boss.leftHandY) * handLerp;
+  boss.rightHandX += (targetRX - boss.rightHandX) * handLerp;
+  boss.rightHandY += (targetRY - boss.rightHandY) * handLerp;
+
+  // 4. 更新落冰雨预警 → 砸落爆破 + 生成可反砸陨冰掩体！
+  const nextWarns = [];
+  for (const mw of boss.meteorWarns) {
+    mw.timer -= dt;
+    if (mw.timer <= 0) {
+      sound.playSnapBreak(false);
+      host.shakeMag = Math.max(host.shakeMag, 6);
+      pushShockwave(host, {
+        x: mw.x,
+        y: mw.y,
+        radius: 14,
+        maxRadius: mw.radius + 24,
+        color: '#90e0ef',
+        life: 0.38,
+        maxLife: 0.38,
+      });
+      spawnStyledParticles(host.particles, CAPS.PARTICLES, mw.x, mw.y, {
+        color: '#caf0f8',
+        coreColor: '#ffffff',
+        count: 14,
+        speed: 220,
+        size: 6,
+        shape: 'shard',
+      });
+      if (
+        host.invulnTimer <= 0 &&
+        !host.isInvincibleDashing &&
+        host.ghostSpeedTimer <= 0 &&
+        dist(host.player, mw) < mw.radius - 6
+      ) {
+        host.damagePlayerHeart();
+      }
+      // 在上半场落冰会凝结成可挡寒潮/反砸 Boss 的陨冰块！
+      if (host.hazards && host.hazards.meteorBlocks.length < 3 && mw.y < 410) {
+        host.hazards.meteorBlocks.push({
+          id: host.nextEntityId++,
+          x: mw.x,
+          y: mw.y,
+          radius: 26,
+          life: 7.5,
+          maxLife: 7.5,
+          hp: 1,
+        });
+      }
+    } else {
+      nextWarns.push(mw);
+    }
+  }
+  boss.meteorWarns = nextWarns;
+
+  // 5. 更新双拳震地扩散霜环（轻跃/滑闪无敌帧可帅气穿环！）
+  const nextRings = [];
+  for (const ring of boss.shockRings) {
+    ring.radius += ring.speed * dt;
+    if (
+      !ring.hitPlayer &&
+      host.invulnTimer <= 0 &&
+      !host.isInvincibleDashing &&
+      host.ghostSpeedTimer <= 0
+    ) {
+      const dp = dist(host.player, { x: ring.x, y: ring.y });
+      if (Math.abs(dp - ring.radius) < ring.thickness * 0.72) {
+        ring.hitPlayer = true;
+        host.damagePlayerHeart();
+      }
+    }
+    if (ring.radius < ring.maxRadius) nextRings.push(ring);
+  }
+  boss.shockRings = nextRings;
+
+  // 6. 更新极寒风暴扇（替她挡风充能 + 漏防失温真实惩罚）
   const remaining: BossFrostWave[] = [];
   for (const w of host.bossFrostWaves) {
     w.life -= dt;
     const p = 1 - Math.max(0, w.life / w.maxLife);
     w.radius = 36 + p * (w.maxRadius - 36);
 
-    // 检测机器人是否冲到 Boss 与 她 之间的风口路径上用身体挡风！
     if (!w.blockedByPlayer) {
       const dp = dist(host.player, { x: w.x, y: w.y });
-      if (Math.abs(dp - w.radius) < 44 && host.player.y < host.herPos.y + 18) {
+      if (Math.abs(dp - w.radius) < 46 && host.player.y < host.herPos.y + 18) {
         const pang = Math.atan2(host.player.y - w.y, host.player.x - w.x);
-        let diff = pang - w.angle;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        if (Math.abs(diff) <= w.spread * 0.65) {
+        const diff = normalizeAngleDiff(pang, w.angle);
+        if (Math.abs(diff) <= w.spread * 0.68) {
           w.blockedByPlayer = true;
           w.life = Math.min(w.life, 0.16);
-          host.shakeMag = Math.max(host.shakeMag, 6);
+          host.shakeMag = Math.max(host.shakeMag, 7);
+          host.triggerImpactFlash?.('#ffd166', 0.16);
           sound.playChargeImpact();
-          spawnParticles(host, host.player.x, host.player.y, '#ffd166', 18, 210, 5);
+          spawnStyledParticles(host.particles, CAPS.PARTICLES, host.player.x, host.player.y, {
+            color: '#ffd166',
+            coreColor: '#ffffff',
+            count: 18,
+            speed: 240,
+            size: 5.5,
+            shape: 'spark',
+          });
+          if (host.impactLines) {
+            spawnImpactLines(host.impactLines, host.player.x, host.player.y, '#ffd166', 10, 22, 68);
+          }
           if (host.hazards) {
             host.hazards.overchargeWarmTimer = 9.0;
           }
@@ -122,7 +680,7 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
             host.player.y - 30,
             '机身硬扛寒潮 · 暖能过载！',
             '#ffd166',
-            1.18,
+            1.2,
             '快滑过星辰透镜点亮聚焦反击！'
           );
           host.pushSystemLog(
@@ -130,39 +688,62 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
             '> 指令覆写：拒绝回避。她在身后——暖能已充入星盘电路！',
             'override'
           );
-          host.herWarmth = Math.min(100, host.herWarmth + 8);
+          host.herWarmth = Math.min(100, host.herWarmth + 10);
           continue;
         }
       }
 
-      // 落地陨冰临时掩体也能帮她挡下寒潮！
       if (host.hazards) {
         const shieldMeteor = host.hazards.meteorBlocks.find((mb) => {
           if (mb.life <= 0) return false;
           const dm = dist(mb, { x: w.x, y: w.y });
           if (Math.abs(dm - w.radius) >= 34) return false;
           const mang = Math.atan2(mb.y - w.y, mb.x - w.x);
-          let mdiff = mang - w.angle;
-          while (mdiff > Math.PI) mdiff -= Math.PI * 2;
-          while (mdiff < -Math.PI) mdiff += Math.PI * 2;
+          const mdiff = normalizeAngleDiff(mang, w.angle);
           return Math.abs(mdiff) <= w.spread * 0.65;
         });
         if (shieldMeteor) {
           w.blockedByPlayer = true;
           w.life = Math.min(w.life, 0.14);
           shieldMeteor.life = 0;
-          spawnParticles(host, shieldMeteor.x, shieldMeteor.y, '#caf0f8', 16, 180, 4.5);
-          addPopup(host, shieldMeteor.x, shieldMeteor.y - 24, '陨冰挡下寒潮！', '#72efdd', 1.05);
+          spawnStyledParticles(host.particles, CAPS.PARTICLES, shieldMeteor.x, shieldMeteor.y, {
+            color: '#caf0f8',
+            count: 14,
+            speed: 200,
+            size: 5.5,
+            shape: 'shard',
+          });
+          addPopup(host, shieldMeteor.x, shieldMeteor.y - 24, '陨冰挡下寒潮！', '#72efdd', 1.06);
           continue;
         }
       }
 
-      // 若寒潮抵达她的位置且未被挡下，大幅削减她的温暖
       const dHer = dist(host.herPos, { x: w.x, y: w.y });
       if (w.radius >= dHer - 16) {
         w.blockedByPlayer = true;
-        host.herWarmth = Math.max(15, host.herWarmth - 14);
-        spawnParticles(host, host.herPos.x, host.herPos.y, '#90e0ef', 14, 160, 4.5);
+        host.herWarmth = Math.max(0, host.herWarmth - (isP2 ? 22 : 18));
+        spawnStyledParticles(host.particles, CAPS.PARTICLES, host.herPos.x, host.herPos.y, {
+          color: '#90e0ef',
+          count: 16,
+          speed: 190,
+          size: 5.5,
+          shape: 'shard',
+        });
+        addPopup(host, host.herPos.x, host.herPos.y - 34, '寒潮吹中了她！体温骤降！', '#ff758f', 1.15);
+        if (host.herWarmth <= 0) {
+          host.herWarmth = 34;
+          host.shakeMag = Math.max(host.shakeMag, 10);
+          host.triggerImpactFlash?.('#90e0ef', 0.22);
+          addPopup(host, host.herPos.x, host.herPos.y - 54, '她快被冻僵了！极寒反噬！', '#ff4d6d', 1.3);
+          host.pushSystemLog(
+            '[CRITICAL] 目标体温跌破临界 · 核心应急透支供暖！',
+            '> 强行抽出 1 格心灯热能替她暖身——快迎风挡下下一波寒潮！',
+            'warn'
+          );
+          if (host.invulnTimer <= 0) {
+            host.damagePlayerHeart();
+          }
+        }
       }
     }
 
@@ -184,6 +765,9 @@ export function enterFinalePhase2Director(host: FinaleHost): void {
   host.finaleP2Sub = 'shrinking';
   host.phase = 'finale_p2_knot';
   host.bossFrostWaves = [];
+  host.finaleBoss.beam = null;
+  host.finaleBoss.meteorWarns = [];
+  host.finaleBoss.shockRings = [];
   host.enemies = [];
   host.enemyProjectiles = [];
   host.iceSilkWalls = [];
@@ -266,6 +850,9 @@ export function updateFinalePhase2Director(
 
   if (host.finaleP2Sub === 'await_uninstall_hold') {
     if (isHoldingConfirm) {
+      if (host.finaleUninstallHold === 0) {
+        sound.playMotif143('heartbeat');
+      }
       host.finaleUninstallHold = Math.min(
         host.finaleUninstallRequired,
         host.finaleUninstallHold + dt
@@ -350,14 +937,44 @@ export function beginFinalePhase3Return(host: FinaleHost): void {
   host.finaleReturnTotal = queue.length;
   host.finaleReturnDone = 0;
   host.finaleReturnTimer = 0.25;
+  host.herWeavePos = { x: host.herPos.x, y: host.herPos.y };
+  host.herTrail = [];
+  host.finaleFlowersBrought = Math.max(0, host.driedFlowers);
+  host.finaleSpringFlowers = buildFinaleSpringFlowers(host.finaleFlowersBrought);
 
-  sound.playRescueChime();
+  sound.playMotif143('dawn');
   host.pushSystemLog(
     '[SIGNAL] 外部红线传来微弱牵引力……检测到熟悉的心跳频率！',
-    '> 圈里的她睁开了双眼，正牵着红线的另一端。',
+    '> 圈里的她睁开了双眼，走出半步向冻僵的你伸出手。',
     'love'
   );
   host.onHudDirty?.();
+}
+
+export function buildFinaleSpringFlowers(broughtFlowers: number): FinaleSpringFlower[] {
+  const total = Math.min(18, 4 + Math.max(0, broughtFlowers));
+  const palette: Array<[string, string]> = [
+    ['#ffd166', '#ff8fa3'],
+    ['#fff3b0', '#ff6b6b'],
+    ['#ffd166', '#f78fb3'],
+    ['#ffe5ec', '#ff9f1c'],
+    ['#fff8e7', '#c77dff'],
+  ];
+  const out: FinaleSpringFlower[] = [];
+  for (let i = 0; i < total; i++) {
+    const ang = (i / total) * Math.PI * 2 + (i % 2) * 0.22;
+    const rad = 128 + (i % 3) * 44;
+    const [core, petal] = palette[i % palette.length];
+    out.push({
+      x: 640 + Math.cos(ang) * rad * 1.18,
+      y: 365 + Math.sin(ang) * rad * 0.78,
+      color: core,
+      petalColor: petal,
+      scale: 0.85 + (i % 3) * 0.22,
+      delay: i * 0.08,
+    });
+  }
+  return out;
 }
 
 export function buildStarlightHeartGuideNodes(): HeartGuideNode[] {
@@ -404,6 +1021,8 @@ export function completePlayerHeartWeave(host: FinaleHost): void {
     true,
     host.knots.map((k) => k.companionId)
   );
+  sound.playMotif143('dawn');
+  host.herWeavePos = { x: host.player.x, y: host.player.y };
   spawnParticles(host, 640, 355, '#ff5d8f', 56, 330, 7);
   spawnParticles(host, host.player.x, host.player.y, '#ffd166', 30, 220, 5.5);
   host.pushSystemLog(
@@ -492,29 +1111,46 @@ export function updateFinalePhase3Director(host: FinaleHost, rawDt: number): voi
       host.finaleReturnComets.length === 0 &&
       host.finaleReturnTimer <= 0
     ) {
-      // 全部感官恢复，融化冰雕，交还操作权让玩家亲手画出全屏 <3！
+      // 全部感官恢复，融化冰雕，交还操作权：你滑左半颗心，她牵线沿右半颗心镜像奔向你！
       host.playerFrozenStatue = false;
       host.hearts = host.maxHearts;
       host.finaleP3Sub = 'player_weave_heart';
       host.finaleHeartNodes = buildStarlightHeartGuideNodes();
+      host.player = { x: 540, y: 292 };
+      host.herWeavePos = { x: 740, y: 292 };
+      host.herTrail = [{ ...host.herWeavePos }];
       host.trail = [getPlayerSpoolAnchor(host.player, host.playerVel)];
       host.finaleReturnSpeaker = {
-        name: '山顶的她 · 牵起了红线',
-        line: '“现在全部的光、色彩和声音都回来了——沿着星轨，和我一起亲手画出那颗 <3 吧！”',
+        name: '山顶的她 · 与你各执红线一端',
+        line: '“这一次不用把我单独留在圈里了——你滑左半颗心，我沿右半颗心向你奔来，在心尖相拥闭合 <3！”',
         color: '#ff5d8f',
       };
       spawnParticles(host, host.player.x, host.player.y, '#ffd166', 24, 210, 5.5);
-      sound.playRescueChime();
+      sound.playMotif143('dawn');
       host.onHudDirty?.();
     }
     return;
   }
 
   if (host.finaleP3Sub === 'player_weave_heart') {
-    // 玩家亲手滑过星光爱心节点（点亮 >= 7 个星轨节点 或 绕她闭合大圈即完成！）
+    // 双向镜像织心：她沿中轴 x = 640 镜像同步向你滑行并拉出另一半暖金红线！
+    const targetHerX = Math.max(150, Math.min(1130, 1280 - host.player.x));
+    const targetHerY = Math.max(135, Math.min(585, host.player.y));
+    host.herWeavePos.x += (targetHerX - host.herWeavePos.x) * Math.min(1, dt * 11);
+    host.herWeavePos.y += (targetHerY - host.herWeavePos.y) * Math.min(1, dt * 11);
+    const lastHer = host.herTrail[host.herTrail.length - 1];
+    if (!lastHer || dist(lastHer, host.herWeavePos) >= 7.5) {
+      host.herTrail.push({ x: host.herWeavePos.x, y: host.herWeavePos.y });
+      if (host.herTrail.length > 96) host.herTrail.shift();
+    }
+
+    // 你或镜像的她任意一人滑过星光节点即同步点亮！
     let visitedCount = 0;
     for (const n of host.finaleHeartNodes) {
-      if (!n.visited && dist(host.player, n) < 62) {
+      if (
+        !n.visited &&
+        (dist(host.player, n) < 64 || dist(host.herWeavePos, n) < 64)
+      ) {
         n.visited = true;
         sound.playReturnChime(visitedCount, host.finaleHeartNodes.length);
         spawnParticles(host, n.x, n.y, '#ff5d8f', 10, 150, 4.5);

@@ -14,6 +14,17 @@ export function dist(a: Vec2, b: Vec2): number {
 }
 
 /**
+ * O(1) 角度差规整至 (-PI, PI]，对 NaN / Infinity 绝对免疫（杜绝 while 死循环卡死标签页）
+ */
+export function normalizeAngleDiff(target: number, current: number): number {
+  if (!Number.isFinite(target) || !Number.isFinite(current)) return 0;
+  const d = (target - current) % (Math.PI * 2);
+  if (d > Math.PI) return d - Math.PI * 2;
+  if (d < -Math.PI) return d + Math.PI * 2;
+  return d;
+}
+
+/**
  * 精确计算两线段 a1-a2 与 b1-b2 的交点（排除端点共点）
  */
 export function segmentsIntersect(
@@ -92,17 +103,26 @@ export function computePolygonMetrics(poly: Vec2[]): {
     perimeter += dist(cur, nxt);
   }
   const area = Math.abs(signedArea) * 0.5;
-  if (Math.abs(signedArea) < 1e-3) {
+  if (!Number.isFinite(signedArea) || Math.abs(signedArea) < 1e-3) {
     const avgX = poly.reduce((s, p) => s + p.x, 0) / n;
     const avgY = poly.reduce((s, p) => s + p.y, 0) / n;
-    return { area, perimeter, centroid: { x: avgX, y: avgY } };
+    return {
+      area: Number.isFinite(area) ? area : 0,
+      perimeter: Number.isFinite(perimeter) ? perimeter : 0,
+      centroid: {
+        x: Number.isFinite(avgX) ? avgX : 640,
+        y: Number.isFinite(avgY) ? avgY : 360,
+      },
+    };
   }
+  const cX = cx / (3 * signedArea);
+  const cY = cy / (3 * signedArea);
   return {
     area,
     perimeter,
     centroid: {
-      x: cx / (3 * signedArea),
-      y: cy / (3 * signedArea),
+      x: Number.isFinite(cX) ? cX : 640,
+      y: Number.isFinite(cY) ? cY : 360,
     },
   };
 }

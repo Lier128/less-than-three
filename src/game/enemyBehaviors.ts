@@ -1,7 +1,7 @@
 import { sound } from '../audio/soundEngine';
 import { getStageRosterConfig } from '../data/stageRosters';
 import { findSafeArenaPoint, getStageBounds, resolvePillarCollisions } from '../data/stages';
-import { dist, distToSegment } from '../math/loopGeometry';
+import { dist, distToSegment, normalizeAngleDiff } from '../math/loopGeometry';
 import { Enemy, EnemyKind, SpawnTelegraph, StageHazardState, StageId, Vec2 } from '../types';
 import {
   CAPS,
@@ -54,9 +54,7 @@ export interface EnemyUpdateHost extends LoopWorldContext {
 }
 
 function turnAngleToward(current: number, target: number, maxStep: number): number {
-  let diff = target - current;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
+  const diff = normalizeAngleDiff(target, current);
   if (Math.abs(diff) <= maxStep) return target;
   return current + Math.sign(diff) * maxStep;
 }
@@ -303,6 +301,9 @@ export function spawnMiniBoss(
 
 export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void {
   const hasSculptor = host.knots.some((k) => k.companionId === 'sculptor');
+  const hasSculptorWatchSoulmate = host.knots.some(
+    (k) => k.companionId === 'sculptor' && k.keepsakeId === 'watch'
+  );
   const hasForester = host.knots.some((k) => k.companionId === 'forester');
   const hasPainter = host.knots.some((k) => k.companionId === 'painter');
   const hasGrandpa = host.knots.some((k) => k.companionId === 'grandpa');
@@ -396,6 +397,9 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
   for (const e of host.enemies) {
     if (e.hp <= 0) continue;
     if (e.flashTimer > 0) e.flashTimer -= dt;
+    if (e.hitRecoilX) e.hitRecoilX *= Math.exp(-15 * dt);
+    if (e.hitRecoilY) e.hitRecoilY *= Math.exp(-15 * dt);
+    if (e.squashAmt) e.squashAmt *= Math.exp(-14 * dt);
     if (e.grazeCd > 0) e.grazeCd -= dt;
     if (e.shieldedTimer > 0) e.shieldedTimer = Math.max(0, e.shieldedTimer - dt);
     if (e.vulnerableTimer > 0) e.vulnerableTimer = Math.max(0, e.vulnerableTimer - dt);
@@ -735,16 +739,48 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
 
     e.stepDustTimer -= dt;
     if (e.stepDustTimer <= 0 && movedDist > 0.35 && e.kind !== 'wisp' && e.kind !== 'icicle_caster') {
-      e.stepDustTimer = e.isMiniBoss ? 0.22 : 0.34;
+      e.stepDustTimer = e.isMiniBoss ? 0.2 : 0.34;
       spawnParticles(
         host,
         e.x - Math.cos(e.facingAngle) * (e.radius * 0.45),
         e.y + e.radius * 0.55,
-        '#e8f6ff',
-        1,
-        36,
-        e.isMiniBoss ? 4.2 : 2.8
+        e.kind === 'fire_eater_yeti' && (e.breathTimer ?? 0) > 0 ? '#ff9f1c' : '#e8f6ff',
+        e.isMiniBoss ? 2 : 1,
+        e.isMiniBoss ? 68 : 36,
+        e.isMiniBoss ? 4.8 : 2.8
       );
+      if (e.kind === 'fire_eater_yeti' || e.kind === 'avalanche_warden') {
+        if (host.particles.length < CAPS.PARTICLES) {
+          host.particles.push({
+            x: e.x,
+            y: e.y + e.radius * 0.52,
+            vx: 0,
+            vy: 0,
+            size: 10,
+            color: 'rgba(202, 240, 248, 0.72)',
+            life: 0.28,
+            maxLife: 0.28,
+            shape: 'ring',
+          });
+        }
+      }
+    }
+
+    // 裂湖寒螭 + 雪灵/冰刃滑行者/拟态机兵 UNIT-089 记录动态尾迹，实现流动蜿蜒质感！
+    if (
+      e.kind === 'abyssal_ice_eel' ||
+      e.kind === 'wisp' ||
+      e.kind === 'ice_skater_wraith' ||
+      e.kind === 'mirror_husk'
+    ) {
+      if (!e.tailTrail) e.tailTrail = [];
+      const minStep = e.kind === 'abyssal_ice_eel' ? 13 : 9;
+      const maxLen = e.kind === 'abyssal_ice_eel' ? 8 : 5;
+      const lastSeg = e.tailTrail[0];
+      if (!lastSeg || dist(lastSeg, e) >= minStep) {
+        e.tailTrail.unshift({ x: e.x, y: e.y });
+        if (e.tailTrail.length > maxLen) e.tailTrail.pop();
+      }
     }
 
     // v5.0 敌我双向地形物理：
@@ -773,11 +809,11 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       continue;
     }
 
-    e.vx *= e.kind === 'ice_skater_wraith' ? 0.96 : 0.88;
-    e.vy *= e.kind === 'ice_skater_wraith' ? 0.96 : 0.88;
+    e.vx = Number.isFinite(e.vx) ? Math.max(-900, Math.min(900, e.vx * (e.kind === 'ice_skater_wraith' ? 0.96 : 0.88))) : 0;
+    e.vy = Number.isFinite(e.vy) ? Math.max(-900, Math.min(900, e.vy * (e.kind === 'ice_skater_wraith' ? 0.96 : 0.88))) : 0;
     const bounds = getStageBounds(host.stage);
-    e.x = Math.max(bounds.minX + 3, Math.min(bounds.maxX - 3, e.x));
-    e.y = Math.max(bounds.minY + 2, Math.min(bounds.maxY - 2, e.y));
+    e.x = Number.isFinite(e.x) ? Math.max(bounds.minX + 3, Math.min(bounds.maxX - 3, e.x)) : 640;
+    e.y = Number.isFinite(e.y) ? Math.max(bounds.minY + 2, Math.min(bounds.maxY - 2, e.y)) : 360;
     const hitPillarIdx =
       e.kind === 'wisp' || e.kind === 'lantern_moth'
         ? -1
@@ -896,8 +932,14 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
           if (hasSculptor) {
             e.x -= (dx / d) * e.speed * 0.45 * dt;
             e.y -= (dy / d) * e.speed * 0.45 * dt;
+            if (hasSculptorWatchSoulmate) {
+              e.frozenTimer = Math.max(e.frozenTimer, 0.9);
+            }
             e.hp -= 16 * dt;
-            if (e.hp <= 0) emitKillThreadGrowth(host, e);
+            if (e.hp <= 0) {
+              emitKillThreadGrowth(host, e);
+              break;
+            }
           }
           if (host.relics.has('ember_thread')) {
             applyBurn(e, 3.6, 22);
@@ -924,7 +966,6 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
             } else {
               host.handleYarnSnapped(e);
             }
-            break;
           } else if (e.grazeCd <= 0) {
             e.grazeCd = 0.45;
             host.grazeBonusChips += 5;
@@ -941,6 +982,8 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
               3
             );
           }
+          // 单帧每只怪仅结算 1 次红线接触，杜绝多段叠加瞬移与重复触发死亡连锁！
+          break;
         }
       }
     }

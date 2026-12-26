@@ -1,3 +1,5 @@
+import { CompanionId } from '../types';
+
 export interface GameSprites {
   arenaVillageColor: HTMLImageElement | null;
   arenaVillageSketch: HTMLImageElement | null;
@@ -30,25 +32,44 @@ export interface GameSprites {
   fireEaterYetiSheet: HTMLImageElement | null;
   abyssalIceEel: HTMLImageElement | null;
   avalancheWarden: HTMLImageElement | null;
+  avalancheWardenSheet: HTMLImageElement | null;
   snowRoller: HTMLImageElement | null;
+  snowRollerSheet: HTMLImageElement | null;
   pineBurrower: HTMLImageElement | null;
   lanternMoth: HTMLImageElement | null;
   iceSkaterWraith: HTMLImageElement | null;
+  iceSkaterWraithSheet: HTMLImageElement | null;
   glacierTurtle: HTMLImageElement | null;
   glacierTurtleFlipped: HTMLImageElement | null;
   clockworkHound: HTMLImageElement | null;
   pendulumGolem: HTMLImageElement | null;
+  pendulumGolemSheet: HTMLImageElement | null;
   stormHerald: HTMLImageElement | null;
+  stormHeraldSheet: HTMLImageElement | null;
   mirrorHusk: HTMLImageElement | null;
+  mirrorHuskSheet: HTMLImageElement | null;
   villager: HTMLImageElement | null;
+  companionPainter: HTMLImageElement | null;
+  companionMatchGirl: HTMLImageElement | null;
+  companionShiba: HTMLImageElement | null;
+  companionGrandpa: HTMLImageElement | null;
+  companionSculptor: HTMLImageElement | null;
+  companionForester: HTMLImageElement | null;
+  companionPostman: HTMLImageElement | null;
+  companionDiviner: HTMLImageElement | null;
   sleepingGirl: HTMLImageElement | null;
   awakenedGirl: HTMLImageElement | null;
   campfire: HTMLImageElement | null;
   bossColossus: HTMLImageElement | null;
+  bossColossusEnraged: HTMLImageElement | null;
+  bossColossusHand: HTMLImageElement | null;
   scarfTile: HTMLImageElement | null;
   scarfTail: HTMLImageElement | null;
   scarfTileFire: HTMLImageElement | null;
   scarfTailFire: HTMLImageElement | null;
+  weaponTautGauntlet: HTMLImageElement | null;
+  weaponShuttleNeedle: HTMLImageElement | null;
+  weaponLoopCharm: HTMLImageElement | null;
 }
 
 export const sprites: GameSprites = {
@@ -83,25 +104,44 @@ export const sprites: GameSprites = {
   fireEaterYetiSheet: null,
   abyssalIceEel: null,
   avalancheWarden: null,
+  avalancheWardenSheet: null,
   snowRoller: null,
+  snowRollerSheet: null,
   pineBurrower: null,
   lanternMoth: null,
   iceSkaterWraith: null,
+  iceSkaterWraithSheet: null,
   glacierTurtle: null,
   glacierTurtleFlipped: null,
   clockworkHound: null,
   pendulumGolem: null,
+  pendulumGolemSheet: null,
   stormHerald: null,
+  stormHeraldSheet: null,
   mirrorHusk: null,
+  mirrorHuskSheet: null,
   villager: null,
+  companionPainter: null,
+  companionMatchGirl: null,
+  companionShiba: null,
+  companionGrandpa: null,
+  companionSculptor: null,
+  companionForester: null,
+  companionPostman: null,
+  companionDiviner: null,
   sleepingGirl: null,
   awakenedGirl: null,
   campfire: null,
   bossColossus: null,
+  bossColossusEnraged: null,
+  bossColossusHand: null,
   scarfTile: null,
   scarfTail: null,
   scarfTileFire: null,
   scarfTailFire: null,
+  weaponTautGauntlet: null,
+  weaponShuttleNeedle: null,
+  weaponLoopCharm: null,
 };
 
 function loadImg(src: string): Promise<HTMLImageElement | null> {
@@ -146,25 +186,44 @@ export async function preloadAllAssets(): Promise<void> {
     ['fireEaterYetiSheet', './assets/sprites/fire_eater_yeti_sheet.png'],
     ['abyssalIceEel', './assets/sprites/abyssal_ice_eel.png'],
     ['avalancheWarden', './assets/sprites/avalanche_warden.png'],
+    ['avalancheWardenSheet', './assets/sprites/avalanche_warden_sheet.png'],
     ['snowRoller', './assets/sprites/snow_roller.png'],
+    ['snowRollerSheet', './assets/sprites/snow_roller_sheet.png'],
     ['pineBurrower', './assets/sprites/pine_burrower.png'],
     ['lanternMoth', './assets/sprites/lantern_moth.png'],
     ['iceSkaterWraith', './assets/sprites/ice_skater_wraith.png'],
+    ['iceSkaterWraithSheet', './assets/sprites/ice_skater_wraith_sheet.png'],
     ['glacierTurtle', './assets/sprites/glacier_turtle.png'],
     ['glacierTurtleFlipped', './assets/sprites/glacier_turtle_flipped.png'],
     ['clockworkHound', './assets/sprites/clockwork_hound.png'],
     ['pendulumGolem', './assets/sprites/pendulum_golem.png'],
+    ['pendulumGolemSheet', './assets/sprites/pendulum_golem_sheet.png'],
     ['stormHerald', './assets/sprites/storm_herald.png'],
+    ['stormHeraldSheet', './assets/sprites/storm_herald_sheet.png'],
     ['mirrorHusk', './assets/sprites/mirror_husk.png'],
+    ['mirrorHuskSheet', './assets/sprites/mirror_husk_sheet.png'],
     ['villager', './assets/sprites/villager.png'],
+    ['companionPainter', './assets/sprites/companion_painter.png'],
+    ['companionMatchGirl', './assets/sprites/companion_match_girl.png'],
+    ['companionShiba', './assets/sprites/companion_shiba.png'],
+    ['companionGrandpa', './assets/sprites/companion_grandpa.png'],
+    ['companionSculptor', './assets/sprites/companion_sculptor.png'],
+    ['companionForester', './assets/sprites/companion_forester.png'],
+    ['companionPostman', './assets/sprites/companion_postman.png'],
+    ['companionDiviner', './assets/sprites/companion_diviner.png'],
     ['sleepingGirl', './assets/sprites/sleeping_girl.png'],
     ['awakenedGirl', './assets/sprites/awakened_girl.png'],
     ['campfire', './assets/sprites/campfire.png'],
     ['bossColossus', './assets/sprites/boss_colossus.png'],
+    ['bossColossusEnraged', './assets/sprites/boss_colossus_enraged.png'],
+    ['bossColossusHand', './assets/sprites/boss_colossus_hand.png'],
     ['scarfTile', './assets/sprites/scarf_tile.png'],
     ['scarfTail', './assets/sprites/scarf_tail.png'],
     ['scarfTileFire', './assets/sprites/scarf_tile_fire.png'],
     ['scarfTailFire', './assets/sprites/scarf_tail_fire.png'],
+    ['weaponTautGauntlet', './assets/sprites/weapon_taut_gauntlet.png'],
+    ['weaponShuttleNeedle', './assets/sprites/weapon_shuttle_needle.png'],
+    ['weaponLoopCharm', './assets/sprites/weapon_loop_charm.png'],
   ];
 
   await Promise.all(
@@ -173,7 +232,7 @@ export async function preloadAllAssets(): Promise<void> {
     })
   );
 
-  // 预热海克斯三阶定制卡框与 16 枚天赋像素图标（不阻塞主界面首帧，开牌零闪烁）
+  // 预热红线织法三阶定制卡框与 16 枚织法像素图标（不阻塞主界面首帧，开牌零闪烁）
   const warmUiUrls = [
     './assets/ui/card_silver_frame.png',
     './assets/ui/card_gold_frame.png',
@@ -198,5 +257,26 @@ export async function preloadAllAssets(): Promise<void> {
   for (const url of warmUiUrls) {
     const img = new Image();
     img.src = url;
+  }
+}
+
+export function getCompanionSprite(id: CompanionId): HTMLImageElement | null {
+  switch (id) {
+    case 'painter':
+      return sprites.companionPainter ?? sprites.villager;
+    case 'match_girl':
+      return sprites.companionMatchGirl ?? sprites.villager;
+    case 'shiba':
+      return sprites.companionShiba ?? sprites.villager;
+    case 'grandpa':
+      return sprites.companionGrandpa ?? sprites.villager;
+    case 'sculptor':
+      return sprites.companionSculptor ?? sprites.villager;
+    case 'forester':
+      return sprites.companionForester ?? sprites.villager;
+    case 'postman':
+      return sprites.companionPostman ?? sprites.villager;
+    case 'diviner':
+      return sprites.companionDiviner ?? sprites.villager;
   }
 }

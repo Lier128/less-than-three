@@ -1,6 +1,7 @@
 import { sound } from '../audio/soundEngine';
 import { FROZEN_LAKE_WIND_MODES, getStageBounds } from '../data/stages';
 import { dist, distToSegment, pointInPolygon } from '../math/loopGeometry';
+import { spawnImpactLines, spawnStyledParticles } from '../render/vfxRenderer';
 import {
   Enemy,
   StageDef,
@@ -63,9 +64,9 @@ export function createInitialHazardState(stage: StageDef, nextId: () => number):
   const starLenses =
     stage.id === 'observatory'
       ? [
-          { id: nextId(), x: 640, y: 235, radius: 30, lit: false, litFlash: 0 },
-          { id: nextId(), x: 465, y: 460, radius: 30, lit: false, litFlash: 0 },
-          { id: nextId(), x: 815, y: 460, radius: 30, lit: false, litFlash: 0 },
+          { id: nextId(), x: 640, y: 304, radius: 30, lit: false, litFlash: 0 },
+          { id: nextId(), x: 455, y: 472, radius: 30, lit: false, litFlash: 0 },
+          { id: nextId(), x: 825, y: 472, radius: 30, lit: false, litFlash: 0 },
         ]
       : [];
 
@@ -411,6 +412,7 @@ export function triggerTerrainAt(
       ) {
         ledge.cooldown = ledge.maxCooldown;
         avalancheCount++;
+        if (hz.avalancheWaves.length >= 8) hz.avalancheWaves.shift();
         hz.avalancheWaves.push({
           id: host.nextEntityId++,
           x: ledge.x,
@@ -446,36 +448,51 @@ export function triggerTerrainAt(
     );
   }
 
-  // 8. 天文台 P1：圈爆陨冰掩体 → 暖星回砸永冬巨影！
+  // 8. 天文台 P1：圈爆陨冰掩体 → 暖星回砸永冬圣像（可破 1 层永冬冰甲！）
   if (isBurst && host.phase === 'finale_p1') {
     for (const mb of hz.meteorBlocks) {
       if (mb.life > 0 && hitsTarget(mb, mb.radius + 16)) {
         mb.life = 0;
-        const bossDmg = 95;
-        host.bossHp = Math.max(20, host.bossHp - bossDmg);
+        const bossDmg = host.damageFinaleBoss
+          ? host.damageFinaleBoss(165, { armorPierce: 1, sourceLabel: 'meteor' })
+          : 145;
+        if (!host.damageFinaleBoss) {
+          host.bossHp = Math.max(0, host.bossHp - bossDmg);
+        }
         sound.playChargeImpact();
         pushShockwave(host, {
           x: mb.x,
           y: mb.y,
           radius: 16,
-          maxRadius: 135,
+          maxRadius: 145,
           color: '#ffd166',
           life: 0.36,
           maxLife: 0.36,
         });
+        spawnStyledParticles(host.particles, CAPS.PARTICLES, mb.x, mb.y, {
+          color: '#ffd166',
+          coreColor: '#ffffff',
+          count: 14,
+          speed: 230,
+          size: 5.8,
+          shape: 'shard',
+        });
+        if (host.impactLines) {
+          spawnImpactLines(host.impactLines, mb.x, mb.y, '#ffd166', 8, 16, 56);
+        }
         host.projectiles.push({
           x: mb.x,
           y: mb.y,
-          vx: (640 - mb.x) * 2.2,
-          vy: (110 - mb.y) * 2.2,
+          vx: (640 - mb.x) * 2.4,
+          vy: (110 - mb.y) * 2.4,
           radius: 11,
           damage: 65,
           color: '#ffd166',
           freezeSec: 0,
-          life: 0.6,
+          life: 0.55,
           pierce: 3,
         });
-        addPopup(host, mb.x, mb.y - 24, `震碎陨冰反砸 Boss -${bossDmg}！`, '#ffd166', 1.16);
+        addPopup(host, mb.x, mb.y - 24, `震碎陨冰反砸圣像 -${bossDmg}！`, '#ffd166', 1.18);
       }
     }
   }
@@ -599,27 +616,44 @@ function lightStarLens(host: StageHazardHost, lens: StageHazardState['starLenses
   addPopup(host, lens.x, lens.y - 28, `星辰透镜点亮 (${litTotal}/3)！`, '#ffd166', 1.15);
 
   if (litTotal >= host.hazards.starLenses.length) {
-    host.hazards.starBeamTimer = 1.45;
-    const beamDmg = Math.round(host.bossMaxHp * 0.25);
-    host.bossHp = Math.max(20, host.bossHp - beamDmg);
-    host.herWarmth = Math.min(100, host.herWarmth + 25);
-    host.shakeMag = Math.max(host.shakeMag, 10);
+    host.hazards.starBeamTimer = 1.65;
+    const rawBeamDmg = Math.round(host.bossMaxHp * 0.25);
+    const beamDmg = host.damageFinaleBoss
+      ? host.damageFinaleBoss(rawBeamDmg, { armorPierce: 99, bypassArmor: true, sourceLabel: 'star_lens' })
+      : rawBeamDmg;
+    if (!host.damageFinaleBoss) {
+      host.bossHp = Math.max(0, host.bossHp - rawBeamDmg);
+    }
+    host.herWarmth = Math.min(100, host.herWarmth + 28);
+    host.shakeMag = Math.max(host.shakeMag, 12);
+    host.triggerImpactFlash?.('#ffd166', 0.24);
     sound.playFireBurst();
     pushShockwave(host, {
       x: 640,
-      y: 120,
+      y: 198,
       radius: 26,
-      maxRadius: 380,
+      maxRadius: 420,
       color: '#ffd166',
-      life: 0.6,
-      maxLife: 0.6,
+      life: 0.65,
+      maxLife: 0.65,
     });
-    for (const foe of host.enemies) {
-      if (foe.hp > 0) applyDamageToEnemy(host, foe, 180, { armorPierce: 2, tag: 'burn' });
+    spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 198, {
+      color: '#ffd166',
+      coreColor: '#ffffff',
+      count: 24,
+      speed: 310,
+      size: 6.8,
+      shape: 'star',
+    });
+    if (host.impactLines) {
+      spawnImpactLines(host.impactLines, 640, 118, '#ffd166', 16, 40, 130);
     }
-    addPopup(host, 640, 175, `★ 星盘三镜聚焦 · 暖光反击 -${beamDmg}！`, '#ffd166', 1.38);
+    for (const foe of host.enemies) {
+      if (foe.hp > 0) applyDamageToEnemy(host, foe, 210, { armorPierce: 2, tag: 'burn' });
+    }
+    addPopup(host, 640, 175, `★ 星盘三镜聚焦 · 碎甲重创 -${beamDmg}！`, '#ffd166', 1.4);
     host.pushSystemLog(
-      '[OVERRIDE] 3 枚星辰透镜完成暖光聚焦 · 永冬巨影护层重创！',
+      '[OVERRIDE] 3 枚星辰透镜完成暖光聚焦 · 永冬圣像冰甲全碎并陷入虚弱！',
       '> 把替她挡下的风雪，全部化作照向长夜的光。',
       'love'
     );

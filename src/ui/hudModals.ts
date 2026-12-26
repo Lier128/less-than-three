@@ -15,6 +15,11 @@ import {
   KEEPSAKE_MAP,
   maskTextWithLovePreserved,
 } from '../data/roguelikeData';
+import {
+  describeKnotBond,
+  evaluateCampfireKeepsakeOption,
+  formatUnlockedDuoBadge,
+} from '../data/knotSynergy';
 import { GameWorld } from '../game/gameWorld';
 import { getPixelIconUrl } from '../render/pixelIcons';
 import { KeepsakeId } from '../types';
@@ -31,6 +36,10 @@ function mask(world: GameWorld, text: string): string {
 
 function buildPersonalMemorySentence(world: GameWorld): string {
   const weaponName = WEAPON_FORM_MAP[world.weapon].name;
+  const flowerTail =
+    world.finaleFlowersBrought > 0
+      ? `，还替她捂暖了 ${world.finaleFlowersBrought} 朵穿过风雪的春花。`
+      : '。';
   if (world.giftedHistory.length > 0) {
     const uniqueKsNames = Array.from(
       new Set(world.giftedHistory.map((g) => `【${KEEPSAKE_MAP[g.keepsakeId].name}】`))
@@ -40,36 +49,54 @@ function buildPersonalMemorySentence(world: GameWorld): string {
       uniqueKsNames.length <= 4
         ? uniqueKsNames.join('')
         : `${uniqueKsNames.slice(0, 4).join('')}等 ${uniqueKsNames.length} 件信物`;
-    return `这一夜，你以【${weaponName}】穿行风雪，把 ${shown} 留给了 ${uniqueTravelers} 位旅人，最后把仅剩 275px 的红围巾留给了她。`;
+    return `这一夜，你以【${weaponName}】穿行风雪，把 ${shown} 留给了 ${uniqueTravelers} 位旅人，最后把仅剩 275px 的红围巾留给了她${flowerTail}`;
   }
-  return `这一夜，你以【${weaponName}】紧握全部信物穿行风雪，在山顶把最后 275px 的红围巾留给了她。`;
+  return `这一夜，你以【${weaponName}】紧握全部信物穿行风雪，在山顶把最后 275px 的红围巾留给了她${flowerTail}`;
 }
 
 export function buildDraftPreviewRibbonContent(
   world: GameWorld,
   ksId: KeepsakeId | null
 ): string {
-  if (!ksId) {
-    return `<span>悬停下方信物或底栏 <b>[1]~[8]</b>，外部雪镇会<b>实时试穿失去该感官后的世界</b>；点击赠出定元素底色并唤醒伙伴。</span>`;
+  const comp = world.currentDraftCompanion ? COMPANION_MAP[world.currentDraftCompanion] : null;
+  if (!ksId || !comp) {
+    return `
+      <div class="draft-preview-detail idle">
+        <div class="draft-preview-body">
+          悬停下方信物<b>实时预览感官变化</b>：<b class="love-accent">♥ 知音专精</b> 升阶 +1★ 解锁专属质变；<b class="duo-accent">✦ 跨界赠礼</b> 同样会染上旅人属性并点亮<b>双色织鸣</b>。
+        </div>
+      </div>`;
   }
   const ks = KEEPSAKE_MAP[ksId];
+  const evalOpt = evaluateCampfireKeepsakeOption(ksId, comp.id, world.knots, world.relics);
+  const duoText = formatUnlockedDuoBadge(evalOpt.unlockedDuos);
+  const fedBadge =
+    !duoText && evalOpt.fedWeaveNames.length > 0
+      ? `<span class="draft-weave-badge">✦ 契合【${mask(world, evalOpt.fedWeaveNames[0])}】</span>`
+      : '';
   return `
     <div class="draft-preview-detail">
       <div class="draft-preview-head">
         ${pxImg(ks.icon, 16)}
         <b>${mask(world, ks.name)}</b>
-        <span class="draft-preview-mod">${ks.knotModTitle}</span>
-        <span class="draft-preview-cost">代价：${mask(world, ks.lossShortTag ?? '卸载模块')}</span>
+        <span class="draft-preview-mod">${mask(world, evalOpt.bond.bondTitle)}</span>
+        ${
+          evalOpt.isSoulmate
+            ? `<span class="draft-match-badge">♥ 知音专精 +1★</span>`
+            : `<span class="draft-dye-badge">✦ 跨界染色</span>`
+        }
+        ${duoText ? `<span class="draft-duo-badge">${mask(world, duoText)}</span>` : fedBadge}
       </div>
-      <div class="draft-preview-body">
-        <div>${mask(world, ks.knotModDesc)}</div>
-        ${ks.memoryNote ? `<div class="draft-preview-quote">${mask(world, ks.memoryNote)}</div>` : ''}
+      <div class="draft-preview-trade">
+        <span class="trade-lose"><b>失去：</b>${mask(world, ks.sensoryLossTag)}</span>
+        <span class="trade-sep">｜</span>
+        <span class="trade-gain"><b>获得：</b>${mask(world, evalOpt.bond.detailDesc)}</span>
       </div>
     </div>`;
 }
 
 /**
- * 第 1 幕：海克斯三选一全屏抽卡仪式（按夜数固定 白银 → 鎏金 → 棱彩 节奏 + 单卡独立重随 + 4 段极简可读布局）
+ * 第 1 幕：红线织法三选一全屏抽卡仪式（按夜数固定 白银织法 → 鎏金织法 → 棱彩织法 节奏 + 单卡独立重随）
  */
 function buildHexAugmentCeremonyHtml(world: GameWorld): string {
   const tier = world.draftTier;
@@ -83,7 +110,7 @@ function buildHexAugmentCeremonyHtml(world: GameWorld): string {
               `<span class="hex-duo-chip" title="${DUO_RESONANCE_MAP[id].desc}">★ ${DUO_RESONANCE_MAP[id].name}</span>`
           )
           .join('')
-      : `<span class="hex-duo-hint">凑齐 火+彩墨 / 冰+雷 / 火+冰 / 画布+回响 自动觉醒双元素共鸣</span>`;
+      : `<span class="hex-duo-hint">拼合异色标签（灼烧/彩墨/寒霜/电弧/重击/广域）即可觉醒 6 大双色织鸣</span>`;
 
   const cardsHtml = world.draftRelicChoices
     .map((rId, idx) => {
@@ -178,7 +205,7 @@ function buildHexAugmentCeremonyHtml(world: GameWorld): string {
 
         <div class="hex-ceremony-footer">
           <div class="hex-duo-strip">${duoBarHtml}</div>
-          <span class="hex-step-hint">挑选 1 张卡片编入海克斯，随后进入篝火赠礼与补给</span>
+          <span class="hex-step-hint">挑选 1 张卡片习得红线织法，随后进入篝火赠礼与补给</span>
         </div>
       </div>
     </div>`;
@@ -200,6 +227,7 @@ export function buildModalHtml(
             <span class="weapon-pick-title">${pxImg(wf.icon, 18)} ${wf.name.split('·')[0].trim()}</span>
             <span class="weapon-pick-badge">${wf.badge}</span>
           </div>
+          <div class="weapon-pick-love">${wf.loveSubtitle}</div>
           <div class="weapon-pick-desc">${wf.strengthNote}</div>
         </button>`;
     }).join('');
@@ -209,7 +237,7 @@ export function buildModalHtml(
         <div class="banana-modal banana-title-modal" style="background-image:url('./assets/ui/modal_title_frame.png');">
           <div class="title-header-block">
             <h1 class="logo-title">Less Than Three <span class="logo-heart">&lt;3</span></h1>
-            <div class="title-subtitle">《小于三》 · 选择你的红毛线武器形态，在通关中自由拼装海克斯流派</div>
+            <div class="title-subtitle">《小于三》 · 她把光、色彩与旋律缝进你的胸口，自己沉睡在山顶</div>
           </div>
 
           <div class="weapon-picker-grid">
@@ -221,34 +249,108 @@ export function buildModalHtml(
           </div>
 
           <div class="title-cta-row">
-            <button class="oak-btn primary lg" id="btn-start-standard">踏入雪夜远征（五夜）</button>
+            <button class="oak-btn primary lg" id="btn-start-standard">带着红围巾出发（五夜）</button>
             <button class="oak-btn secondary" id="btn-start-quick">三夜速览终局</button>
           </div>
         </div>
       </div>`;
   }
 
-  // 2A. 整备第 1 幕：全屏海克斯三选一抽卡仪式
+  // 2A. 整备第 1 幕：全屏红线织法三选一仪式
   if (world.phase === 'draft' && world.draftStep === 'augment' && world.draftRelicPicksLeft > 0) {
     return buildHexAugmentCeremonyHtml(world);
+  }
+
+  // 2C. 割爱剥离 1.75s 沉浸剧场底部条（露出中央画布亲眼见证雪地变暗/褪色/霜雾！）
+  if (world.phase === 'draft' && world.draftStep === 'gift_ceremony' && world.giftCeremony) {
+    const cer = world.giftCeremony;
+    const comp = COMPANION_MAP[cer.companionId];
+    const ks = KEEPSAKE_MAP[cer.keepsakeId];
+    const bond = describeKnotBond(cer.companionId, cer.keepsakeId);
+    return `
+      <div class="oak-panel gift-ceremony-bar ${cer.matched ? 'matched' : ''}" id="ceremony-continue-bar">
+        <div class="ceremony-head">
+          <img class="ceremony-avatar" src="${comp.spriteUrl}" width="42" height="42" alt="${comp.name}" />
+          <div class="ceremony-head-text">
+            <div class="ceremony-title">
+              ${cer.matched ? `♥ 知音专精 ${mask(world, bond.bondTitle)} · ` : `✦ 跨界染色 ${mask(world, bond.bondTitle)} · `}已将【${mask(world, ks.name)}】留给 ${mask(world, comp.name)}
+            </div>
+            <div class="ceremony-quote">${mask(world, cer.thankLine)}</div>
+          </div>
+          <span class="ceremony-skip-hint">点击继续 ▸</span>
+        </div>
+        <div class="ceremony-trade-strip">
+          <span class="ceremony-lose">失去感官：${mask(world, cer.sensoryTag)}</span>
+          <span class="ceremony-gain">获得回报：${mask(world, cer.gainTag)}</span>
+        </div>
+      </div>`;
+  }
+
+  // 2D. 未赠出信物时的旅人温柔体谅语（1.05s）
+  if (world.phase === 'draft' && world.draftStep === 'skip_farewell' && world.skipFarewell) {
+    const fw = world.skipFarewell;
+    const comp = COMPANION_MAP[fw.companionId];
+    return `
+      <div class="oak-panel finale-whisper-bar skip-farewell-bar" id="ceremony-continue-bar">
+        <div class="skip-farewell-row">
+          <img class="ceremony-avatar sm" src="${comp.spriteUrl}" width="34" height="34" alt="${comp.name}" />
+          <div>
+            <div class="finale-whisper-title">${mask(world, comp.name)} 轻轻挥手</div>
+            <div class="finale-whisper-sub">${mask(world, fw.line)}</div>
+          </div>
+        </div>
+      </div>`;
   }
 
   // 2B. 整备第 2 幕：林间篝火围炉夜话（精简 2 页签：赠出信物 | 干花补给）
   if (world.phase === 'draft' && world.currentDraftCompanion) {
     const comp = COMPANION_MAP[world.currentDraftCompanion];
-    const intactList = KEEPSAKES.filter((k) => world.bodyKeepsakes.has(k.id));
+    // 保持 1~8 自然键位顺序（不强塞唯一标答置顶），按实时局势并列亮出【♥ 知音专精】与【★ 立亮双色织鸣】三维角标！
+    const intactList = KEEPSAKES.filter((k) => world.bodyKeepsakes.has(k.id)).sort(
+      (a, b) => a.slotKey - b.slotKey
+    );
 
     const giftCardsHtml = intactList
       .map((k) => {
-        const shortMod = k.knotModTitle.replace(/[【】]/g, '').split('·')[0];
+        const evalOpt = evaluateCampfireKeepsakeOption(
+          k.id,
+          comp.id,
+          world.knots,
+          world.relics
+        );
+        const isPref = evalOpt.isSoulmate;
+        const hasDuo = evalOpt.unlockedDuos.length > 0;
+        const firstDuoName = hasDuo ? DUO_RESONANCE_MAP[evalOpt.unlockedDuos[0]].name : '';
+        let badgeHtml = '';
+        if (isPref && hasDuo) {
+          badgeHtml = `<span class="card-tag-pill pref">♥ 知音·★织鸣</span>`;
+        } else if (isPref) {
+          badgeHtml = `<span class="card-tag-pill pref">♥ 知音 +1★</span>`;
+        } else if (hasDuo) {
+          badgeHtml = `<span class="card-tag-pill duo">★ ${mask(world, firstDuoName)}</span>`;
+        } else if (evalOpt.fedWeaveNames.length > 0) {
+          badgeHtml = `<span class="card-tag-pill weave">✦ ${mask(world, evalOpt.fedWeaveNames[0])}</span>`;
+        }
+
+        const cardCls = [
+          'awaken-option-card',
+          isPref ? 'preferred' : '',
+          hasDuo ? 'duo-unlock' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
         return `
-          <button type="button" class="awaken-option-card" data-gift-ks="${k.id}">
+          <button type="button" class="${cardCls}" data-gift-ks="${k.id}">
             <div class="awaken-card-top">
-              ${pxImg(k.icon, 20)}
-              <span class="awaken-card-name">[${k.slotKey}] ${mask(world, k.name)}</span>
+              <span class="awaken-card-ident">
+                ${pxImg(k.icon, 16)}
+                <span class="awaken-card-name">[${k.slotKey}] ${mask(world, k.name)}</span>
+              </span>
+              ${badgeHtml}
             </div>
-            <div class="awaken-card-mod">觉醒 · ${shortMod}</div>
-            <div class="awaken-card-loss">${mask(world, k.lossShortTag ?? '卸载模块')}</div>
+            <div class="awaken-card-mod">${mask(world, evalOpt.bond.cardShortLine)}</div>
+            <div class="awaken-card-loss">代价 · ${mask(world, k.lossShortTag ?? '卸载模块')}</div>
           </button>`;
       })
       .join('');
@@ -261,7 +363,7 @@ export function buildModalHtml(
     const ownedRelicsArr = Array.from(world.relics);
     const augmentAscendRows =
       ownedRelicsArr.length === 0
-        ? `<div class="workshop-muted">尚未装配海克斯天赋</div>`
+        ? `<div class="workshop-muted">尚未习得红线织法</div>`
         : ownedRelicsArr
             .map((rId) => {
               const def = WEAVE_RELIC_MAP[rId];
@@ -310,7 +412,7 @@ export function buildModalHtml(
         <span class="workshop-balance">${pxImg('flower', 18)} 持有冬日干花 <b>×${world.driedFlowers}</b></span>
         <span class="workshop-source">${
           bought
-            ? '✓ 本夜补给限额已用完（剩余干花留待下夜海克斯单卡重随）'
+            ? '✓ 本夜补给限额已用完（剩余干花留待下夜织法单卡重随）'
             : '破晓 +1 · 衔花精英 +1/夜 · 小Boss +2 · 高温救人 +1（每夜限购 1 项补给）'
         }</span>
       </div>
@@ -341,7 +443,7 @@ export function buildModalHtml(
 
         <div class="workshop-ascend-panel">
           <div class="workshop-item-head">
-            <span>${pxImg('flower', 17)} 天赋淬炼升阶（银 ➔ 金 ×3 · 金 ➔ 棱彩 ×5）</span>
+            <span>${pxImg('flower', 17)} 织法淬炼升阶（白银 ➔ 鎏金 ×3 · 鎏金 ➔ 棱彩 ×5）</span>
           </div>
           <div class="ascend-list">${augmentAscendRows}</div>
         </div>
@@ -365,13 +467,15 @@ export function buildModalHtml(
       <div class="modal-backdrop light-veil">
         <div class="banana-modal banana-campfire-modal" style="background-image:url('./assets/ui/modal_campfire_frame.png');">
           <div class="campfire-header">
-            <div class="campfire-avatar">${pxImg(comp.icon, 26)}</div>
+            <div class="campfire-avatar portrait">
+              <img class="campfire-portrait-img" src="${comp.spriteUrl}" width="40" height="40" alt="${comp.name}" />
+            </div>
             <div class="campfire-title-wrap">
-              <div class="campfire-title">与【${comp.name}】围炉夜话 · 下一夜：第 ${world.wave + 1} 夜</div>
-              <div class="campfire-quote">“${mask(world, comp.quoteSaved)}”</div>
+              <div class="campfire-title">与【${mask(world, comp.name)}】围炉夜话 · 第 ${world.wave + 1} 夜前</div>
+              <div class="campfire-quote">${mask(world, comp.campfirePlea)}</div>
             </div>
             <div class="draft-tabs">
-              <button type="button" class="draft-tab-btn ${draftTab === 'gift' ? 'active' : ''}" id="tab-draft-gift">赠出信物</button>
+              <button type="button" class="draft-tab-btn ${draftTab === 'gift' ? 'active' : ''}" id="tab-draft-gift">♥ 赠出信物</button>
               <button type="button" class="draft-tab-btn ${draftTab === 'workshop' ? 'active' : ''}" id="tab-draft-workshop">
                 ${pxImg('flower', 13)} 干花补给 (${world.driedFlowers})
               </button>
@@ -381,9 +485,9 @@ export function buildModalHtml(
           <div class="campfire-body">${bodyHtml}</div>
 
           <div class="campfire-footer">
-            <span class="campfire-hint">已装配 ${world.relics.size} 枚海克斯（悬停左上徽章查看详情） · 点击左上角护符可调序</span>
+            <span class="campfire-hint">留到山顶的干花将在破晓为她盛开 · 整备时点击左上护符可调序</span>
             <button type="button" class="oak-btn sm secondary" id="btn-leave-campfire">
-              整装出发 ➔ 第 ${world.wave + 1} 夜
+              ${intactList.length > 0 ? `暂留给自己 ➔ 第 ${world.wave + 1} 夜` : `整装出发 ➔ 第 ${world.wave + 1} 夜`}
             </button>
           </div>
         </div>
@@ -454,7 +558,7 @@ export function buildModalHtml(
             </div>
             <div class="stat-tile">
               <div class="stat-tile-val">${win ? `${world.giftedHistory.length} 件` : `${world.relics.size} 枚`}</div>
-              <div class="stat-tile-lbl">${win ? '倾心赠出' : '海克斯天赋'}</div>
+              <div class="stat-tile-lbl">${win ? '倾心赠出' : '红线织法'}</div>
             </div>
             <div class="stat-tile">
               <div class="stat-tile-val">${world.maxSingleLoopDamage.toLocaleString()}</div>
@@ -470,7 +574,7 @@ export function buildModalHtml(
             ${
               win
                 ? `<b>破晓手记：</b>${buildPersonalMemorySentence(world)}`
-                : '<b>检修手记：</b>绕柱/顺风/借火命中敌人可触发限时【织绒护盾】抵挡掉血；破晓善用干花单卡重随追出双元素共鸣，或在篝火将核心天赋淬炼升阶！'
+                : `<b>关机残语：</b>[UNIT-143 低电量休眠] 第 ${world.wave} 夜的风雪太冷了……但我把红围巾护在怀里，还没弄丢。<br/><span style="opacity:0.82;">小提示：在篝火把信物留给旅人可立刻回心/获开局暖盾并大幅增强爆发；绕柱/顺风/借火命中怪可触发限时【织绒护盾】。</span>`
             }
           </div>
 

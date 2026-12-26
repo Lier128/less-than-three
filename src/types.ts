@@ -83,7 +83,9 @@ export type DuoResonanceId =
   | 'neon_blaze'           // 霓虹烈焰（火 + 彩墨）
   | 'superconduct_shatter' // 超导碎甲（冰 + 雷）
   | 'thermal_shock'        // 热胀融裂（火 + 冰）
-  | 'domino_echo';         // 多米诺回响（叠影画布 + 回响双结）
+  | 'domino_echo'          // 极光连爆（彩墨 + 雷 / 叠影画布 + 回响双结）
+  | 'avalanche_gravity'    // 雪崩引力（重击 + 广域）
+  | 'shatter_hammer';      // 碎冰重锤（重击 + 寒霜）
 
 export type SynergyTag = 'burn' | 'paint' | 'chill' | 'spark' | 'impact' | 'zone';
 
@@ -136,6 +138,8 @@ export interface StageDef {
   shortTag: string;
   difficultyStars: number;
   mechanicHint: string;
+  summitDistanceLabel: string;
+  nightMemoryTape: string;
   pillars: StagePillar[];
   windZones: StageWindZone[];
   campfireCount: number;
@@ -322,6 +326,7 @@ export interface WeaponFormDef {
   accentColor: string;
   usesScarf: boolean;
   procCoeff: number;
+  loveSubtitle: string;
   controlHint: string;
   shortSummary: string;
   strengthNote: string;
@@ -378,8 +383,53 @@ export interface KeepsakeDef {
   robotWarnLog: string;
   robotOverrideLog: string;
   lossShortTag?: string;
+  sensoryLossTag: string;
+  giftGainShort: string;
   knotModTitle: string;
   knotModDesc: string;
+}
+
+export interface GiftCeremonyState {
+  companionId: CompanionId;
+  keepsakeId: KeepsakeId;
+  matched: boolean;
+  elapsed: number;
+  duration: number;
+  thankLine: string;
+  sensoryTag: string;
+  gainTag: string;
+  healedHeart: boolean;
+}
+
+export interface SkipFarewellState {
+  companionId: CompanionId;
+  line: string;
+  elapsed: number;
+  duration: number;
+}
+
+export interface StarBeamVfx {
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface TimeFreezePulseVfx {
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface FinaleSpringFlower {
+  x: number;
+  y: number;
+  color: string;
+  petalColor: string;
+  scale: number;
+  delay: number;
 }
 
 export interface GiftedRecord {
@@ -405,8 +455,14 @@ export interface CompanionDef {
   title: string;
   shortStat: string;
   icon: string;
+  spriteUrl: string;
   accentColor: string;
   tags: SynergyTag[];
+  preferredKeepsake: KeepsakeId;
+  campfirePlea: string;
+  giftThankLine: string;
+  matchedThankLine: string;
+  skipLine: string;
   quoteFrozen: string;
   quoteSaved: string;
   finaleReturnLine: string;
@@ -484,6 +540,8 @@ export interface Enemy {
   animPhase: number;
   stepDustTimer: number;
   lungeTelegraph?: number;
+  /** 内部幂等护栏：防止同一怪物在单帧多源击杀/多段碰线时重复触发死亡分裂与连锁爆破 */
+  deadProcessed?: boolean;
   /** 衔花精英标记：每夜至多 1 只精英携带干花光环，击败掉落 +1 干花（杜绝无限刷花） */
   carriesFlower?: boolean;
   // v5.0 生态专属状态
@@ -504,6 +562,11 @@ export interface Enemy {
   trailDropAccum?: number;
   rollDirX?: number;
   rollDirY?: number;
+  // v5.2 精细受击弹性回弹与多节尾迹
+  hitRecoilX?: number;
+  hitRecoilY?: number;
+  squashAmt?: number;
+  tailTrail?: Vec2[];
 }
 
 export interface IceCrackHazard {
@@ -720,6 +783,8 @@ export interface Projectile {
   pierce?: number;
 }
 
+export type ParticleShape = 'pixel' | 'spark' | 'shard' | 'star' | 'ember' | 'ring';
+
 export interface Particle {
   x: number;
   y: number;
@@ -729,6 +794,102 @@ export interface Particle {
   color: string;
   life: number;
   maxLife: number;
+  shape?: ParticleShape;
+  rot?: number;
+  vrot?: number;
+  drag?: number;
+  gravity?: number;
+  coreColor?: string;
+}
+
+export interface ImpactLineVfx {
+  x: number;
+  y: number;
+  angle: number;
+  innerR: number;
+  length: number;
+  width: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface PlayerAfterimage {
+  x: number;
+  y: number;
+  angle: number;
+  animPhase: number;
+  bankAngle: number;
+  life: number;
+  maxLife: number;
+  tint: string;
+}
+
+export type FinaleBossAction =
+  | 'idle'
+  | 'frost_gale'
+  | 'spiral_barrage'
+  | 'meteor_slam'
+  | 'shock_ring'
+  | 'beam_charge'
+  | 'beam_sweep'
+  | 'staggered';
+
+export interface FinaleBossBeam {
+  originX: number;
+  originY: number;
+  angle: number;
+  startAngle: number;
+  endAngle: number;
+  chargeTimer: number;
+  maxCharge: number;
+  sweepTimer: number;
+  maxSweep: number;
+  width: number;
+  hitCooldown: number;
+}
+
+export interface FinaleBossMeteorWarn {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  timer: number;
+  maxTimer: number;
+}
+
+export interface FinaleBossShockRing {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  speed: number;
+  thickness: number;
+  color: string;
+  hitPlayer: boolean;
+}
+
+export interface FinaleBossState {
+  phase: 1 | 2;
+  armorShells: number;
+  maxArmorShells: number;
+  vulnerableTimer: number;
+  hitFlashTimer: number;
+  hitRecoilY: number;
+  action: FinaleBossAction;
+  actionTimer: number;
+  actionDuration: number;
+  patternIndex: number;
+  clockAngle: number;
+  enrageBannerTimer: number;
+  beam: FinaleBossBeam | null;
+  meteorWarns: FinaleBossMeteorWarn[];
+  shockRings: FinaleBossShockRing[];
+  leftHandX: number;
+  leftHandY: number;
+  rightHandX: number;
+  rightHandY: number;
 }
 
 export interface ScorePopup {

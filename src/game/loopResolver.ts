@@ -1,7 +1,9 @@
 import { sound } from '../audio/soundEngine';
 import { WEAPON_FORM_MAP, collectActiveSynergyTags } from '../data/buildTree';
+import { CompanionDyeElement, getCompanionDyeColor, getCompanionDyeElement } from '../data/knotSynergy';
 import { COMPANION_MAP } from '../data/roguelikeData';
 import { ClosedLoopResult, dist, pointInPolygon } from '../math/loopGeometry';
+import { spawnImpactLines, spawnStyledParticles } from '../render/vfxRenderer';
 import {
   BoundKnot,
   CampfireProp,
@@ -14,6 +16,7 @@ import {
   FlyingThread,
   IceCrackHazard,
   IceSilkWall,
+  ImpactLineVfx,
   KeepsakeId,
   LightningBoltVfx,
   MeleeArcVfx,
@@ -24,9 +27,11 @@ import {
   ShockwaveRing,
   StageDef,
   StageHazardState,
+  StarBeamVfx,
   SystemLogEntry,
   TetheredNeedle,
   ThreadSlashVfx,
+  TimeFreezePulseVfx,
   TrappedVillager,
   TutorialStep,
   Vec2,
@@ -42,9 +47,14 @@ export const CAPS = {
   POPUPS: 16,
   SHOCKWAVES: 10,
   FLYING_THREADS: 32,
+  FLYING_FLOWERS: 24,
   MELEE_ARCS: 10,
   LIGHTNING_BOLTS: 12,
   THREAD_SLASHES: 14,
+  STAR_BEAMS: 8,
+  TIME_FREEZE_PULSES: 8,
+  DELAYED_ECHOES: 12,
+  MAX_ENEMIES_SPLIT: 48,
 };
 
 export interface LoopWorldContext {
@@ -68,6 +78,11 @@ export interface LoopWorldContext {
   weaveSlideAngle: number;
   loopFlowTimer: number;
   shuttleFullPinFlash: number;
+  fistPunchAnimTimer?: number;
+  fistPunchDuration?: number;
+  fistPunchSide?: -1 | 1;
+  fistPunchHeavy?: boolean;
+  fistPunchAngle?: number;
   tetheredNeedles: TetheredNeedle[];
   threadSlashes: ThreadSlashVfx[];
   delayedEchoes: DelayedEchoBurst[];
@@ -90,6 +105,9 @@ export interface LoopWorldContext {
   flyingFlowers: FlyingFlower[];
   meleeArcs: MeleeArcVfx[];
   lightningBolts: LightningBoltVfx[];
+  starBeams?: StarBeamVfx[];
+  timeFreezePulses?: TimeFreezePulseVfx[];
+  impactLines?: ImpactLineVfx[];
   systemLogs: SystemLogEntry[];
   rescuedQueue: CompanionId[];
   grazeBonusChips: number;
@@ -110,6 +128,7 @@ export interface LoopWorldContext {
   isFinale: boolean;
   tutorialStep: TutorialStep;
   nextEntityId: number;
+  activeCds?: Record<KeepsakeId, number>;
   hazards?: StageHazardState;
   triggerTerrain?: (opts: {
     polygon?: Vec2[];
@@ -121,6 +140,12 @@ export interface LoopWorldContext {
     isDash?: boolean;
   }) => { litLanternCount: number; collapsedIceCount: number; snowWaveCount: number; avalancheCount: number };
   isWarmSheltered?: () => boolean;
+  damageFinaleBoss?: (
+    rawDamage: number,
+    opts?: { armorPierce?: number; bypassArmor?: boolean; sourceLabel?: string }
+  ) => number;
+  triggerImpactFlash?: (color: string, duration?: number) => void;
+  triggerPlayerRecoil?: (dx: number, dy: number, squash?: number) => void;
   onHudDirty: (() => void) | null;
   pushSystemLog: (codeLine: string, overrideLine?: string, tone?: SystemLogEntry['tone']) => void;
 }
@@ -217,16 +242,16 @@ export function addPopup(
 ): void {
   if (ctx.popups.length >= CAPS.POPUPS) ctx.popups.shift();
   let safeY = y;
-  for (let tries = 0; tries < 4; tries++) {
+  for (let tries = 0; tries < 6; tries++) {
     const clash = ctx.popups.some(
-      (p) => Math.abs(p.x - x) < 110 && Math.abs(p.y - safeY) < 28
+      (p) => Math.abs(p.x - x) < 185 && Math.abs(p.y - safeY) < 44
     );
     if (!clash) break;
-    safeY -= 28;
+    safeY += safeY < 260 ? 44 : -44;
   }
   ctx.popups.push({
     x,
-    y: Math.max(78, safeY),
+    y: Math.max(126, Math.min(590, safeY)),
     vy: -46,
     label,
     subLabel,
@@ -245,6 +270,10 @@ export function emitFlowerDrop(
 ): void {
   if (amount <= 0) return;
   for (let i = 0; i < amount; i++) {
+    if (world.flyingFlowers.length >= CAPS.FLYING_FLOWERS) {
+      world.driedFlowers += 1;
+      continue;
+    }
     const ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.8;
     const spd = 85 + Math.random() * 65;
     world.flyingFlowers.push({
@@ -261,12 +290,18 @@ export function emitFlowerDrop(
 }
 
 export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void {
+  if (foe.deadProcessed) return;
+  foe.deadProcessed = true;
   world.totalKills++;
 
-  // D 怪：裂影雪团死亡时分裂为 3 只高速小雪球！
+  // 先快照现有敌人列表，避免分裂新怪被同一帧死亡溅射连锁吞噬或边遍历边修改数组
+  const existingEnemies = world.enemies.slice();
+
+  // D 怪：裂影雪团死亡时分裂为 3 只高速小雪球（带同屏硬上限防止极端连锁卡顿/闪退）！
   if (foe.kind === 'split_snowball') {
     spawnParticles(world, foe.x, foe.y, '#90e0ef', 14, 190, 5);
-    for (let i = 0; i < 3; i++) {
+    const spawnBudget = Math.max(0, Math.min(3, CAPS.MAX_ENEMIES_SPLIT - world.enemies.length));
+    for (let i = 0; i < spawnBudget; i++) {
       const ang = (i / 3) * Math.PI * 2 + Math.random() * 0.5;
       world.enemies.push({
         id: world.nextEntityId++,
@@ -300,7 +335,7 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
         stepDustTimer: 0.12,
       });
     }
-    addPopup(world, foe.x, foe.y - 16, '雪团分裂 ×3！', '#90e0ef', 0.92);
+    if (spawnBudget > 0) addPopup(world, foe.x, foe.y - 16, `雪团分裂 ×${spawnBudget}！`, '#90e0ef', 0.92);
   }
 
   // 【寒霜编丝】改件：冰冻怪阵亡时炸裂 3 / 5 / 7 枚穿透寒冰碎刺！
@@ -327,7 +362,7 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
       life: 0.3,
       maxLife: 0.3,
     });
-    for (const near of world.enemies) {
+    for (const near of existingEnemies) {
       if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < spreadR) {
         applyBurn(near, emberRank >= 2 ? 4.2 : 3.5, emberRank >= 2 ? 28 : 22);
         if (emberRank >= 3) {
@@ -340,16 +375,22 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
     }
   }
 
-  // 彩墨易伤怪死亡或调色盘觉醒：彩墨连环尸爆溅射！
-  const hasPaletteKnot = world.knots.some((k) => k.keepsakeId === 'palette');
+  // 彩墨易伤怪死亡或调色盘觉醒：彩墨连环尸爆溅射（随伙伴星级缩放，画师知音专精【春色满园】范围 +45%，霓虹烈焰同步引燃）！
+  const paletteKnot = world.knots.find((k) => k.keepsakeId === 'palette');
+  const hasPaletteKnot = !!paletteKnot;
   const prismRank = world.getRelicRank('prism_canvas');
   if (foe.paintMarked && (hasPaletteKnot || prismRank > 0)) {
-    const splashDmg = hasPaletteKnot ? 48 : prismRank >= 3 ? 46 : 34;
-    const splashR = prismRank >= 3 ? 180 : 110;
+    const pStars = paletteKnot?.stars ?? 1;
+    const isPainterSoulmate = paletteKnot?.companionId === 'painter';
+    const splashDmg = hasPaletteKnot ? 42 + pStars * 14 : prismRank >= 3 ? 46 : 34;
+    const baseSplashR = prismRank >= 3 ? 180 : 110 + (pStars - 1) * 28;
+    const splashR = isPainterSoulmate ? Math.round(baseSplashR * 1.45) : baseSplashR;
+    const hasNeon = world.activeDuos.includes('neon_blaze');
     spawnParticles(world, foe.x, foe.y, '#ff5d8f', 10, 180, 5);
-    for (const near of world.enemies) {
+    for (const near of existingEnemies) {
       if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < splashR) {
         near.paintMarked = true;
+        if (hasNeon) applyBurn(near, 3.0, 22);
         applyDamageToEnemy(world, near, splashDmg, { armorPierce: 0, tag: 'paint' });
       }
     }
@@ -376,7 +417,7 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
       life: 0.34,
       maxLife: 0.34,
     });
-    for (const near of world.enemies) {
+    for (const near of existingEnemies) {
       if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < blastR) {
         near.stunTimer = Math.max(near.stunTimer ?? 0, 1.1);
         applyDamageToEnemy(world, near, blastDmg, { tag: 'chill' });
@@ -509,6 +550,42 @@ export function addSparkStacks(world: LoopWorldContext, foe: Enemy, stacks: numb
     });
     applyDamageToEnemy(world, j, Math.round(boltDmg * 0.65), { armorPierce: 1, tag: 'spark' });
   }
+  if (world.activeDuos.includes('domino_echo')) {
+    detonateNearbyPaintedZones(world, foe, 195, Math.round(boltDmg * 0.75));
+  }
+}
+
+export function detonateNearbyPaintedZones(
+  world: LoopWorldContext,
+  origin: Vec2,
+  scanRadius: number,
+  damage: number
+): number {
+  let count = 0;
+  const hasNeon = world.activeDuos.includes('neon_blaze');
+  for (const z of world.paintedZones) {
+    if (z.chainTriggered || z.alpha <= 0.14 || dist(z.centroid, origin) > scanRadius) continue;
+    z.chainTriggered = true;
+    count++;
+    pushShockwave(world, {
+      x: z.centroid.x,
+      y: z.centroid.y,
+      radius: 14,
+      maxRadius: 155,
+      color: hasNeon ? '#ff6b35' : '#c77dff',
+      life: 0.32,
+      maxLife: 0.32,
+    });
+    for (const foe of world.enemies) {
+      if (foe.hp > 0 && dist(foe, z.centroid) < 155) {
+        foe.paintMarked = true;
+        if (hasNeon) applyBurn(foe, 3.0, 22);
+        applyDamageToEnemy(world, foe, damage, { armorPierce: 1, tag: 'paint' });
+      }
+    }
+    addPopup(world, z.centroid.x, z.centroid.y - 18, `极光连爆 ${damage}`, '#c77dff', 0.98);
+  }
+  return count;
 }
 
 export interface DamageOpts {
@@ -561,8 +638,14 @@ export function applyDamageToEnemy(
   if (foe.vulnerableTimer > 0) reactionMult += 0.45;
 
   const hasWatchKnot = world.knots.some((k) => k.keepsakeId === 'watch');
+  const hasSculptorWatchSoulmate = world.knots.some(
+    (k) => k.companionId === 'sculptor' && k.keepsakeId === 'watch'
+  );
   if ((foe.frozenTimer > 0 || (foe.stunTimer ?? 0) > 0) && (hasWatchKnot || opts.tag === 'impact')) {
     reactionMult += 0.24;
+    if (hasSculptorWatchSoulmate && foe.frozenTimer > 0) {
+      opts = { ...opts, armorPierce: (opts.armorPierce ?? 1) + 1 };
+    }
   }
 
   const isThermal =
@@ -603,12 +686,26 @@ export function applyDamageToEnemy(
     if (pierce > 0) {
       const broken = Math.min(foe.armorShells, pierce);
       foe.armorShells -= broken;
-      spawnParticles(world, foe.x, foe.y, '#90e0ef', 10, 175, 5);
+      sound.playArmorShatter();
+      spawnStyledParticles(world.particles, CAPS.PARTICLES, foe.x, foe.y, {
+        color: '#90e0ef',
+        coreColor: '#ffffff',
+        count: 11,
+        speed: 225,
+        size: 6,
+        shape: 'shard',
+      });
+      if (world.impactLines) {
+        spawnImpactLines(world.impactLines, foe.x, foe.y, '#72efdd', 8, 16, 48);
+      }
       if (foe.armorShells === 0) {
-        if (foe.isMiniBoss) foe.vulnerableTimer = Math.max(foe.vulnerableTimer, 3.6);
-        addPopup(world, foe.x, foe.y - 24, '冰甲碎裂！', '#72efdd', 1.05);
+        if (foe.isMiniBoss) {
+          foe.vulnerableTimer = Math.max(foe.vulnerableTimer, 3.6);
+          world.triggerImpactFlash?.('#ffd166', 0.16);
+        }
+        addPopup(world, foe.x, foe.y - 24, '冰甲碎裂！', '#72efdd', 1.08);
       } else {
-        addPopup(world, foe.x, foe.y - 22, `破甲！(剩${foe.armorShells}层)`, '#caf0f8', 0.9);
+        addPopup(world, foe.x, foe.y - 22, `破甲！(剩${foe.armorShells}层)`, '#caf0f8', 0.92);
       }
     }
     dmg *= foe.armorShells > 0 ? 0.34 : 0.74;
@@ -617,19 +714,30 @@ export function applyDamageToEnemy(
   const finalDmg = Math.max(4, Math.round(dmg));
   foe.hp -= finalDmg;
   foe.flashTimer = 0.16;
+  // 精细受击弹性后座与挤压回弹
+  const rdx = foe.x - world.player.x;
+  const rdy = foe.y - world.player.y;
+  const rd = Math.hypot(rdx, rdy) || 1;
+  const kick = foe.isMiniBoss ? 6.5 : 8.5;
+  foe.hitRecoilX = (rdx / rd) * kick;
+  foe.hitRecoilY = (rdy / rd) * kick;
+  foe.squashAmt = foe.isMiniBoss ? -0.14 : -0.22;
   world.totalDamageDealt += finalDmg;
 
   if (foe.hp <= 0) {
     emitKillThreadGrowth(world, foe);
-    spawnParticles(
-      world,
-      foe.x,
-      foe.y,
-      foe.isMiniBoss ? '#ffd166' : foe.kind === 'scissor_crab' ? '#ff4d6d' : '#90e0ef',
-      foe.isMiniBoss ? 28 : 9,
-      195,
-      foe.isMiniBoss ? 6.5 : 4.8
-    );
+    spawnStyledParticles(world.particles, CAPS.PARTICLES, foe.x, foe.y, {
+      color: foe.isMiniBoss ? '#ffd166' : foe.kind === 'scissor_crab' ? '#ff4d6d' : '#90e0ef',
+      coreColor: '#ffffff',
+      count: foe.isMiniBoss ? 22 : 9,
+      speed: foe.isMiniBoss ? 270 : 205,
+      size: foe.isMiniBoss ? 7 : 5.2,
+      shape: foe.isMiniBoss ? 'star' : 'shard',
+    });
+    if (foe.isMiniBoss && world.impactLines) {
+      spawnImpactLines(world.impactLines, foe.x, foe.y, '#ffd166', 14, 28, 95);
+      world.triggerImpactFlash?.('#ffd166', 0.22);
+    }
   }
   return finalDmg;
 }
@@ -670,17 +778,64 @@ export function fireHomingBolts(
 export function fireCrossStarBeam(
   world: LoopWorldContext,
   origin: Vec2,
-  damage: number
+  damage: number,
+  extra?: { dye?: CompanionDyeElement; color?: string }
 ): void {
+  const dye = extra?.dye;
+  const beamColor =
+    extra?.color ??
+    (dye === 'burn'
+      ? '#ff7b29'
+      : dye === 'paint'
+      ? '#ff5d8f'
+      : dye === 'chill'
+      ? '#72efdd'
+      : '#ffd166');
+  if (world.starBeams) {
+    if (world.starBeams.length >= CAPS.STAR_BEAMS) world.starBeams.shift();
+    world.starBeams.push({
+      x: origin.x,
+      y: origin.y,
+      life: 0.56,
+      maxLife: 0.56,
+      color: beamColor,
+    });
+  }
   pushShockwave(world, {
     x: origin.x,
     y: origin.y,
     radius: 16,
-    maxRadius: 230,
-    color: '#ffd166',
-    life: 0.34,
-    maxLife: 0.34,
+    maxRadius: 245,
+    color: beamColor,
+    life: 0.36,
+    maxLife: 0.36,
   });
+  const beamPierce = dye === 'impact' ? 2 : 1;
+  // 横贯 1280×720 全屏的十字星轨激光直接穿透沿途所有敌人并破甲（支持持有旅人元素染色）！
+  for (const foe of world.enemies) {
+    if (foe.hp <= 0) continue;
+    if (Math.abs(foe.x - origin.x) < 42 || Math.abs(foe.y - origin.y) < 42) {
+      if (dye === 'burn') applyBurn(foe, 3.8, 26);
+      if (dye === 'paint') foe.paintMarked = true;
+      if (dye === 'chill') foe.frozenTimer = Math.max(foe.frozenTimer, 1.5);
+      applyDamageToEnemy(world, foe, Math.round(damage * 1.15), {
+        armorPierce: beamPierce,
+        tag: dye === 'burn' ? 'burn' : dye === 'paint' ? 'paint' : dye === 'chill' ? 'chill' : 'spark',
+      });
+      if (foe.hp > 0) {
+        addSparkStacks(world, foe, dye === 'spark' ? 2 : 1, Math.round(damage * 0.6));
+      }
+    }
+  }
+  if (dye === 'paint' || world.activeDuos.includes('domino_echo')) {
+    for (const z of world.paintedZones) {
+      if (!z.chainTriggered && z.alpha > 0.14) {
+        if (Math.abs(z.centroid.x - origin.x) < 95 || Math.abs(z.centroid.y - origin.y) < 95) {
+          detonateNearbyPaintedZones(world, z.centroid, 120, Math.round(damage * 0.85));
+        }
+      }
+    }
+  }
   const dirs = [
     [1, 0],
     [-1, 0],
@@ -697,10 +852,12 @@ export function fireCrossStarBeam(
         vy: dy * (340 + step * 95),
         radius: 10,
         damage,
-        color: '#ffd166',
-        freezeSec: 0.65,
+        color: beamColor,
+        freezeSec: dye === 'chill' ? 1.35 : 0.65,
+        burnSec: dye === 'burn' ? 3.2 : undefined,
+        paintApply: dye === 'paint',
         sparkApply: true,
-        pierce: 2,
+        pierce: dye === 'impact' ? 3 : 2,
         life: 1.15,
       });
     }
@@ -1098,7 +1255,14 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     }
   }
 
-  // 依次触发 1▸5 号同行伙伴（全并入加算池 + 机制特效，彻底终结指数膨胀！）
+  // 知音专精【春色满园】：盲眼女画师持有水彩调色盘时，全队所有位置伙伴无视站位共享 1.3× 增幅！
+  if (world.knots.some((k) => k.companionId === 'painter' && k.keepsakeId === 'palette')) {
+    painterAmplifyActive = true;
+  }
+
+  let extraBurnPower = 0;
+
+  // 依次触发 1▸5 号同行伙伴（全并入加算池 + 知音专精 / 跨界染色机制特效，彻底终结指数膨胀！）
   for (let idx = 0; idx < world.knots.length; idx++) {
     const knot = world.knots[idx];
     knot.pulseTimer = 0.6 + idx * 0.08;
@@ -1115,81 +1279,148 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
       }
     }
 
+    const holderDye = getCompanionDyeElement(effectiveCompanion);
+    const holderColor = getCompanionDyeColor(effectiveCompanion);
+    // 跨界染色：非柴犬旅人持有【羽毛日记本】扩域 +35%；非雪塑旅人持有【金色怀表】凝时强化 +30%
+    const diaryCrossRange =
+      knot.keepsakeId === 'diary' && knot.companionId !== 'shiba' ? 1.35 : 1.0;
+    const watchCrossBoost =
+      knot.keepsakeId === 'watch' && knot.companionId !== 'sculptor' ? 1.3 : 1.0;
+
     switch (knot.keepsakeId) {
-      case 'lantern':
-        lingerDuration = Math.max(lingerDuration, 4.8);
+      case 'lantern': {
+        const isHearthSoulmate = knot.companionId === 'match_girl';
+        const baseDur = isHearthSoulmate ? 7.5 : 4.8;
+        lingerDuration = Math.max(lingerDuration, baseDur + (knot.stars - 1) * 1.2);
         isFireZone = true;
         applyBurnToTargets = true;
         armorPierce += 1;
+        extraBurnPower = Math.max(extraBurnPower, (isHearthSoulmate ? 14 : 6) + knot.stars * 4);
         break;
+      }
       case 'palette':
-        additiveBonus += 0.24;
+        additiveBonus += 0.24 * starBonus;
         applyPaintToTargets = true;
         break;
       case 'diary':
-        additiveBonus += Math.min(0.42, 0.18 + (area / 160000) * 0.24);
+        additiveBonus += Math.min(0.48, (0.18 + (area / 160000) * 0.24) * starBonus);
         break;
-      case 'mirror':
-        fireHomingBolts(world, centroid, 6, Math.round(22 * starBonus * procCoeff), '#90e0ef', 1.0, {
-          pierce: 1,
+      case 'mirror': {
+        const isDivinerSoulmate = knot.companionId === 'diviner';
+        const boltCount = isDivinerSoulmate ? 12 : holderDye === 'impact' ? 10 : 8;
+        const mirrorColor = isDivinerSoulmate ? holderColor : holderDye === 'chill' ? '#90e0ef' : holderColor;
+        const freezeSec = holderDye === 'chill' ? 1.75 : 1.15;
+        fireHomingBolts(
+          world,
+          centroid,
+          boltCount,
+          Math.round(28 * starBonus * procCoeff),
+          mirrorColor,
+          freezeSec,
+          {
+            burnSec: holderDye === 'burn' ? 3.2 : undefined,
+            paintApply: holderDye === 'paint',
+            sparkApply: holderDye === 'spark',
+            pierce: holderDye === 'impact' ? 3 : 2,
+          }
+        );
+        pushShockwave(world, {
+          x: centroid.x,
+          y: centroid.y,
+          radius: 14,
+          maxRadius: 190,
+          color: mirrorColor,
+          life: 0.32,
+          maxLife: 0.32,
         });
         break;
+      }
       case 'watch':
+        if (world.timeFreezePulses) {
+          if (world.timeFreezePulses.length >= CAPS.TIME_FREEZE_PULSES) world.timeFreezePulses.shift();
+          world.timeFreezePulses.push({
+            x: centroid.x,
+            y: centroid.y,
+            life: 0.72,
+            maxLife: 0.72,
+          });
+        }
         pushShockwave(world, {
           x: centroid.x,
           y: centroid.y,
           radius: 20,
-          maxRadius: 320,
-          color: '#72efdd',
-          life: 0.36,
-          maxLife: 0.36,
+          maxRadius: 460,
+          color: '#ffd166',
+          life: 0.48,
+          maxLife: 0.48,
         });
         for (const foe of world.enemies) {
-          foe.frozenTimer = Math.max(foe.frozenTimer, 1.15 * starBonus);
+          foe.frozenTimer = Math.max(foe.frozenTimer, 1.35 * starBonus);
         }
         break;
       case 'map':
-        fireCrossStarBeam(world, centroid, Math.round(38 * starBonus * procCoeff));
-        applySparkCount += 1;
+        fireCrossStarBeam(world, centroid, Math.round(38 * starBonus * procCoeff), {
+          dye: holderDye,
+        });
+        applySparkCount += holderDye === 'spark' ? 2 : 1;
         break;
     }
 
-    const painterAddBoost = painterAmplifyActive ? 1.3 : 1.0;
+    const painterAddBoost = (painterAmplifyActive ? 1.3 : 1.0) * watchCrossBoost;
     switch (effectiveCompanion) {
       case 'painter':
         painterAmplifyActive = true;
-        lingerDuration = Math.max(lingerDuration, 5.4);
+        lingerDuration = Math.max(lingerDuration, 5.4 * diaryCrossRange);
         applyPaintToTargets = true;
-        additiveBonus += 0.16 * starBonus;
+        additiveBonus += 0.16 * starBonus * watchCrossBoost;
         break;
       case 'match_girl':
         isFireZone = true;
         applyBurnToTargets = true;
+        lingerDuration = Math.max(lingerDuration, 4.4 * diaryCrossRange);
         baseChips += Math.round(28 * starBonus * painterAddBoost);
         armorPierce += 1;
         break;
-      case 'shiba':
+      case 'shiba': {
+        const isShibaDiarySoulmate = knot.companionId === 'shiba' && knot.keepsakeId === 'diary';
+        const pullR = isShibaDiarySoulmate ? 360 : Math.round(250 * diaryCrossRange);
+        const pullForce = isShibaDiarySoulmate ? 3.1 : 2.4;
         additiveBonus += (0.18 + Math.min(5, enemyCount) * 0.05) * starBonus * painterAddBoost;
+        let pulledCount = 0;
         for (const e of world.enemies) {
-          if (e.hp > 0 && dist(e, centroid) < 250) {
-            e.vx += (centroid.x - e.x) * 2.4;
-            e.vy += (centroid.y - e.y) * 2.4;
+          if (e.hp > 0 && dist(e, centroid) < pullR) {
+            e.vx += (centroid.x - e.x) * pullForce;
+            e.vy += (centroid.y - e.y) * pullForce;
+            pulledCount++;
+          }
+        }
+        // 知音专精【牧雪大团圆】：360px 吸聚撞击对聚拢怪群造成额外破甲重击伤害！
+        if (isShibaDiarySoulmate && pulledCount >= 2) {
+          const collideDmg = Math.round(38 * starBonus * procCoeff);
+          for (const e of world.enemies) {
+            if (e.hp > 0 && dist(e, centroid) < pullR) {
+              applyDamageToEnemy(world, e, collideDmg, { armorPierce: 1, tag: 'impact' });
+            }
           }
         }
         break;
-      case 'grandpa':
-        baseChips += Math.round(20 * starBonus);
-        world.enemyProjectiles = world.enemyProjectiles.filter((ep) => dist(ep, centroid) > 240);
+      }
+      case 'grandpa': {
+        const clearR = Math.round(240 * diaryCrossRange);
+        const freezeR = Math.round(265 * diaryCrossRange);
+        baseChips += Math.round(20 * starBonus * watchCrossBoost);
+        world.enemyProjectiles = world.enemyProjectiles.filter((ep) => dist(ep, centroid) > clearR);
         for (const e of world.enemies) {
-          if (e.hp > 0 && dist(e, centroid) < 265) {
+          if (e.hp > 0 && dist(e, centroid) < freezeR) {
             e.frozenTimer = Math.max(e.frozenTimer, 1.6 * starBonus);
           }
         }
         break;
+      }
       case 'postman':
-        world.ghostSpeedTimer = Math.max(world.ghostSpeedTimer, 1.6 * starBonus);
+        world.ghostSpeedTimer = Math.max(world.ghostSpeedTimer, 1.6 * starBonus * diaryCrossRange);
         applySparkCount += 1;
-        additiveBonus += 0.16 * starBonus;
+        additiveBonus += 0.16 * starBonus * watchCrossBoost;
         break;
       case 'forester':
         armorPierce += 1;
@@ -1297,10 +1528,16 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
   }
 
   const frostDur = frostRank >= 3 ? 2.0 : frostRank === 2 ? 1.5 : 1.1;
+  let hitChilledTarget = false;
+  const hasSculptorSlow = world.knots.some((k) => k.companionId === 'sculptor');
   for (const e of targets) {
     if (e.hp <= 0) continue;
+    if (e.frozenTimer > 0 || hasSculptorSlow) hitChilledTarget = true;
     if (applyPaintToTargets) e.paintMarked = true;
-    if (applyChillToTargets) e.frozenTimer = Math.max(e.frozenTimer, frostDur);
+    if (applyChillToTargets) {
+      e.frozenTimer = Math.max(e.frozenTimer, frostDur);
+      hitChilledTarget = true;
+    }
 
     let extraBurnDetonate = 0;
     if (emberRank > 0 && e.burnTimer > 0) {
@@ -1311,7 +1548,7 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
       addPopup(world, e.x, e.y - 20, `余烬融爆 +${extraBurnDetonate}`, '#ff6b35', 0.92);
     }
     if (applyBurnToTargets) {
-      applyBurn(e, 4.0, emberRank >= 2 ? 32 : 24);
+      applyBurn(e, 4.0, (emberRank >= 2 ? 32 : 24) + extraBurnPower);
     }
 
     const beforeHp = e.hp;
@@ -1326,11 +1563,51 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     if (beforeHp > 0 && e.hp <= 0) killCount++;
   }
 
+  // 双色织鸣 #5【雪崩引力】（重击 + 广域）：235px 向心强力聚拢并震晕内圈 150px 敌人 0.85s！
+  if (world.activeDuos.includes('avalanche_gravity') && enemyCount > 0) {
+    pushShockwave(world, {
+      x: centroid.x,
+      y: centroid.y,
+      radius: 215,
+      maxRadius: 28,
+      color: '#f4b942',
+      life: 0.34,
+      maxLife: 0.34,
+    });
+    for (const foe of world.enemies) {
+      if (foe.hp <= 0) continue;
+      const d = dist(foe, centroid);
+      if (d < 235) {
+        foe.vx += (centroid.x - foe.x) * 2.1;
+        foe.vy += (centroid.y - foe.y) * 2.1;
+        if (d < 150) {
+          foe.stunTimer = Math.max(foe.stunTimer ?? 0, 0.85);
+        }
+      }
+    }
+  }
+
+  // 双色织鸣 #6【碎冰重锤】（重击 + 寒霜）：命中冰冻/减速敌人炸裂 4 枚破甲冰刺，并返还随身主动技 25% CD！
+  if (world.activeDuos.includes('shatter_hammer') && hitChilledTarget && enemyCount > 0) {
+    fireHomingBolts(world, centroid, 4, Math.round(32 * procCoeff), '#64dfdf', 0.85, {
+      pierce: 2,
+    });
+    if (world.activeCds) {
+      for (const ksKey of Object.keys(world.activeCds) as KeepsakeId[]) {
+        if (world.activeCds[ksKey] > 0) {
+          world.activeCds[ksKey] = Math.max(0, world.activeCds[ksKey] * 0.75);
+        }
+      }
+    }
+    addPopup(world, centroid.x, centroid.y - 26, '碎冰重锤 ★ 破甲回流', '#64dfdf', 1.0);
+  }
+
   // 【回响双结】改件：按银/金/棱彩三阶触发更强延迟副震 + 额外破甲 + 棱彩聚怪！
   const echoRank = world.getRelicRank('echo_knot');
   if (echoRank > 0 && enemyCount > 0) {
     const echoRatio = echoRank >= 3 ? 0.72 : echoRank === 2 ? 0.52 : 0.38;
     const echoR = echoRank >= 3 ? 205 : echoRank === 2 ? 170 : isSlam ? 150 : 140;
+    if (world.delayedEchoes.length >= CAPS.DELAYED_ECHOES) world.delayedEchoes.shift();
     world.delayedEchoes.push({
       x: centroid.x,
       y: centroid.y,
@@ -1347,9 +1624,25 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
 
   if (killCount > 0 && world.tutorialStep === 0) world.tutorialStep = 1;
 
-  if (world.isFinale && (enemyCount > 0 || area > 22000 || isSlam || isRecall)) {
-    const bossHit = Math.min(180, Math.round(finalDamage * 0.36));
-    world.bossHp = Math.max(10, world.bossHp - bossHit);
+  // 终局防空圈白嫖：必须命中场上敌军传导伤害，或直接贴近山顶北侧永冬圣像核心投影域（y <= 255）才削减 Boss！
+  if (world.isFinale) {
+    const hitsNorthBossZone =
+      centroid.y <= 255 || polygon.some((pt) => pt.y <= 235);
+    if (hitsNorthBossZone) {
+      const directHit = Math.min(220, Math.round(finalDamage * 0.42));
+      if (world.damageFinaleBoss) {
+        world.damageFinaleBoss(directHit, { armorPierce: isLoop || isSlam ? 1 : 0 });
+      } else {
+        world.bossHp = Math.max(0, world.bossHp - directHit);
+      }
+    } else if (enemyCount > 0) {
+      const conduitHit = Math.min(165, Math.round(finalDamage * 0.26 + enemyCount * 14));
+      if (world.damageFinaleBoss) {
+        world.damageFinaleBoss(conduitHit, { armorPierce: 0 });
+      } else {
+        world.bossHp = Math.max(0, world.bossHp - conduitHit);
+      }
+    }
   }
 
   pushPaintedZone(world, {
@@ -1364,22 +1657,52 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
   });
 
   const isMega = finalDamage >= 200 || enemyCount >= 4 || campfireBoosted;
-  world.hitstopTimer = isMega ? 0.042 : 0.022;
-  world.shakeMag = Math.min(12, 3.6 + enemyCount * 0.9 + (campfireBoosted ? 2.2 : 0));
+  world.hitstopTimer = isMega ? 0.048 : 0.024;
+  world.shakeMag = Math.min(13, 4.0 + enemyCount * 0.95 + (campfireBoosted ? 2.4 : 0));
   sound.playLoopSnap(
     world.knots.length,
     isMega,
     world.knots.map((k) => k.companionId)
   );
-  spawnParticles(
-    world,
-    centroid.x,
-    centroid.y,
-    isFireZone ? '#ff9f1c' : isRecall ? '#00f5d4' : isSlam ? '#ffd166' : '#ff5d8f',
-    isMega ? 20 : 12,
-    205,
-    5.0
-  );
+  const burstCol = isFireZone ? '#ff9f1c' : isRecall ? '#00f5d4' : isSlam ? '#ffd166' : '#ff5d8f';
+  pushShockwave(world, {
+    x: centroid.x,
+    y: centroid.y,
+    radius: 18,
+    maxRadius: isMega ? 175 : 118,
+    color: burstCol,
+    life: isMega ? 0.36 : 0.26,
+    maxLife: isMega ? 0.36 : 0.26,
+  });
+  spawnStyledParticles(world.particles, CAPS.PARTICLES, centroid.x, centroid.y, {
+    color: burstCol,
+    coreColor: '#fffdf5',
+    count: isMega ? 18 : 10,
+    speed: isMega ? 275 : 210,
+    size: isMega ? 6.2 : 4.8,
+    shape: 'spark',
+  });
+  spawnStyledParticles(world.particles, CAPS.PARTICLES, centroid.x, centroid.y, {
+    color: '#ffd166',
+    count: isMega ? 8 : 4,
+    speed: 175,
+    size: isMega ? 6 : 4.5,
+    shape: 'star',
+  });
+  if (world.impactLines && (isMega || enemyCount >= 2 || opts.isWeaveSnap || opts.wallSlamCount)) {
+    spawnImpactLines(
+      world.impactLines,
+      centroid.x,
+      centroid.y,
+      isMega ? '#ffd166' : burstCol,
+      isMega ? 12 : 7,
+      isMega ? 28 : 18,
+      isMega ? 86 : 54
+    );
+  }
+  if (isMega) {
+    world.triggerImpactFlash?.(isFireZone ? '#ff9f1c' : '#ffd166', 0.16);
+  }
 
   addPopup(
     world,

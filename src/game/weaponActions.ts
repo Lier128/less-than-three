@@ -5,9 +5,11 @@ import {
   detectSlideLoopClosure,
   dist,
   distToSegment,
+  normalizeAngleDiff,
   pointInPolygon,
 } from '../math/loopGeometry';
 import { getPlayerSpoolAnchor } from '../render/topDownSprites';
+import { spawnImpactLines, spawnStyledParticles } from '../render/vfxRenderer';
 import { Enemy, Vec2 } from '../types';
 import {
   CAPS,
@@ -16,6 +18,7 @@ import {
   addSparkStacks,
   applyBurn,
   applyDamageToEnemy,
+  emitKillThreadGrowth,
   executeSynergyBurst,
   fireHomingBolts,
   pushShockwave,
@@ -121,12 +124,23 @@ export function triggerLoopWeaveSlide(
       x: world.player.x,
       y: world.player.y,
       radius: 12,
-      maxRadius: 68,
+      maxRadius: 78,
       color: '#ffd166',
-      life: 0.26,
-      maxLife: 0.26,
+      life: 0.28,
+      maxLife: 0.28,
     });
-    spawnParticles(world, world.player.x, world.player.y, '#ffd166', 12, 175, 4.4);
+    spawnStyledParticles(world.particles, CAPS.PARTICLES, world.player.x, world.player.y, {
+      color: '#ffd166',
+      coreColor: '#ffffff',
+      count: 14,
+      speed: 220,
+      size: 5.5,
+      shape: 'spark',
+    });
+    if (world.impactLines) {
+      spawnImpactLines(world.impactLines, world.player.x, world.player.y, '#ffd166', 8, 16, 52);
+    }
+    world.triggerPlayerRecoil?.(Math.cos(preview.angle) * 5, Math.sin(preview.angle) * 5, -0.2);
     sound.playDash();
 
     const hitCount = resolveClosedLoop(world, preview.closedLoop, false, true);
@@ -178,6 +192,21 @@ export function resolveTautFistJab(world: LoopWorldContext): void {
   });
 
   sound.playGraze();
+  world.fistPunchSide = (world.fistPunchSide ?? 1) === 1 ? -1 : 1;
+  world.fistPunchHeavy = false;
+  world.fistPunchDuration = 0.2;
+  world.fistPunchAnimTimer = 0.2;
+  world.fistPunchAngle = ang;
+  world.triggerPlayerRecoil?.(Math.cos(ang) * 6, Math.sin(ang) * 6, 0.14);
+  spawnStyledParticles(world.particles, CAPS.PARTICLES, world.player.x + Math.cos(ang) * 22, world.player.y + Math.sin(ang) * 22, {
+    color: '#ff9f1c',
+    count: 6,
+    speed: 190,
+    size: 4.5,
+    shape: 'spark',
+    dirAngle: ang,
+    spread: 1.0,
+  });
   const hasLantern = world.knots.some((k) => k.keepsakeId === 'lantern') || world.relics.has('ember_thread');
   const hasPalette = world.knots.some((k) => k.keepsakeId === 'palette') || world.relics.has('prism_canvas');
   const hasSpark = world.knots.some((k) => k.keepsakeId === 'pen') || world.relics.has('volt_spool');
@@ -188,9 +217,7 @@ export function resolveTautFistJab(world: LoopWorldContext): void {
     const d = dist(e, world.player);
     if (d > radius + e.radius) continue;
     const toAng = Math.atan2(e.y - world.player.y, e.x - world.player.x);
-    let diff = toAng - ang;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
+    const diff = normalizeAngleDiff(toAng, ang);
     if (Math.abs(diff) > arcSpan * 0.55 && (d > 24 || Math.abs(diff) > Math.PI * 0.5)) continue;
 
     hits++;
@@ -232,6 +259,11 @@ export function resolveTautFistHeavySlam(
   world.playerAngle = ang;
   world.playerVel.x = Math.cos(ang);
   world.playerVel.y = Math.sin(ang);
+  world.fistPunchHeavy = true;
+  world.fistPunchDuration = 0.28;
+  world.fistPunchAnimTimer = 0.28;
+  world.fistPunchAngle = ang;
+  world.triggerPlayerRecoil?.(Math.cos(ang) * 10, Math.sin(ang) * 10, 0.24);
   // 严控无敌帧：仅覆盖极短突进瞬间（0.09s），落地后不白送无敌泡泡！
   world.dashTimer = Math.max(world.dashTimer, isLightningFlash ? 0.16 : 0.09);
 
@@ -258,9 +290,7 @@ export function resolveTautFistHeavySlam(
     const d = dist(pt, world.player);
     if (d > radius + extraR) return false;
     const toAng = Math.atan2(pt.y - world.player.y, pt.x - world.player.x);
-    let diff = toAng - ang;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
+    const diff = normalizeAngleDiff(toAng, ang);
     if (Math.abs(diff) <= arcSpan * 0.55) return true;
     return d <= 22 && Math.abs(diff) <= Math.PI * 0.5;
   };
@@ -519,7 +549,18 @@ export function fireShuttleNeedle(world: LoopWorldContext): boolean {
   });
 
   sound.playDash();
-  spawnParticles(world, spool.x, spool.y, '#ffd166', 5, 110, 3.2);
+  const fireAng = Math.atan2(dy, dx);
+  world.triggerPlayerRecoil?.(-Math.cos(fireAng) * 6, -Math.sin(fireAng) * 6, -0.12);
+  spawnStyledParticles(world.particles, CAPS.PARTICLES, spool.x, spool.y, {
+    color: '#ffd166',
+    coreColor: '#ffffff',
+    count: 6,
+    speed: 210,
+    size: 4.6,
+    shape: 'spark',
+    dirAngle: fireAng,
+    spread: 0.75,
+  });
   world.onHudDirty?.();
   return true;
 }
@@ -613,6 +654,7 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
           applyBurn(e, 2.0, 18);
           if (loomRank >= 2) e.paintMarked = true;
           e.hp -= wireDps * dt;
+          if (e.hp <= 0) emitKillThreadGrowth(world, e);
         }
       }
       if (loomRank >= 3 && world.enemyProjectiles.length > 0) {
@@ -632,6 +674,15 @@ export function recallShuttleNeedles(world: LoopWorldContext, isLightningBoost =
   const spool = getPlayerSpoolAnchor(world.player, world.playerVel);
   const needles = [...world.tetheredNeedles];
   world.tetheredNeedles = [];
+  world.triggerPlayerRecoil?.(-world.playerVel.x * 8, -world.playerVel.y * 8, -0.18);
+  spawnStyledParticles(world.particles, CAPS.PARTICLES, spool.x, spool.y, {
+    color: '#00f5d4',
+    coreColor: '#ffffff',
+    count: 10,
+    speed: 210,
+    size: 5,
+    shape: 'spark',
+  });
 
   let cx = spool.x;
   let cy = spool.y;

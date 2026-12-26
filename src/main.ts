@@ -1,4 +1,5 @@
 import { sound } from './audio/soundEngine';
+import { createEnemyFromSpec } from './game/enemyBehaviors';
 import { GameWorld } from './game/gameWorld';
 import { preloadAllAssets } from './render/assets';
 import { CanvasRenderer } from './render/canvasRenderer';
@@ -7,6 +8,29 @@ import './styles/modals.css';
 import { HudController } from './ui/hud';
 
 async function bootstrap(): Promise<void> {
+  // 旧版浏览器/WebView 兜底 roundRect polyfill，避免运行时抛 TypeError 导致闪退
+  if (
+    typeof CanvasRenderingContext2D !== 'undefined' &&
+    typeof CanvasRenderingContext2D.prototype.roundRect !== 'function'
+  ) {
+    CanvasRenderingContext2D.prototype.roundRect = function (
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      radii?: number | DOMPointInit | Iterable<number | DOMPointInit>
+    ) {
+      const rVal = typeof radii === 'number' ? radii : 0;
+      const r = Math.max(0, Math.min(rVal, Math.abs(w) / 2, Math.abs(h) / 2));
+      this.moveTo(x + r, y);
+      this.arcTo(x + w, y, x + w, y + h, r);
+      this.arcTo(x + w, y + h, x, y + h, r);
+      this.arcTo(x, y + h, x, y, r);
+      this.arcTo(x, y, x + w, y, r);
+      this.closePath();
+    };
+  }
+
   const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
   const hudRoot = document.getElementById('hud-root') as HTMLElement;
 
@@ -52,6 +76,105 @@ async function bootstrap(): Promise<void> {
       }
       world.phase = 'draft';
       world.onHudDirty?.();
+    } else if (preview === 'weapon_fist' || preview === 'weapon_fist_charge') {
+      world.startNewRun(false, 'taut_fist');
+      world.beginWave(1);
+      world.enemies = [];
+      world.spawnTelegraphs = [];
+      world.player = { x: 640, y: 360 };
+      world.mousePos = { x: 820, y: 340 };
+      world.playerAngle = -0.1;
+      if (preview === 'weapon_fist_charge') {
+        world.isChargingFist = true;
+        world.fistChargeTime = world.fistChargeMaxHold;
+        world.fistAimAngle = -0.1;
+      }
+    } else if (preview === 'weapon_shuttle') {
+      world.startNewRun(false, 'shuttle_needle');
+      world.addRelic('five_needle_loom', 'gold');
+      world.beginWave(1);
+      world.enemies = [];
+      world.spawnTelegraphs = [];
+      world.player = { x: 640, y: 360 };
+      world.mousePos = { x: 860, y: 310 };
+      world.tetheredNeedles = [
+        {
+          id: 991,
+          x: 820,
+          y: 280,
+          vx: 1,
+          vy: -0.45,
+          state: 'pinned',
+          pinnedEnemyId: null,
+          pinnedVillagerId: null,
+          pinnedOffsetX: 0,
+          pinnedOffsetY: 0,
+          distTraveled: 195,
+          maxDist: 520,
+          hitEnemyIds: [],
+          life: 8.5,
+        },
+        {
+          id: 992,
+          x: 795,
+          y: 445,
+          vx: 1,
+          vy: 0.55,
+          state: 'pinned',
+          pinnedEnemyId: null,
+          pinnedVillagerId: null,
+          pinnedOffsetX: 0,
+          pinnedOffsetY: 0,
+          distTraveled: 175,
+          maxDist: 520,
+          hitEnemyIds: [],
+          life: 8.5,
+        },
+      ];
+    } else if (preview === 'weapon_scarf') {
+      world.startNewRun(false, 'loop_scarf');
+      world.beginWave(1);
+      world.enemies = [];
+      world.spawnTelegraphs = [];
+      world.player = { x: 640, y: 360 };
+      world.mousePos = { x: 760, y: 360 };
+      world.trail = [];
+      for (let i = 0; i <= 26; i++) {
+        const a = Math.PI * 0.2 + (i / 26) * Math.PI * 1.35;
+        world.trail.push({ x: 540 + Math.cos(a) * 105, y: 360 + Math.sin(a) * 85 });
+      }
+    } else if (preview === 'stage1') {
+      world.startNewRun(false);
+      world.beginWave(1);
+      world.waveTimer = 20;
+    } else if (preview === 'roster_turns') {
+      world.startNewRun(false);
+      world.beginWave(5);
+      world.waveTimer = 99;
+      world.player = { x: 640, y: 360 };
+      world.playerAngle = Math.PI / 2;
+      // 展示 6 个新补全 3×2 多朝向精灵表的 Boss/小怪：上方朝下(正面)、左右朝中(左/右侧面)、下方朝上(背面)
+      world.enemies = [
+        createEnemyFromSpec(901, 'avalanche_warden', 480, 180, 5, 1),
+        createEnemyFromSpec(902, 'avalanche_warden', 800, 540, 5, 1),
+        createEnemyFromSpec(903, 'avalanche_warden', 320, 360, 5, 1),
+        createEnemyFromSpec(904, 'pendulum_golem', 560, 210, 4, 1),
+        createEnemyFromSpec(905, 'pendulum_golem', 920, 360, 4, 1),
+        createEnemyFromSpec(906, 'pendulum_golem', 560, 520, 4, 1),
+        createEnemyFromSpec(907, 'mirror_husk', 680, 200, 5, 1),
+        createEnemyFromSpec(908, 'mirror_husk', 440, 360, 5, 1),
+        createEnemyFromSpec(909, 'mirror_husk', 680, 520, 5, 1),
+        createEnemyFromSpec(910, 'storm_herald', 800, 200, 5, 1),
+        createEnemyFromSpec(911, 'storm_herald', 840, 360, 5, 1),
+        createEnemyFromSpec(912, 'ice_skater_wraith', 390, 220, 3, 1),
+        createEnemyFromSpec(913, 'ice_skater_wraith', 960, 260, 3, 1),
+        createEnemyFromSpec(914, 'snow_roller', 430, 510, 1, 1),
+        createEnemyFromSpec(915, 'snow_roller', 960, 460, 1, 1),
+        createEnemyFromSpec(916, 'snow_roller', 260, 460, 1, 1),
+      ];
+      for (const foe of world.enemies) {
+        foe.facingAngle = Math.atan2(world.player.y - foe.y, world.player.x - foe.x);
+      }
     } else if (preview === 'stage2') {
       world.startNewRun(false);
       world.knots.push({ uid: 'p1', companionId: 'match_girl', keepsakeId: 'lantern', stars: 1, pulseTimer: 0, autoFireCd: 0.4 });
@@ -85,13 +208,39 @@ async function bootstrap(): Promise<void> {
     } else if (preview === 'finale') {
       world.startNewRun(true);
       world.beginWave(world.maxWaves + 1);
+    } else if (preview === 'finale_enraged') {
+      world.startNewRun(true);
+      world.beginWave(world.maxWaves + 1);
+      world.damageFinaleBoss(1300, { bypassArmor: true });
+      world.finaleBoss.action = 'beam_sweep';
+      world.finaleBoss.actionDuration = 1.65;
+      world.finaleBoss.actionTimer = 1.05;
+      world.finaleBoss.beam = {
+        originX: 640,
+        originY: 202,
+        angle: Math.PI * 0.42,
+        startAngle: Math.PI * 0.2,
+        endAngle: Math.PI * 0.8,
+        chargeTimer: 0,
+        maxCharge: 1.35,
+        sweepTimer: 1.05,
+        maxSweep: 1.65,
+        width: 34,
+        hitCooldown: 0,
+      };
+      world.player = { x: 460, y: 420 };
+      world.triggerDash();
     }
   }
 
   const updateMousePos = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect();
-    world.mousePos.x = ((clientX - rect.left) / rect.width) * 1280;
-    world.mousePos.y = ((clientY - rect.top) / rect.height) * 720;
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const mx = ((clientX - rect.left) / rect.width) * 1280;
+    const my = ((clientY - rect.top) / rect.height) * 720;
+    if (!Number.isFinite(mx) || !Number.isFinite(my)) return;
+    world.mousePos.x = Math.max(0, Math.min(1280, mx));
+    world.mousePos.y = Math.max(0, Math.min(720, my));
   };
 
   window.addEventListener('mousemove', (e) => updateMousePos(e.clientX, e.clientY));
@@ -151,19 +300,35 @@ async function bootstrap(): Promise<void> {
   let lastTime = performance.now();
   let clockAccum = 0;
 
-  const loop = (now: number) => {
-    const dt = (now - lastTime) / 1000;
-    lastTime = now;
-
-    world.update(dt);
-    renderer.render(world, now / 1000);
-
-    clockAccum += dt;
-    if (clockAccum >= 0.15) {
-      clockAccum = 0;
-      hud.tickClockOnly();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      lastTime = performance.now();
+    } else {
+      world.cancelDashCharge();
+      world.mouseRightDown = false;
+      world.keys.clear();
     }
+  });
+
+  const loop = (now: number) => {
+    // 前置调度下一帧 + try/catch 护栏，避免偶发单帧异常导致整局彻底卡死/闪退
     requestAnimationFrame(loop);
+    const rawDt = (now - lastTime) / 1000;
+    lastTime = now;
+    const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(0.05, rawDt)) : 0;
+
+    try {
+      world.update(dt);
+      renderer.render(world, now / 1000);
+
+      clockAccum += dt;
+      if (clockAccum >= 0.15) {
+        clockAccum = 0;
+        hud.tickClockOnly();
+      }
+    } catch (err) {
+      console.error('[WEIPAI] Frame error recovered:', err);
+    }
   };
 
   requestAnimationFrame(loop);

@@ -13,6 +13,7 @@ import {
   KEEPSAKE_MAP,
   maskTextWithLovePreserved,
 } from '../data/roguelikeData';
+import { describeKnotBond } from '../data/knotSynergy';
 import { GameWorld } from '../game/gameWorld';
 import { getMaxShuttlePins } from '../game/weaponActions';
 import { KeepsakeId, WeaponFormId, WeaveRelicId } from '../types';
@@ -31,96 +32,199 @@ export class HudController {
   private selectedKnotForSwap: number | null = null;
   private draftTab: DraftTabId = 'gift';
   private lastPhase = '';
+  private lastStructuralKey = '';
+
+  // 缓存高频局部刷新 DOM 引用，避免每 0.15s 执行 18 次 querySelector 与冗余 DOM 写操作
+  private domCache: {
+    timerEl: Element | null;
+    progressFill: HTMLElement | null;
+    subEl: Element | null;
+    spoolEl: Element | null;
+    shieldEl: HTMLElement | null;
+    logBox: HTMLElement | null;
+    logCode: Element | null;
+    logOverride: Element | null;
+    silkEl: HTMLElement | null;
+    dashPill: HTMLElement | null;
+    tapeEl: HTMLElement | null;
+    whisperEl: HTMLElement | null;
+    cdMasks: Partial<Record<KeepsakeId, HTMLElement | null>>;
+  } = {
+    timerEl: null,
+    progressFill: null,
+    subEl: null,
+    spoolEl: null,
+    shieldEl: null,
+    logBox: null,
+    logCode: null,
+    logOverride: null,
+    silkEl: null,
+    dashPill: null,
+    tapeEl: null,
+    whisperEl: null,
+    cdMasks: {},
+  };
 
   constructor(root: HTMLElement, world: GameWorld) {
     this.root = root;
     this.world = world;
-    this.world.onHudDirty = () => this.render();
+    this.world.onHudDirty = () => this.onWorldHudDirty();
     this.render();
+  }
+
+  private computeStructuralKey(): string {
+    const w = this.world;
+    const knotsSig = w.knots.map((k) => `${k.companionId}:${k.keepsakeId ?? ''}:${k.stars}`).join(',');
+    const ksSig = Array.from(w.bodyKeepsakes).join(',');
+    const relSig = Array.from(w.relics)
+      .map((r) => `${r}:${w.getRelicTier(r) ?? 's'}`)
+      .join(',');
+    const duoSig = w.activeDuos.join(',');
+    const draftSig =
+      w.phase === 'draft'
+        ? `${w.draftStep}|${this.draftTab}|${w.draftTier}|${w.draftRelicPicksLeft}|${w.draftRelicChoices.join(',')}|${w.draftCardRerolled.join(',')}|${w.workshopBoughtThisNight}|${w.currentDraftCompanion ?? ''}|${w.giftCeremony?.keepsakeId ?? ''}`
+        : '';
+    const finSig =
+      w.phase === 'finale_p2_knot' || w.phase === 'finale_p3_heart'
+        ? `${w.finaleP2Sub}|${w.finaleP3Sub}|${w.finaleReturnSpeaker?.name ?? ''}`
+        : '';
+    return `${w.phase}|${w.wave}|${w.stage.id}|${w.hearts}/${w.maxHearts}|${w.driedFlowers}|${w.weapon}|${w.overtimeBossLock ? 1 : 0}|${this.selectedKnotForSwap ?? -1}|${w.hasSenseActive('pen') ? 1 : 0}|${w.hasSenseActive('watch') ? 1 : 0}|${w.nightMemoryBanner?.text ?? ''}|${knotsSig}|${ksSig}|${relSig}|${duoSig}|${draftSig}|${finSig}`;
+  }
+
+  private onWorldHudDirty(): void {
+    const w = this.world;
+    // 战斗中若仅发生射针/收线/滑闪/护盾/冷却等高频数值变化（结构签名未变），仅做零重建就地刷新！
+    if (w.phase === 'playing' || w.phase === 'finale_p1') {
+      const nextKey = this.computeStructuralKey();
+      if (nextKey === this.lastStructuralKey) {
+        this.tickClockOnly();
+        return;
+      }
+    }
+    this.render();
+  }
+
+  private refreshDomCache(): void {
+    const cdMasks: Partial<Record<KeepsakeId, HTMLElement | null>> = {};
+    for (const ks of KEEPSAKES) {
+      cdMasks[ks.id] = this.root.querySelector(`#cd-mask-${ks.id}`) as HTMLElement | null;
+    }
+    const logBox = this.root.querySelector('#robot-terminal-box') as HTMLElement | null;
+    this.domCache = {
+      timerEl: this.root.querySelector('#clock-timer-val'),
+      progressFill: this.root.querySelector('#dawn-progress-fill') as HTMLElement | null,
+      subEl: this.root.querySelector('#clock-sub-val'),
+      spoolEl: this.root.querySelector('#live-spool-growth'),
+      shieldEl: this.root.querySelector('#yarn-shield-box') as HTMLElement | null,
+      logBox,
+      logCode: logBox?.querySelector('#robot-log-code') ?? null,
+      logOverride: logBox?.querySelector('#robot-log-override') ?? null,
+      silkEl: this.root.querySelector('#silk-immunity-box') as HTMLElement | null,
+      dashPill: this.root.querySelector('#dash-live-pill') as HTMLElement | null,
+      tapeEl: this.root.querySelector('#night-memory-tape') as HTMLElement | null,
+      whisperEl: this.root.querySelector('#opening-whisper-bar') as HTMLElement | null,
+      cdMasks,
+    };
   }
 
   public tickClockOnly(): void {
     const w = this.world;
+    const c = this.domCache;
 
-    const timerEl = this.root.querySelector('#clock-timer-val');
-    if (timerEl) {
+    if (c.timerEl) {
+      let txt = '';
+      let isOvertime = false;
       if (w.phase === 'finale_p2_knot') {
-        timerEl.textContent =
+        txt =
           w.finaleP2Sub === 'await_uninstall_hold'
             ? '长按卸载 <3 核心'
             : w.playerFrozenStatue
             ? 'UNIT-143 已关机'
             : '绕她织完最后圆环';
       } else if (w.phase === 'finale_p3_heart') {
-        timerEl.textContent =
+        txt =
           w.finaleP3Sub === 'player_weave_heart'
             ? '亲手画出全屏 <3'
             : w.finaleP3Sub === 'heart_decode'
             ? '我 爱 你 <3'
             : '众爱归流 · 复苏';
+      } else if (w.phase === 'finale_p1') {
+        const pct = Math.max(0, Math.ceil((w.bossHp / Math.max(1, w.bossMaxHp)) * 100));
+        txt = this.maskText(
+          w.finaleBoss.phase === 2 ? `二阶段暴走 · 圣像 ${pct}%` : `击破永冬圣像 · ${pct}%`
+        );
+        isOvertime = w.finaleBoss.phase === 2;
       } else if (w.overtimeBossLock) {
-        timerEl.textContent = '极夜加时 · 击败巨兽';
-        timerEl.classList.add('overtime');
+        txt = this.maskText('极夜加时 · 击败巨兽');
+        isOvertime = true;
+      } else if (!w.hasSenseActive('watch')) {
+        // 卸载 [5] 金色怀表：真实失去时间流逝读秒感！
+        txt = this.maskText('距破晓 ??s');
       } else {
-        timerEl.textContent = `距破晓 ${Math.max(0, Math.ceil(w.waveTimer))}s`;
-        timerEl.classList.remove('overtime');
+        txt = this.maskText(`距破晓 ${Math.max(0, Math.ceil(w.waveTimer))}s`);
       }
+      if (c.timerEl.textContent !== txt) c.timerEl.textContent = txt;
+      c.timerEl.classList.toggle('overtime', isOvertime);
     }
 
-    const progressFill = this.root.querySelector('#dawn-progress-fill') as HTMLElement | null;
-    if (progressFill) {
+    if (c.progressFill) {
       const ratio =
         w.phase === 'finale_p3_heart'
           ? 1
           : w.phase === 'finale_p2_knot'
           ? 0.94
+          : w.phase === 'finale_p1'
+          ? Math.min(1, Math.max(0, 1 - w.bossHp / Math.max(1, w.bossMaxHp)))
           : Math.min(1, Math.max(0, 1 - w.waveTimer / Math.max(1, w.waveDuration)));
-      progressFill.style.transform = `scaleX(${ratio.toFixed(3)})`;
+      const nextTransform = `scaleX(${ratio.toFixed(3)})`;
+      if (c.progressFill.style.transform !== nextTransform) {
+        c.progressFill.style.transform = nextTransform;
+      }
     }
 
-    const subEl = this.root.querySelector('#clock-sub-val');
-    if (subEl) {
+    if (c.subEl) {
       const comboTxt = w.comboCount >= 2 ? ` · 连环 ×${w.comboCount}` : '';
-      subEl.textContent = `驱散 ${w.totalKills}${comboTxt}`;
+      const txt = `驱散 ${w.totalKills}${comboTxt}`;
+      if (c.subEl.textContent !== txt) c.subEl.textContent = txt;
     }
 
-    const spoolEl = this.root.querySelector('#live-spool-growth');
-    if (spoolEl) {
+    if (c.spoolEl) {
+      let txt = '';
       if (w.weapon === 'loop_scarf' || w.usesScarf) {
         const slideState =
           w.weaveSlideCd > 0.08 ? `织步 ${w.weaveSlideCd.toFixed(1)}s` : '织步就绪';
-        spoolEl.textContent = `${w.getMaxScarfLength()}px · ${slideState}`;
+        txt = `${w.getMaxScarfLength()}px · ${slideState}`;
       } else if (w.weapon === 'taut_fist') {
         if (w.isChargingFist) {
           const pct = Math.round(
             Math.min(1, w.fistChargeTime / Math.max(0.1, w.fistChargeMaxHold)) * 100
           );
-          spoolEl.textContent = pct >= 100 ? '★ 满蓄重拳！松手' : `拉弦蓄力 ${pct}%`;
+          txt = pct >= 100 ? '★ 满蓄重拳！松手' : `拉弦蓄力 ${pct}%`;
         } else {
-          spoolEl.textContent = w.fistAttackCd > 0.08 ? `收拳 ${w.fistAttackCd.toFixed(1)}s` : '按住左键蓄力';
+          txt = w.fistAttackCd > 0.08 ? `收拳 ${w.fistAttackCd.toFixed(1)}s` : '按住左键蓄力';
         }
       } else {
         const maxPins = getMaxShuttlePins(w);
-        spoolEl.textContent =
+        txt =
           w.tetheredNeedles.length > 0
             ? `针 ${w.tetheredNeedles.length}/${maxPins} · 右键收线`
             : `WASD · 针 0/${maxPins}`;
       }
+      if (c.spoolEl.textContent !== txt) c.spoolEl.textContent = txt;
     }
 
-    const shieldEl = this.root.querySelector('#yarn-shield-box') as HTMLElement | null;
-    if (shieldEl) {
+    if (c.shieldEl) {
       if (w.yarnShieldTimer > 0.05) {
-        shieldEl.style.display = 'flex';
-        shieldEl.textContent = `织绒护盾 ${w.yarnShieldTimer.toFixed(1)}s`;
-      } else {
-        shieldEl.style.display = 'none';
+        if (c.shieldEl.style.display !== 'flex') c.shieldEl.style.display = 'flex';
+        const txt = `织绒护盾 ${w.yarnShieldTimer.toFixed(1)}s`;
+        if (c.shieldEl.textContent !== txt) c.shieldEl.textContent = txt;
+      } else if (c.shieldEl.style.display !== 'none') {
+        c.shieldEl.style.display = 'none';
       }
     }
 
     // 复古黄铜发条打字纸带（悬停底部信物时优雅退让，零重叠！）
-    const logBox = this.root.querySelector('#robot-terminal-box') as HTMLElement | null;
-    if (logBox) {
+    if (c.logBox) {
       const latest = w.systemLogs[w.systemLogs.length - 1];
       if (
         latest &&
@@ -132,50 +236,72 @@ export class HudController {
         !(w.phase === 'finale_p2_knot' && w.finaleP2Sub !== 'shrinking') &&
         !(w.phase === 'finale_p3_heart' && w.finaleReturnSpeaker)
       ) {
-        logBox.style.display = 'flex';
-        logBox.style.opacity = `${Math.min(1, latest.life / 0.8).toFixed(2)}`;
-        logBox.className = `brass-ticker-strip ${latest.tone}`;
-        const codeEl = logBox.querySelector('#robot-log-code');
-        const ovEl = logBox.querySelector('#robot-log-override');
-        if (codeEl) codeEl.textContent = this.maskText(latest.codeLine);
-        if (ovEl) ovEl.textContent = latest.overrideLine ? this.maskText(latest.overrideLine) : '';
-      } else {
-        logBox.style.display = 'none';
+        if (c.logBox.style.display !== 'flex') c.logBox.style.display = 'flex';
+        const op = Math.min(1, latest.life / 0.8).toFixed(2);
+        if (c.logBox.style.opacity !== op) c.logBox.style.opacity = op;
+        const cls = `brass-ticker-strip ${latest.tone}`;
+        if (c.logBox.className !== cls) c.logBox.className = cls;
+        const codeTxt = this.maskText(latest.codeLine);
+        const ovTxt = latest.overrideLine ? this.maskText(latest.overrideLine) : '';
+        if (c.logCode && c.logCode.textContent !== codeTxt) c.logCode.textContent = codeTxt;
+        if (c.logOverride && c.logOverride.textContent !== ovTxt) c.logOverride.textContent = ovTxt;
+      } else if (c.logBox.style.display !== 'none') {
+        c.logBox.style.display = 'none';
       }
     }
 
-    const silkEl = this.root.querySelector('#silk-immunity-box') as HTMLElement | null;
-    if (silkEl) {
+    if (c.silkEl) {
       if (w.yarnCutImmunityTimer > 0) {
-        silkEl.style.display = 'flex';
-        silkEl.textContent = `金丝护线 ${w.yarnCutImmunityTimer.toFixed(1)}s`;
-      } else {
-        silkEl.style.display = 'none';
+        if (c.silkEl.style.display !== 'flex') c.silkEl.style.display = 'flex';
+        const txt = `金丝护线 ${w.yarnCutImmunityTimer.toFixed(1)}s`;
+        if (c.silkEl.textContent !== txt) c.silkEl.textContent = txt;
+      } else if (c.silkEl.style.display !== 'none') {
+        c.silkEl.style.display = 'none';
       }
     }
 
-    const dashPill = this.root.querySelector('#dash-live-pill') as HTMLElement | null;
-    if (dashPill) {
-      dashPill.classList.remove('charging', 'invincible');
+    if (c.dashPill) {
+      let show = false;
+      let txt = '';
+      let cls = 'dash-live-pill';
       if (w.chargeDashTimer > 0) {
-        dashPill.style.display = 'flex';
-        dashPill.classList.add('invincible');
-        dashPill.textContent = '破阵无敌冲锋！';
+        show = true;
+        cls = 'dash-live-pill invincible';
+        txt = '破阵无敌冲锋！';
       } else if (w.chargeRatio > 0) {
-        dashPill.style.display = 'flex';
-        dashPill.classList.add('charging');
+        show = true;
+        cls = 'dash-live-pill charging';
         const pct = Math.round(w.chargeRatio * 100);
-        dashPill.textContent = pct >= 100 ? '满蓄！松开冲锋' : `蓄力 ${pct}%`;
+        txt = pct >= 100 ? '满蓄！松开冲锋' : `蓄力 ${pct}%`;
       } else if (w.dashCd > 0.08) {
-        dashPill.style.display = 'flex';
-        dashPill.textContent = `轻跃 ${w.dashCd.toFixed(1)}s`;
-      } else {
-        dashPill.style.display = 'none';
+        show = true;
+        txt = `轻跃 ${w.dashCd.toFixed(1)}s`;
+      }
+      if (show) {
+        if (c.dashPill.style.display !== 'flex') c.dashPill.style.display = 'flex';
+        if (c.dashPill.className !== cls) c.dashPill.className = cls;
+        if (c.dashPill.textContent !== txt) c.dashPill.textContent = txt;
+      } else if (c.dashPill.style.display !== 'none') {
+        c.dashPill.style.display = 'none';
       }
     }
 
-    const whisperEl = this.root.querySelector('#opening-whisper-bar') as HTMLElement | null;
-    if (whisperEl) {
+    if (c.tapeEl) {
+      if (
+        w.nightMemoryBanner &&
+        (w.phase === 'playing' || w.phase === 'finale_p1') &&
+        w.systemLogs.length === 0 &&
+        !this.hoveredKeepsake
+      ) {
+        if (c.tapeEl.style.display !== 'flex') c.tapeEl.style.display = 'flex';
+        const fade = Math.min(1, w.nightMemoryBanner.timer / 0.8).toFixed(2);
+        if (c.tapeEl.style.opacity !== fade) c.tapeEl.style.opacity = fade;
+      } else if (c.tapeEl.style.display !== 'none') {
+        c.tapeEl.style.display = 'none';
+      }
+    }
+
+    if (c.whisperEl) {
       if (
         w.phase === 'playing' &&
         w.wave === 1 &&
@@ -183,21 +309,23 @@ export class HudController {
         w.systemLogs.length === 0 &&
         !this.hoveredKeepsake
       ) {
-        whisperEl.style.display = 'flex';
-        whisperEl.style.opacity = `${Math.min(1, w.openingWhisperTimer / 0.85).toFixed(2)}`;
-      } else {
-        whisperEl.style.display = 'none';
+        if (c.whisperEl.style.display !== 'flex') c.whisperEl.style.display = 'flex';
+        const op = Math.min(1, w.openingWhisperTimer / 0.85).toFixed(2);
+        if (c.whisperEl.style.opacity !== op) c.whisperEl.style.opacity = op;
+      } else if (c.whisperEl.style.display !== 'none') {
+        c.whisperEl.style.display = 'none';
       }
     }
 
     for (const ks of KEEPSAKES) {
-      const mask = this.root.querySelector(`#cd-mask-${ks.id}`) as HTMLElement | null;
+      const mask = c.cdMasks[ks.id];
       if (!mask) continue;
       const cd = w.activeCds[ks.id];
       if (w.bodyKeepsakes.has(ks.id) && cd > 0.05) {
-        mask.style.display = 'flex';
-        mask.textContent = `${cd.toFixed(1)}s`;
-      } else {
+        if (mask.style.display !== 'flex') mask.style.display = 'flex';
+        const txt = `${cd.toFixed(1)}s`;
+        if (mask.textContent !== txt) mask.textContent = txt;
+      } else if (mask.style.display !== 'none') {
         mask.style.display = 'none';
       }
     }
@@ -229,16 +357,18 @@ export class HudController {
       if (knot) {
         const comp = COMPANION_MAP[knot.companionId];
         const ks = knot.keepsakeId ? KEEPSAKE_MAP[knot.keepsakeId] : null;
+        const bond = ks ? describeKnotBond(knot.companionId, ks.id) : null;
         const isSelected = this.selectedKnotForSwap === i;
+        const pillLabel = bond ? bond.bondTitle.replace(/[【】]/g, '') : comp.shortStat;
         plaquesHtml += `
           <div class="talisman-plaque ${isSelected ? 'selected' : ''}" data-knot-idx="${i}"
-               title="${comp.name}：${comp.effectDesc}${ks ? ` | 已赠 ${ks.name}` : ''}">
+               title="${comp.name}：${comp.effectDesc}${bond && ks ? ` | ${ks.name} ${bond.detailDesc}` : ''}">
             <span class="talisman-rivet"></span>
-            <div class="talisman-icon-frame">${pxImg(comp.icon, 22)}</div>
+            <div class="talisman-icon-frame"><img class="talisman-char-img" src="${comp.spriteUrl}" width="26" height="26" alt="${comp.name}" /></div>
             <div class="talisman-meta">
-              <div class="talisman-name">${comp.name}</div>
+              <div class="talisman-name">${this.maskText(comp.name)}</div>
               <div class="talisman-stat-pill">
-                ${ks ? ks.knotModTitle.replace(/[【】]/g, '').split('·')[0] : comp.shortStat}
+                ${this.maskText(pillLabel)}
               </div>
             </div>
             ${
@@ -340,7 +470,7 @@ export class HudController {
         <div class="oak-panel status-badge">
           <div class="status-top-line">
             <div class="hearts-px-row" title="心灯生命 ${w.hearts}/${w.maxHearts}">${heartsHtml}</div>
-            <div class="flower-purse-badge" title="冬日干花：破晓通关(+1) · 每夜首只衔花精英(+1) · 守门小Boss(+2) · 高温救人(+1)。用于破晓单卡重随与篝火补给/天赋淬炼升阶">
+            <div class="flower-purse-badge" title="冬日干花：破晓通关(+1) · 每夜首只衔花精英(+1) · 守门小Boss(+2) · 高温救人(+1)。用于破晓织法单卡重随与篝火补给/织法淬炼升阶">
               ${pxImg('flower', 15)}<span>×${w.driedFlowers}</span>
             </div>
           </div>
@@ -383,14 +513,20 @@ export class HudController {
 
       <div class="oak-panel hud-top-right">
         <div class="stage-meta-line">
-          <span class="stage-name-txt">${w.isFinale ? '山顶天文台 · 终夜' : `第 ${w.wave} 夜 · ${w.stage.name}`}</span>
-          <span class="stage-tag-chip" title="${w.stage.mechanicHint}">${w.stage.shortTag}</span>
+          <span class="stage-name-txt">${this.maskText(w.isFinale ? '山顶天文台 · 终夜' : `第 ${w.wave} 夜 · ${w.stage.name}`)}</span>
+          <span class="stage-tag-chip" title="${w.stage.mechanicHint}">${this.maskText(w.stage.summitDistanceLabel)}</span>
         </div>
         <div class="clock-main-line">
           <span class="clock-timer ${w.overtimeBossLock ? 'overtime' : ''}" id="clock-timer-val">${
-            w.overtimeBossLock ? '极夜加时 · 击败巨兽' : `距破晓 ${Math.ceil(w.waveTimer)}s`
+            this.maskText(
+              w.overtimeBossLock
+                ? '极夜加时 · 击败巨兽'
+                : !w.hasSenseActive('watch')
+                ? '距破晓 ??s'
+                : `距破晓 ${Math.ceil(w.waveTimer)}s`
+            )
           }</span>
-          <span class="clock-sub" id="clock-sub-val">驱散 ${w.totalKills}</span>
+          <span class="clock-sub" id="clock-sub-val">${this.maskText(`驱散 ${w.totalKills}`)}</span>
         </div>
         <div class="dawn-progress-row" title="破晓进度${hasBossMarker ? '（琥珀刻度为小 Boss 登场节点）' : ''}">
           <div class="dawn-progress-track">
@@ -399,6 +535,17 @@ export class HudController {
           </div>
           <span class="stage-diff-stars" title="当夜险境等级">${stageStars}</span>
         </div>
+      </div>
+
+      <div class="night-memory-tape" id="night-memory-tape" style="display:${
+        w.nightMemoryBanner &&
+        (w.phase === 'playing' || w.phase === 'finale_p1') &&
+        w.systemLogs.length === 0
+          ? 'flex'
+          : 'none'
+      };">
+        ${pxImg('heart', 13)}
+        <span>${w.nightMemoryBanner ? this.maskText(w.nightMemoryBanner.text) : ''}</span>
       </div>
 
       <div class="opening-whisper-bar" id="opening-whisper-bar" style="display:${
@@ -423,6 +570,8 @@ export class HudController {
       ${buildModalHtml(w, this.draftTab, this.hoveredKeepsake)}
     `;
 
+    this.lastStructuralKey = this.computeStructuralKey();
+    this.refreshDomCache();
     this.bindEvents();
   }
 
@@ -527,7 +676,7 @@ export class HudController {
       });
     });
 
-    // 左上角已持有海克斯徽章悬停详情
+    // 左上角已习得红线织法徽章悬停详情
     this.root.querySelectorAll('[data-hud-relic]').forEach((el) => {
       const rId = el.getAttribute('data-hud-relic') as WeaveRelicId;
       el.addEventListener('mouseenter', () => {
@@ -543,7 +692,17 @@ export class HudController {
     });
 
     this.root.querySelector('#btn-leave-campfire')?.addEventListener('click', () => {
-      this.advanceAfterDraft();
+      if (w.currentDraftCompanion && w.bodyKeepsakes.size > 0) {
+        this.hoveredKeepsake = null;
+        this.selectedKnotForSwap = null;
+        w.startSkipFarewell(w.currentDraftCompanion);
+      } else {
+        this.advanceAfterDraft();
+      }
+    });
+
+    this.root.querySelector('#ceremony-continue-bar')?.addEventListener('click', () => {
+      w.finishDraftCeremonyNow();
     });
 
     this.root.querySelectorAll('[data-knot-idx]').forEach((el) => {
@@ -557,6 +716,11 @@ export class HudController {
         } else {
           const a = w.knots[this.selectedKnotForSwap];
           const b = w.knots[idx];
+          if (!a || !b) {
+            this.selectedKnotForSwap = null;
+            this.render();
+            return;
+          }
           if ((ev as MouseEvent).shiftKey) {
             const tmpKs = a.keepsakeId;
             a.keepsakeId = b.keepsakeId;
@@ -610,26 +774,43 @@ export class HudController {
   }
 
   private updateTooltipInPlace(): void {
+    const w = this.world;
     const old = this.root.querySelector('.hover-tooltip');
     if (old) old.remove();
 
-    if (this.world.phase === 'draft') {
+    if (w.phase === 'draft') {
       const ribbon = this.root.querySelector('#draft-memory-ribbon');
       if (ribbon) {
-        ribbon.innerHTML = buildDraftPreviewRibbonContent(this.world, this.hoveredKeepsake);
+        ribbon.innerHTML = buildDraftPreviewRibbonContent(w, this.hoveredKeepsake);
       }
       return;
     }
 
-    const whisperEl = this.root.querySelector('#opening-whisper-bar') as HTMLElement | null;
+    const tapeEl = this.domCache.tapeEl ?? (this.root.querySelector('#night-memory-tape') as HTMLElement | null);
+    if (tapeEl) {
+      if (
+        w.nightMemoryBanner &&
+        (w.phase === 'playing' || w.phase === 'finale_p1') &&
+        w.systemLogs.length === 0 &&
+        !this.hoveredKeepsake
+      ) {
+        tapeEl.style.display = 'flex';
+        const fade = Math.min(1, w.nightMemoryBanner.timer / 0.8);
+        tapeEl.style.opacity = fade.toFixed(2);
+      } else {
+        tapeEl.style.display = 'none';
+      }
+    }
+
+    const whisperEl = this.domCache.whisperEl ?? (this.root.querySelector('#opening-whisper-bar') as HTMLElement | null);
     if (whisperEl) {
       if (this.hoveredKeepsake) {
         whisperEl.style.display = 'none';
       } else if (
-        this.world.phase === 'playing' &&
-        this.world.wave === 1 &&
-        this.world.openingWhisperTimer > 0 &&
-        this.world.systemLogs.length === 0
+        w.phase === 'playing' &&
+        w.wave === 1 &&
+        w.openingWhisperTimer > 0 &&
+        w.systemLogs.length === 0
       ) {
         whisperEl.style.display = 'flex';
       }
@@ -658,9 +839,9 @@ export class HudController {
   private confirmGiftKeepsake(ksId: KeepsakeId): void {
     const w = this.world;
     if (!w.currentDraftCompanion) return;
-    if (!w.giftKeepsakeToCompanion(w.currentDraftCompanion, ksId)) return;
-    sound.playRescueChime();
-    this.advanceAfterDraft();
+    this.hoveredKeepsake = null;
+    this.selectedKnotForSwap = null;
+    w.startGiftCeremony(w.currentDraftCompanion, ksId);
   }
 
   private advanceAfterDraft(): void {

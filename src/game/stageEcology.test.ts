@@ -79,8 +79,9 @@ describe('v5.0 Stage Ecology & Distinct 6-Stage Progression', () => {
     expect(beacon.litTimer).toBeGreaterThan(10);
     expect(world.villagers[0].warmth).toBeGreaterThan(70);
 
-    // 掀翻屋檐雪堆击晕附近怪物
+    // 掀翻屋檐雪堆击晕附近怪物（重置冷却，防止随机篝火正好紧邻雪堆在上面已被提前掀过）
     const sd = world.hazards.snowdrifts[0];
+    sd.cooldown = 0;
     const slime = createEnemyFromSpec(501, 'slime', sd.x + 40, sd.y, 1, 1);
     world.enemies = [slime];
     resolveClosedLoop(world, makeBoxLoop(sd.x, sd.y, 65), false);

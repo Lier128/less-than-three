@@ -463,6 +463,7 @@ export function getPixelIconCanvas(key: string, pixelScale = 3): HTMLCanvasEleme
 }
 
 export function getPixelIconUrl(key: string, pixelScale = 3): string {
+  if (typeof document === 'undefined') return '';
   const cacheKey = `${key}_${pixelScale}`;
   const hit = iconUrlCache.get(cacheKey);
   if (hit) return hit;

@@ -157,9 +157,16 @@
   white-space: nowrap;
 }
 
-.weapon-pick-desc {
+.weapon-pick-love {
   font-size: 10.5px;
-  line-height: 1.32;
+  font-weight: 800;
+  color: #b82937;
+  line-height: 1.25;
+}
+
+.weapon-pick-desc {
+  font-size: 10px;
+  line-height: 1.28;
   color: #5a321a;
   font-weight: 700;
 }
@@ -384,24 +391,25 @@
   line-height: 1.48;
 }
 
-/* 3. 林间篝火三页签整备框（严格适配 324px 净高，清爽不拥挤、零 9.5px 小字） */
+/* 3. 林间篝火两页签整备框（严格按 1.68:1 等比舒展至 928×550，四角留足雕花内边距、严控不溢出不裁底！） */
 .banana-campfire-modal {
-  width: 856px;
-  height: 508px;
-  margin-bottom: 56px;
-  padding: 136px 56px 42px;
+  width: 928px;
+  height: 550px;
+  margin-bottom: 18px;
+  padding: 140px 60px 48px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .campfire-header {
   display: flex;
   align-items: center;
   gap: 10px;
-  border-bottom: 1.5px dashed rgba(154, 92, 42, 0.55);
-  padding-bottom: 7px;
+  border-bottom: 1.5px dashed rgba(154, 92, 42, 0.48);
+  padding-bottom: 6px;
+  flex-shrink: 0;
 }
 
 .campfire-avatar {
@@ -416,6 +424,21 @@
   flex-shrink: 0;
 }
 
+.campfire-avatar.portrait {
+  width: 46px;
+  height: 46px;
+  background: radial-gradient(circle at 50% 45%, #5c331e 0%, #2b150c 100%);
+  border-color: #ffd166;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.campfire-portrait-img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
 .campfire-title-wrap {
   flex: 1;
   min-width: 0;
@@ -425,15 +448,15 @@
   font-weight: 900;
   font-size: 13.5px;
   color: #3a1c11;
+  line-height: 1.25;
 }
 
 .campfire-quote {
   font-size: 11.5px;
   color: #6b3b1c;
   font-style: italic;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.32;
+  margin-top: 2px;
 }
 
 .draft-tabs {
@@ -446,7 +469,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 11px;
+  padding: 5px 12px;
   background: rgba(62, 31, 20, 0.11);
   border: 1.8px solid #8c5228;
   border-radius: 6px;
@@ -472,29 +495,37 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 7px;
+  gap: 6px;
   min-height: 0;
 }
 
 .draft-memory-ribbon {
-  background: rgba(255, 250, 238, 0.72);
+  background: rgba(255, 251, 241, 0.82);
   border: 1.5px solid #c67d3b;
-  border-radius: 6px;
-  padding: 6px 11px;
+  border-radius: 7px;
+  padding: 5px 12px;
   font-size: 11.5px;
-  line-height: 1.4;
+  line-height: 1.32;
   color: #4a2315;
-  min-height: 46px;
+  height: 50px;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
+  overflow: hidden;
 }
 
 .draft-preview-detail {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  justify-content: center;
+  gap: 3px;
   width: 100%;
+  min-width: 0;
+}
+
+.draft-preview-detail.idle .draft-preview-body {
+  font-size: 11.5px;
+  line-height: 1.42;
 }
 
 .draft-preview-head {
@@ -530,54 +561,80 @@
 
 .awaken-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 8px 9px;
   flex: 1;
+  min-height: 0;
 }
 
 .awaken-option-card {
-  background: linear-gradient(180deg, #fffaf0 0%, #efd8ae 100%);
-  border: 2px solid #6b3b1e;
-  border-radius: 6px;
-  padding: 8px 9px;
+  background: linear-gradient(180deg, #fffbf2 0%, #f1dcba 100%);
+  border: 1.8px solid #754221;
+  border-radius: 7px;
+  padding: 8px 9px 7px;
   cursor: pointer;
   text-align: left;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 3px;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
   font-family: inherit;
-  transition: transform 0.1s, border-color 0.12s, background 0.12s;
+  transition: transform 0.1s, border-color 0.12s, background 0.12s, box-shadow 0.12s;
 }
 
 .awaken-option-card:hover {
   transform: translateY(-2px);
-  background: #ffefc4;
+  background: #fff2cf;
   border-color: #d43c4a;
+  box-shadow: 0 4px 10px rgba(130, 42, 24, 0.18);
 }
 
 .awaken-card-top {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+
+.awaken-card-ident {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
 }
 
 .awaken-card-name {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 900;
   color: #3a1c11;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .awaken-card-mod {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 900;
-  color: #b82937;
+  color: #b52434;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .awaken-card-loss {
   font-size: 10.5px;
-  color: #6b3f20;
+  color: #6d4122;
   font-weight: 700;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(138, 86, 44, 0.3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .empty-gift-note {
@@ -796,7 +853,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 2px 6px 0;
+  padding: 2px 12px 0;
+  flex-shrink: 0;
 }
 
 .campfire-hint {
@@ -946,7 +1004,7 @@
   margin-top: 2px;
 }
 
-/* ===== v4.7 海克斯三阶全屏抽卡仪式（Nano Banana 定制卡框 + 16 枚像素图标 + 单卡独立重随） ===== */
+/* ===== v5.4 红线织法三阶全屏仪式（Nano Banana 定制卡框 + 16 枚像素图标 + 单卡独立重随） ===== */
 @keyframes hexCardDealIn {
   0% {
     opacity: 0;
@@ -1516,5 +1574,227 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ===== Spec 010: 知音心仪信物高亮 + 割爱双栏交易对比 + 原地剥离演出剧场 ===== */
+.love-accent {
+  color: #c92a38;
+}
+
+.draft-match-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #cf2e3d 0%, #e06d53 100%);
+  color: #fff9eb;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.draft-dye-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #6b4423;
+  color: #fff5dc;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.draft-duo-badge {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1b6b63 0%, #2a9d8f 100%);
+  color: #fffdf5;
+  border: 1px solid #ffd166;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.draft-weave-badge {
+  margin-left: auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f3dfb8;
+  color: #4a2813;
+  border: 1px solid #a06634;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.duo-accent {
+  color: #186a62;
+}
+
+.draft-preview-trade {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.3;
+  min-width: 0;
+}
+
+.trade-lose {
+  color: #7a421e;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.trade-sep {
+  color: rgba(138, 86, 44, 0.45);
+  flex-shrink: 0;
+}
+
+.trade-gain {
+  color: #b52434;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.awaken-option-card {
+  position: relative;
+}
+
+.awaken-option-card.preferred {
+  border-color: #cf2e3d;
+  background: linear-gradient(180deg, #fff6ee 0%, #fbdab8 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 209, 102, 0.75);
+}
+
+.awaken-option-card.duo-unlock {
+  border-color: #1e7a6d;
+  background: linear-gradient(180deg, #f5fff9 0%, #dff0e0 100%);
+  box-shadow: inset 0 0 0 1px rgba(200, 162, 60, 0.6);
+}
+
+/* 卡内紧凑角标（彻底告别悬浮负 top 压住上方文字与相邻卡片！） */
+.card-tag-pill {
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.25;
+}
+
+.card-tag-pill.pref {
+  background: #cf2e3d;
+  color: #fff8e7;
+}
+
+.card-tag-pill.duo {
+  background: #1b6b63;
+  color: #fff9e2;
+}
+
+.card-tag-pill.weave {
+  background: rgba(164, 106, 52, 0.16);
+  color: #6b3b18;
+  border: 1px solid rgba(138, 86, 44, 0.35);
+}
+
+.gift-ceremony-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  width: 780px;
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 25;
+  border-color: #ffd166;
+}
+
+.gift-ceremony-bar.matched {
+  border-color: #ff5d8f;
+  box-shadow: 0 0 24px rgba(255, 93, 143, 0.35), 0 10px 24px rgba(0, 0, 0, 0.48);
+}
+
+.ceremony-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ceremony-avatar {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  background: #3a1c11;
+  border: 2px solid #ffd166;
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+
+.ceremony-avatar.sm {
+  width: 36px;
+  height: 36px;
+}
+
+.ceremony-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.ceremony-title {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #b82937;
+}
+
+.ceremony-quote {
+  font-size: 12px;
+  font-weight: 700;
+  color: #3a1c11;
+  line-height: 1.38;
+}
+
+.ceremony-skip-hint {
+  font-size: 11px;
+  font-weight: 900;
+  color: #8c5228;
+  white-space: nowrap;
+}
+
+.ceremony-trade-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(138, 86, 44, 0.5);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ceremony-lose {
+  color: #5b3118;
+}
+
+.ceremony-gain {
+  color: #b82937;
+}
+
+.skip-farewell-bar {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.skip-farewell-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
 }
 

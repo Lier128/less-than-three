@@ -1,6 +1,7 @@
 import { getStageBounds } from '../data/stages';
 import { GameWorld } from '../game/gameWorld';
 import { getActiveLanternChains, isPlayerWarmSheltered } from '../game/stageHazards';
+import { drawGlowStamp } from './spriteCache';
 import { drawWoodPillTag } from './topDownSprites';
 
 /**
@@ -49,13 +50,7 @@ export function drawStageEcologyGroundLayer(
 
     if (isLit) {
       const pulse = 0.85 + Math.sin(timeSec * 5) * 0.15;
-      const g = ctx.createRadialGradient(0, 0, 10, 0, 0, 130);
-      g.addColorStop(0, `rgba(255, 209, 102, ${0.42 * pulse})`);
-      g.addColorStop(1, 'rgba(255, 159, 28, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, 130, 0, Math.PI * 2);
-      ctx.fill();
+      drawGlowStamp(ctx, 0, 0, 130, 'rgba(255, 209, 102, 0.42)', undefined, pulse);
     } else if (hz.carryEmberTimer > 0) {
       // 玩家携火时给出明显暖金传火脉冲环！
       ctx.beginPath();
@@ -326,14 +321,7 @@ export function drawStageEcologyGroundLayer(
     if (l.kind === 'heat_beacon' && l.litTimer > 0) {
       ctx.save();
       const pulse = 0.88 + Math.sin(timeSec * 4.5 + l.x) * 0.12;
-      const g = ctx.createRadialGradient(l.x, l.y, 18, l.x, l.y, 168);
-      g.addColorStop(0, `rgba(255, 198, 92, ${0.32 * pulse})`);
-      g.addColorStop(0.75, 'rgba(255, 145, 58, 0.12)');
-      g.addColorStop(1, 'rgba(255, 145, 58, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(l.x, l.y, 168, 0, Math.PI * 2);
-      ctx.fill();
+      drawGlowStamp(ctx, l.x, l.y, 168, 'rgba(255, 198, 92, 0.32)', 'rgba(255, 145, 58, 0.12)', pulse);
 
       ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
       ctx.lineWidth = 2;
@@ -419,13 +407,7 @@ export function drawStageEcologyGroundLayer(
       ctx.translate(lens.x, lens.y);
       const pulse = 1 + Math.sin(timeSec * 5 + lens.x) * 0.08;
       if (lens.lit) {
-        const g = ctx.createRadialGradient(0, 0, 6, 0, 0, 56);
-        g.addColorStop(0, 'rgba(255, 224, 128, 0.65)');
-        g.addColorStop(1, 'rgba(255, 195, 75, 0)');
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(0, 0, 56, 0, Math.PI * 2);
-        ctx.fill();
+        drawGlowStamp(ctx, 0, 0, 56, 'rgba(255, 224, 128, 0.65)');
       } else if (hz.overchargeWarmTimer > 0) {
         ctx.beginPath();
         ctx.arc(0, 0, (lens.radius + 10) * pulse, 0, Math.PI * 2);
@@ -574,7 +556,7 @@ export function drawStageEcologyOverlayLayer(
       ctx.lineWidth = 18;
       ctx.beginPath();
       ctx.moveTo(lens.x, lens.y);
-      ctx.lineTo(640, 112);
+      ctx.lineTo(640, 198);
       ctx.stroke();
 
       ctx.strokeStyle = '#fff9e6';

@@ -4,6 +4,7 @@ import { dist } from '../math/loopGeometry';
 import { Vec2 } from '../types';
 import { sprites } from './assets';
 import { getPixelIconCanvas } from './pixelIcons';
+import { drawGlowStamp } from './spriteCache';
 import { getPlayerSpoolAnchor } from './topDownSprites';
 
 export interface RibbonSample {
@@ -109,14 +110,14 @@ function clipPolylineFromHead(raw: Vec2[], maxLen: number): Vec2[] {
 }
 
 /**
- * 过滤过近冗余点并执行两轮保端点 Chaikin 切角平滑，急弯顺滑且绝不过冲
+ * 过滤过近冗余点并执行单轮保端点 Chaikin 切角平滑（7.5px 采样间距下单轮即足够顺滑，减少 50% 冗余顶点分配）
  */
 function smoothPolyline(pts: Vec2[]): Vec2[] {
   if (pts.length <= 2) return pts.slice();
 
   const dedup: Vec2[] = [pts[0]];
   for (let i = 1; i < pts.length - 1; i++) {
-    if (dist(dedup[dedup.length - 1], pts[i]) >= 2.2) {
+    if (dist(dedup[dedup.length - 1], pts[i]) >= 2.6) {
       dedup.push(pts[i]);
     }
   }
@@ -128,19 +129,15 @@ function smoothPolyline(pts: Vec2[]): Vec2[] {
   }
   if (dedup.length <= 2) return dedup;
 
-  let cur = dedup;
-  for (let pass = 0; pass < 2; pass++) {
-    const next: Vec2[] = [cur[0]];
-    for (let i = 0; i < cur.length - 1; i++) {
-      const a = cur[i];
-      const b = cur[i + 1];
-      next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
-      next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
-    }
-    next.push(cur[cur.length - 1]);
-    cur = next;
+  const next: Vec2[] = [dedup[0]];
+  for (let i = 0; i < dedup.length - 1; i++) {
+    const a = dedup[i];
+    const b = dedup[i + 1];
+    next.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 });
+    next.push({ x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
   }
-  return cur;
+  next.push(dedup[dedup.length - 1]);
+  return next;
 }
 
 /**
@@ -263,6 +260,9 @@ function sampleAtDistanceFromHead(samples: RibbonSample[], sFromHead: number): R
 export class ScarfRenderer {
   private lastSpool: Vec2 | null = null;
   private totalFeedDist = 0;
+  private cachedSamplesKey = '';
+  private cachedSamples: RibbonSample[] = [];
+  private cachedTotalLen = 0;
 
   public drawMainScarfAndPlaques(
     ctx: CanvasRenderingContext2D,
@@ -283,15 +283,25 @@ export class ScarfRenderer {
     }
 
     if (world.trail.length < 2) return;
-    const rawPts = [...world.trail, spoolAnchor];
+    const maxLen = world.getMaxScarfLength();
+    const t0 = world.trail[0];
+    const tLast = world.trail[world.trail.length - 1];
+    const key = `${world.trail.length}|${maxLen}|${t0.x.toFixed(1)},${t0.y.toFixed(1)}|${tLast.x.toFixed(1)},${tLast.y.toFixed(1)}|${spoolAnchor.x.toFixed(1)},${spoolAnchor.y.toFixed(1)}`;
     const ribbonHalfH = 6.9; // 13.8px 逻辑高度（对应 28px 2x 像素贴图，清晰又不过宽）
-    const { samples, totalLen } = buildRibbonSamples(
-      rawPts,
-      world.getMaxScarfLength(),
-      3.6,
-      ribbonHalfH,
-      true
-    );
+    let samples: RibbonSample[];
+    let totalLen: number;
+    if (key === this.cachedSamplesKey && this.cachedSamples.length >= 2) {
+      samples = this.cachedSamples;
+      totalLen = this.cachedTotalLen;
+    } else {
+      const rawPts = [...world.trail, spoolAnchor];
+      const built = buildRibbonSamples(rawPts, maxLen, 6.8, ribbonHalfH, true);
+      samples = built.samples;
+      totalLen = built.totalLen;
+      this.cachedSamplesKey = key;
+      this.cachedSamples = samples;
+      this.cachedTotalLen = totalLen;
+    }
     if (samples.length < 2) return;
 
     const palette = isFireLine ? FIRE_PALETTE : WOOL_PALETTE;
@@ -382,7 +392,7 @@ export class ScarfRenderer {
       slice.push(heartPts[0]);
     }
     const ribbonHalfH = 7.6;
-    const { samples } = buildRibbonSamples(slice, null, 4.2, ribbonHalfH, false);
+    const { samples } = buildRibbonSamples(slice, null, 7.0, ribbonHalfH, false);
     if (samples.length < 2) return;
 
     ctx.save();
@@ -408,17 +418,10 @@ export class ScarfRenderer {
     }
     this.draw3DSpiralProtectionThread(ctx, samples, timeSec * 24, timeSec, '#ffd166', '#fff8e7');
 
-    // 编织光针星芒尖端
+    // 编织光针星芒尖端（复用预渲染柔光贴图）
     const tip = samples[samples.length - 1];
     const pulse = 9 + Math.sin(timeSec * 14) * 1.8;
-    const glow = ctx.createRadialGradient(tip.x, tip.y, 1, tip.x, tip.y, pulse * 2.5);
-    glow.addColorStop(0, '#fffdf5');
-    glow.addColorStop(0.45, 'rgba(255, 214, 112, 0.85)');
-    glow.addColorStop(1, 'rgba(255, 93, 143, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(tip.x, tip.y, pulse * 2.5, 0, Math.PI * 2);
-    ctx.fill();
+    drawGlowStamp(ctx, tip.x, tip.y, pulse * 2.5, '#fffdf5', 'rgba(255, 214, 112, 0.85)');
 
     ctx.restore();
   }
@@ -503,6 +506,7 @@ export class ScarfRenderer {
 
     ctx.save();
     ctx.imageSmoothingEnabled = true;
+    const baseTx = ctx.getTransform();
 
     for (let i = 0; i < samples.length - 1; i++) {
       const a = samples[i];
@@ -516,7 +520,8 @@ export class ScarfRenderer {
 
       const midX = (a.x + b.x) * 0.5;
       const midY = (a.y + b.y) * 0.5;
-      const ang = Math.atan2(dy, dx);
+      const cos = dx / segLen;
+      const sin = dy / segLen;
       const halfH = (a.halfW + b.halfW) * 0.5;
 
       // 物理锚定在冰面上的纹理横坐标
@@ -524,14 +529,20 @@ export class ScarfRenderer {
       const sx = (uWorld / tileWorldLen) * imgW;
       const sw = Math.max(1.5, (segLen / tileWorldLen) * imgW);
 
-      // 两侧微扩 0.85px 消除急弯外侧的亚像素接缝
-      const overlap = 0.85;
+      // 两侧微扩 0.95px 消除急弯外侧的亚像素接缝
+      const overlap = 0.95;
       const drawW = segLen + overlap * 2;
       const drawH = halfH * 2;
 
-      ctx.save();
-      ctx.translate(midX, midY);
-      ctx.rotate(ang);
+      // 直接写入复合变换矩阵，避免每帧数百次 ctx.save()/ctx.restore() 状态栈拷贝！
+      ctx.setTransform(
+        baseTx.a * cos + baseTx.c * sin,
+        baseTx.b * cos + baseTx.d * sin,
+        baseTx.c * cos - baseTx.a * sin,
+        baseTx.d * cos - baseTx.b * sin,
+        baseTx.a * midX + baseTx.c * midY + baseTx.e,
+        baseTx.b * midX + baseTx.d * midY + baseTx.f
+      );
 
       if (sx + sw <= imgW) {
         ctx.drawImage(tileImg, sx, 0, sw, imgH, -drawW * 0.5, -halfH, drawW, drawH);
@@ -568,7 +579,6 @@ export class ScarfRenderer {
           );
         }
       }
-      ctx.restore();
     }
 
     ctx.restore();
@@ -616,22 +626,16 @@ export class ScarfRenderer {
     );
     const forwardAng = Math.atan2(ahead.y - tip.y, ahead.x - tip.x);
 
-    // 1. 尾端柔和呼吸光晕（一眼辨认封口端）
+    // 1. 尾端柔和呼吸光晕（一眼辨认封口端，使用缓存贴图零渐变分配）
     const glowR = (12 + Math.sin(timeSec * 5.0) * 1.8) * tailScale;
-    const beacon = ctx.createRadialGradient(tip.x, tip.y, 1, tip.x, tip.y, glowR);
-    beacon.addColorStop(
-      0,
-      isFireLine ? 'rgba(255, 240, 175, 0.68)' : 'rgba(255, 226, 168, 0.54)'
-    );
-    beacon.addColorStop(
-      0.55,
+    drawGlowStamp(
+      ctx,
+      tip.x,
+      tip.y,
+      glowR,
+      isFireLine ? 'rgba(255, 240, 175, 0.68)' : 'rgba(255, 226, 168, 0.54)',
       isFireLine ? 'rgba(255, 145, 45, 0.24)' : 'rgba(255, 108, 134, 0.20)'
     );
-    beacon.addColorStop(1, 'rgba(255, 108, 134, 0)');
-    ctx.fillStyle = beacon;
-    ctx.beginPath();
-    ctx.arc(tip.x, tip.y, glowR, 0, Math.PI * 2);
-    ctx.fill();
 
     if (tailImg && tailImg.complete && tailImg.naturalWidth > 0) {
       // scarf_tail.png = 96x44 (2x 像素贴图):

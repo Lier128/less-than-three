@@ -304,6 +304,14 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.talisman-char-img {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  image-rendering: pixelated;
 }
 
 .talisman-meta {
@@ -448,6 +456,30 @@ body {
   background: linear-gradient(90deg, #df6e3c 0%, #ffd166 100%);
   transform-origin: left center;
   transition: transform 0.2s linear;
+}
+
+/* Spec 010: 夜渡「出厂测试录音碎片 #01→#143」极简轻盈飘带（居中偏下避开 Boss 血条与顶部护符） */
+.night-memory-tape {
+  position: absolute;
+  left: 50%;
+  bottom: 62px;
+  transform: translateX(-50%);
+  padding: 5px 15px;
+  border-radius: 999px;
+  background: rgba(42, 22, 16, 0.86);
+  border: 1.5px solid rgba(255, 209, 102, 0.72);
+  color: #fff5dc;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.25px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  z-index: 12;
+  transition: opacity 0.2s linear;
 }
 
 .dawn-boss-tick {
@@ -737,7 +769,7 @@ body {
   color: #361a10;
 }
 
-/* ===== v4.7 左上角已持有海克斯徽章条与悬停详情浮卡 ===== */
+/* ===== v5.4 左上角已习得红线织法徽章条与悬停详情浮卡 ===== */
 .hud-augment-tray {
   display: flex;
   align-items: center;
