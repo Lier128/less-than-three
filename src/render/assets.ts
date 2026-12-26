@@ -7,6 +7,8 @@ export interface GameSprites {
   arenaLakeSketch: HTMLImageElement | null;
   arenaBridgeColor: HTMLImageElement | null;
   arenaBridgeSketch: HTMLImageElement | null;
+  arenaRidgeColor: HTMLImageElement | null;
+  arenaRidgeSketch: HTMLImageElement | null;
   arenaFinaleColor: HTMLImageElement | null;
   arenaFinaleSketch: HTMLImageElement | null;
   unit143: HTMLImageElement | null;
@@ -26,6 +28,18 @@ export interface GameSprites {
   tailorSpider: HTMLImageElement | null;
   fireEaterYeti: HTMLImageElement | null;
   fireEaterYetiSheet: HTMLImageElement | null;
+  abyssalIceEel: HTMLImageElement | null;
+  avalancheWarden: HTMLImageElement | null;
+  snowRoller: HTMLImageElement | null;
+  pineBurrower: HTMLImageElement | null;
+  lanternMoth: HTMLImageElement | null;
+  iceSkaterWraith: HTMLImageElement | null;
+  glacierTurtle: HTMLImageElement | null;
+  glacierTurtleFlipped: HTMLImageElement | null;
+  clockworkHound: HTMLImageElement | null;
+  pendulumGolem: HTMLImageElement | null;
+  stormHerald: HTMLImageElement | null;
+  mirrorHusk: HTMLImageElement | null;
   villager: HTMLImageElement | null;
   sleepingGirl: HTMLImageElement | null;
   awakenedGirl: HTMLImageElement | null;
@@ -46,6 +60,8 @@ export const sprites: GameSprites = {
   arenaLakeSketch: null,
   arenaBridgeColor: null,
   arenaBridgeSketch: null,
+  arenaRidgeColor: null,
+  arenaRidgeSketch: null,
   arenaFinaleColor: null,
   arenaFinaleSketch: null,
   unit143: null,
@@ -65,6 +81,18 @@ export const sprites: GameSprites = {
   tailorSpider: null,
   fireEaterYeti: null,
   fireEaterYetiSheet: null,
+  abyssalIceEel: null,
+  avalancheWarden: null,
+  snowRoller: null,
+  pineBurrower: null,
+  lanternMoth: null,
+  iceSkaterWraith: null,
+  glacierTurtle: null,
+  glacierTurtleFlipped: null,
+  clockworkHound: null,
+  pendulumGolem: null,
+  stormHerald: null,
+  mirrorHusk: null,
   villager: null,
   sleepingGirl: null,
   awakenedGirl: null,
@@ -95,6 +123,8 @@ export async function preloadAllAssets(): Promise<void> {
     ['arenaLakeSketch', './assets/arena_frozen_lake_sketch.jpg'],
     ['arenaBridgeColor', './assets/arena_clocktower_bridge_color.jpg'],
     ['arenaBridgeSketch', './assets/arena_clocktower_bridge_sketch.jpg'],
+    ['arenaRidgeColor', './assets/arena_blizzard_ridge_color.jpg'],
+    ['arenaRidgeSketch', './assets/arena_blizzard_ridge_sketch.jpg'],
     ['arenaFinaleColor', './assets/arena_finale_color.jpg'],
     ['arenaFinaleSketch', './assets/arena_finale_sketch.jpg'],
     ['unit143', './assets/sprites/unit143.png'],
@@ -114,6 +144,18 @@ export async function preloadAllAssets(): Promise<void> {
     ['tailorSpider', './assets/sprites/tailor_spider.png'],
     ['fireEaterYeti', './assets/sprites/fire_eater_yeti.png'],
     ['fireEaterYetiSheet', './assets/sprites/fire_eater_yeti_sheet.png'],
+    ['abyssalIceEel', './assets/sprites/abyssal_ice_eel.png'],
+    ['avalancheWarden', './assets/sprites/avalanche_warden.png'],
+    ['snowRoller', './assets/sprites/snow_roller.png'],
+    ['pineBurrower', './assets/sprites/pine_burrower.png'],
+    ['lanternMoth', './assets/sprites/lantern_moth.png'],
+    ['iceSkaterWraith', './assets/sprites/ice_skater_wraith.png'],
+    ['glacierTurtle', './assets/sprites/glacier_turtle.png'],
+    ['glacierTurtleFlipped', './assets/sprites/glacier_turtle_flipped.png'],
+    ['clockworkHound', './assets/sprites/clockwork_hound.png'],
+    ['pendulumGolem', './assets/sprites/pendulum_golem.png'],
+    ['stormHerald', './assets/sprites/storm_herald.png'],
+    ['mirrorHusk', './assets/sprites/mirror_husk.png'],
     ['villager', './assets/sprites/villager.png'],
     ['sleepingGirl', './assets/sprites/sleeping_girl.png'],
     ['awakenedGirl', './assets/sprites/awakened_girl.png'],

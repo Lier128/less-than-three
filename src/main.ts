@@ -74,6 +74,17 @@ async function bootstrap(): Promise<void> {
       );
       world.beginWave(4);
       world.waveTimer = 18;
+    } else if (preview === 'stage5') {
+      world.startNewRun(false);
+      world.knots.push(
+        { uid: 'p1', companionId: 'match_girl', keepsakeId: 'lantern', stars: 2, pulseTimer: 0, autoFireCd: 0.4 },
+        { uid: 'p2', companionId: 'painter', keepsakeId: 'palette', stars: 2, pulseTimer: 0, autoFireCd: 0.4 }
+      );
+      world.beginWave(5);
+      world.waveTimer = 20;
+    } else if (preview === 'finale') {
+      world.startNewRun(true);
+      world.beginWave(world.maxWaves + 1);
     }
   }
 

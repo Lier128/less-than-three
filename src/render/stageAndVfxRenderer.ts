@@ -4,8 +4,8 @@ import { GameWorld } from '../game/gameWorld';
 import { computeLoopWeaveSlideTarget } from '../game/weaponActions';
 import { sprites } from './assets';
 import { getPixelIconCanvas } from './pixelIcons';
-import { getPlayerSpoolAnchor } from './topDownSprites';
-import { drawWoodPillTag } from './topDownSprites';
+import { drawStageEcologyGroundLayer, drawStageEcologyOverlayLayer } from './stageEcologyRenderer';
+import { drawWoodPillTag, getPlayerSpoolAnchor } from './topDownSprites';
 
 /**
  * 选出当前舞台对应的双态底图（优先使用 Nano Banana 生成的专属场景底图，缺失时以风格化色调叠层过渡）
@@ -34,6 +34,12 @@ export function resolveStageArenaImages(world: GameWorld): {
         sketchBg: sprites.arenaBridgeSketch ?? sprites.arenaFinaleSketch ?? sprites.arenaVillageSketch,
         fallbackTint: sprites.arenaBridgeColor ? null : 'rgba(42, 26, 58, 0.28)',
       };
+    case 'blizzard_ridge':
+      return {
+        colorBg: sprites.arenaRidgeColor ?? sprites.arenaLakeColor ?? sprites.arenaVillageColor,
+        sketchBg: sprites.arenaRidgeSketch ?? sprites.arenaLakeSketch ?? sprites.arenaVillageSketch,
+        fallbackTint: sprites.arenaRidgeColor ? null : 'rgba(32, 66, 98, 0.26)',
+      };
     case 'observatory':
       return {
         colorBg: sprites.arenaFinaleColor ?? sprites.arenaVillageColor,
@@ -58,8 +64,9 @@ export function drawStageTerrainAndHazards(
   timeSec: number,
   hasColor: boolean
 ): void {
-  // 1. 暗裂冰湖顺风带（流动的冰蓝风雪丝带与方向箭头）
-  for (const wz of world.stage.windZones) {
+  // 1. 暗裂冰湖动态轮转极风带（敌我双向受力，随 windPhase 实时旋转流向！）
+  const windZones = world.hazards?.activeWindZones ?? world.stage.windZones;
+  for (const wz of windZones) {
     ctx.save();
     ctx.fillStyle = hasColor ? 'rgba(114, 239, 221, 0.10)' : 'rgba(220, 220, 220, 0.08)';
     ctx.fillRect(wz.x, wz.y, wz.w, wz.h);
@@ -69,27 +76,37 @@ export function drawStageTerrainAndHazards(
     ctx.strokeRect(wz.x, wz.y, wz.w, wz.h);
     ctx.setLineDash([]);
 
-    // 动态风向流光条
-    const dir = wz.fx >= 0 ? 1 : -1;
-    ctx.strokeStyle = hasColor ? 'rgba(202, 240, 248, 0.55)' : 'rgba(255, 255, 255, 0.45)';
+    // 按任意矢量 (fx, fy) 绘制动态风向流光箭头
+    const fmag = Math.hypot(wz.fx, wz.fy) || 1;
+    const ux = wz.fx / fmag;
+    const uy = wz.fy / fmag;
+    const px = -uy;
+    const py = ux;
+    ctx.strokeStyle = hasColor ? 'rgba(202, 240, 248, 0.58)' : 'rgba(255, 255, 255, 0.45)';
     ctx.lineWidth = 2.4;
     for (let i = 0; i < 6; i++) {
-      const shift = (((timeSec * 155 * dir + i * 160) % wz.w) + wz.w) % wz.w;
-      const sx = wz.x + shift;
-      const sy = wz.y + 20 + (i % 3) * 34;
+      const t = ((timeSec * 0.36 + i / 6) % 1);
+      const sx = wz.x + (Math.abs(ux) >= Math.abs(uy) ? (ux >= 0 ? t : 1 - t) * wz.w : ((i + 0.5) / 6) * wz.w);
+      const sy = wz.y + (Math.abs(uy) > Math.abs(ux) ? (uy >= 0 ? t : 1 - t) * wz.h : (((i % 3) + 0.5) / 3) * wz.h);
       ctx.beginPath();
-      ctx.moveTo(sx - dir * 24, sy);
-      ctx.lineTo(sx + dir * 24, sy);
-      ctx.lineTo(sx + dir * 16, sy - 6);
-      ctx.moveTo(sx + dir * 24, sy);
-      ctx.lineTo(sx + dir * 16, sy + 6);
+      ctx.moveTo(sx - ux * 20, sy - uy * 20);
+      ctx.lineTo(sx + ux * 20, sy + uy * 20);
+      ctx.lineTo(sx + ux * 12 + px * 6, sy + uy * 12 + py * 6);
+      ctx.moveTo(sx + ux * 20, sy + uy * 20);
+      ctx.lineTo(sx + ux * 12 - px * 6, sy + uy * 12 - py * 6);
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  // 2. 冰封松林雪顶灯柱 / 钟楼古桥雕石火盆桥墩（16-bit 立体质感，与周遭像素场景无缝统一！）
-  for (const p of world.stage.pillars) {
+  // 1.5 绘制 v5.0 六大舞台双向地面生态机关
+  drawStageEcologyGroundLayer(ctx, world, timeSec, hasColor);
+
+  // 2. 冰封松林雪顶灯柱 / 绝岭暖能信标塔 / 钟楼古桥雕石火盆桥墩
+  for (let pi = 0; pi < world.stage.pillars.length; pi++) {
+    const p = world.stage.pillars[pi];
+    const lanternState = world.hazards.lanterns.find((l) => l.pillarIndex === pi);
+    const isLit = (lanternState?.litTimer ?? 0) > 0;
     ctx.save();
     ctx.translate(p.x, p.y);
     // 接地雪影
@@ -98,10 +115,10 @@ export function drawStageTerrainAndHazards(
     ctx.ellipse(0, p.radius * 0.55, p.radius * 1.18, p.radius * 0.68, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    if (p.kind === 'lantern_post') {
+    if (p.kind === 'lantern_post' || p.kind === 'heat_beacon') {
       const r = p.radius;
       // 底层积雪石墩基座
-      ctx.fillStyle = hasColor ? '#8ea3b8' : '#858078';
+      ctx.fillStyle = hasColor ? (p.kind === 'heat_beacon' ? '#6c7a89' : '#8ea3b8') : '#858078';
       ctx.strokeStyle = '#261812';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
@@ -115,8 +132,8 @@ export function drawStageTerrainAndHazards(
       ctx.arc(-2, -1, r * 0.86, Math.PI * 0.9, Math.PI * 2.1);
       ctx.fill();
 
-      // 八角原木柱身 + 年轮高光
-      ctx.fillStyle = hasColor ? '#6d3e1e' : '#5e5852';
+      // 原木柱身 / 绝岭黄铜信标柱身
+      ctx.fillStyle = hasColor ? (p.kind === 'heat_beacon' ? '#8c5a2b' : '#6d3e1e') : '#5e5852';
       ctx.strokeStyle = '#2b160e';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
@@ -124,31 +141,35 @@ export function drawStageTerrainAndHazards(
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = hasColor ? '#a0612f' : '#847d75';
+      ctx.fillStyle = hasColor ? (p.kind === 'heat_beacon' ? '#c98a3a' : '#a0612f') : '#847d75';
       ctx.beginPath();
       ctx.arc(-1, -4, r * 0.52, 0, Math.PI * 2);
       ctx.fill();
 
-      // 柱顶锻铁暖金风灯 + 柔光池
+      // 柱顶暖金风灯 / 暖能炉（点亮时绽放强暖光，熄灭时呈暗冷铁色！）
       const pulse = 0.78 + Math.sin(timeSec * 5.2 + p.x) * 0.22;
-      const g = ctx.createRadialGradient(0, -5, 2, 0, -5, r * 1.65);
-      g.addColorStop(0, `rgba(255, 218, 120, ${0.42 * pulse})`);
-      g.addColorStop(1, 'rgba(255, 180, 75, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, -5, r * 1.65, 0, Math.PI * 2);
-      ctx.fill();
+      if (isLit) {
+        const g = ctx.createRadialGradient(0, -5, 2, 0, -5, r * 2.3);
+        g.addColorStop(0, `rgba(255, 218, 120, ${0.65 * pulse})`);
+        g.addColorStop(1, 'rgba(255, 160, 60, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, -5, r * 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       ctx.fillStyle = '#3a1f14';
       ctx.beginPath();
-      ctx.roundRect(-8, -12, 16, 14, 3);
+      ctx.roundRect(-9, -13, 18, 15, 4);
       ctx.fill();
-      ctx.fillStyle = hasColor ? '#ffd166' : '#f2ece0';
+      ctx.fillStyle = isLit ? (hasColor ? '#ffd166' : '#f2ece0') : '#465463';
       ctx.beginPath();
-      ctx.roundRect(-5.5, -9.5, 11, 9, 2);
+      ctx.roundRect(-6.5, -10.5, 13, 10, 2);
       ctx.fill();
-      ctx.fillStyle = '#fff9e6';
-      ctx.fillRect(-2.5, -7.5, 5, 4.5);
+      if (isLit) {
+        ctx.fillStyle = '#fff9e6';
+        ctx.fillRect(-3, -8.5, 6, 5);
+      }
     } else {
       // 钟楼古桥：雕石砌块火盆桥墩（带冰霜檐边、砌石接缝与铁框燃火盆！）
       const r = p.radius;
@@ -697,6 +718,9 @@ export function drawCombatVfxLayer(
     ctx.stroke();
     ctx.restore();
   }
+
+  // 5. v5.0 生态覆层（双犬绊索、定向雪崩白浪、绝岭白化暴风雪、天文台聚焦光柱）
+  drawStageEcologyOverlayLayer(ctx, world, timeSec);
 }
 
 /**

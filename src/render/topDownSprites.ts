@@ -241,16 +241,50 @@ export function drawTopDownEnemy(
     ctx.restore();
   }
 
-  if (e.kind === 'frost_rhino' && e.lungeTelegraph && e.lungeTelegraph > 0) {
+  if ((e.kind === 'frost_rhino' || e.kind === 'mirror_husk') && e.lungeTelegraph && e.lungeTelegraph > 0) {
     const cAng = Math.atan2(e.chargeDirY, e.chargeDirX);
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.lineTo(Math.cos(cAng) * 165, Math.sin(cAng) * 165);
+    ctx.lineTo(Math.cos(cAng) * 185, Math.sin(cAng) * 185);
     ctx.setLineDash([6, 5]);
-    ctx.strokeStyle = `rgba(255, 110, 72, ${0.42 + e.lungeTelegraph * 0.55})`;
+    ctx.strokeStyle =
+      e.kind === 'mirror_husk'
+        ? `rgba(0, 245, 212, ${0.45 + e.lungeTelegraph * 0.52})`
+        : `rgba(255, 110, 72, ${0.42 + e.lungeTelegraph * 0.55})`;
     ctx.lineWidth = 3.2;
     ctx.stroke();
+    ctx.restore();
+  }
+
+  // 裂湖寒螭破冰跃击预警法阵
+  if (e.kind === 'abyssal_ice_eel' && e.submerged && e.emergePos) {
+    ctx.save();
+    ctx.translate(e.emergePos.x - e.x, e.emergePos.y - e.y);
+    const p = 1 - Math.max(0, (e.submergeTimer ?? 0) / 1.1);
+    ctx.fillStyle = `rgba(72, 202, 228, ${0.18 + p * 0.25})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, 56, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ff4d6d';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 56 * Math.max(0.15, 1 - p * 0.8), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 雪崩巨像风核吸聚向心漩涡
+  if (e.kind === 'avalanche_warden' && (e.suctionTimer ?? 0) > 0) {
+    ctx.save();
+    for (let r = 0; r < 3; r++) {
+      const rr = 140 - (((timeSec * 120 + r * 46) % 120));
+      ctx.strokeStyle = 'rgba(114, 239, 221, 0.52)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, rr, timeSec * 4 + r, timeSec * 4 + r + 2.4);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -419,6 +453,119 @@ export function drawTopDownEnemy(
       ctx.restore();
     }
     ctx.restore();
+  } else if (e.kind === 'snow_roller' && sprites.snowRoller) {
+    const sc = e.snowballScale ?? 1.0;
+    const ballR = 8 + (sc - 0.7) * 12;
+    const bx = Math.cos(ang) * (14 + ballR * 0.55);
+    const by = Math.sin(ang) * (14 + ballR * 0.55);
+    if (sc > 1.12) {
+      ctx.fillStyle = '#eef7ff';
+      ctx.strokeStyle = '#7bb0d4';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(bx, by, ballR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    const dim = e.isStageElite ? 60 : 48;
+    const bob = Math.abs(Math.sin(phase)) * 3.5;
+    ctx.save();
+    ctx.translate(0, -bob);
+    if (Math.cos(ang) < -0.15) ctx.scale(-1, 1);
+    ctx.drawImage(sprites.snowRoller, -dim / 2, -dim / 2, dim, dim);
+    ctx.restore();
+  } else if (e.kind === 'pine_burrower' && sprites.pineBurrower) {
+    if (e.burrowed) {
+      ctx.fillStyle = '#e8f6ff';
+      ctx.strokeStyle = '#72b6d9';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 3, 21 + Math.sin(timeSec * 16) * 2, 12, ang, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      fillPixelCircle(ctx, Math.cos(ang) * 8, Math.sin(ang) * 5, 4.5, '#ffffff');
+    } else {
+      ctx.save();
+      ctx.rotate(ang - Math.PI / 2 + Math.sin(phase * 1.8) * 0.12);
+      ctx.drawImage(sprites.pineBurrower, -24, -24, 48, 48);
+      ctx.restore();
+    }
+  } else if (e.kind === 'lantern_moth' && sprites.lanternMoth) {
+    ctx.save();
+    const wingFlap = 0.84 + Math.abs(Math.sin(timeSec * 14 + e.id)) * 0.28;
+    ctx.rotate(ang - Math.PI / 2);
+    ctx.scale(wingFlap, 1);
+    ctx.drawImage(sprites.lanternMoth, -26, -26, 52, 52);
+    ctx.restore();
+  } else if (e.kind === 'ice_skater_wraith' && sprites.iceSkaterWraith) {
+    ctx.save();
+    const hover = Math.sin(timeSec * 7 + e.id) * 3;
+    ctx.translate(0, hover - 2);
+    ctx.rotate(Math.cos(ang) * 0.18);
+    if (Math.cos(ang) < -0.1) ctx.scale(-1, 1);
+    ctx.drawImage(sprites.iceSkaterWraith, -26, -28, 52, 52);
+    ctx.restore();
+  } else if (e.kind === 'glacier_turtle' && sprites.glacierTurtle) {
+    ctx.save();
+    if ((e.flippedTimer ?? 0) > 0 && sprites.glacierTurtleFlipped) {
+      ctx.rotate(Math.sin(timeSec * 14) * 0.14);
+      ctx.drawImage(sprites.glacierTurtleFlipped, -28, -28, 56, 56);
+    } else {
+      ctx.rotate(ang - Math.PI / 2 + Math.sin(phase) * 0.07);
+      ctx.drawImage(sprites.glacierTurtle, -28, -28, 56, 56);
+      ctx.strokeStyle = 'rgba(202, 240, 248, 0.88)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 14, 18, 0.25, Math.PI - 0.25);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (e.kind === 'clockwork_hound' && sprites.clockworkHound) {
+    ctx.save();
+    ctx.rotate(ang - Math.PI / 2 + Math.sin(phase * 2.2) * 0.11);
+    ctx.drawImage(sprites.clockworkHound, -25, -25, 50, 50);
+    ctx.restore();
+  } else if (e.kind === 'pendulum_golem' && sprites.pendulumGolem) {
+    ctx.save();
+    ctx.translate(0, -Math.abs(Math.sin(phase)) * 2.5);
+    ctx.rotate(Math.sin(phase) * 0.06);
+    if (Math.cos(ang) < -0.15) ctx.scale(-1, 1);
+    ctx.drawImage(sprites.pendulumGolem, -31, -33, 62, 62);
+    ctx.restore();
+    if (e.shieldBroken && Math.sin(timeSec * 24 + e.id) > 0) {
+      fillPixelCircle(ctx, 14, -6, 3.5, '#ffd166');
+      fillPixelCircle(ctx, -14, 4, 3, '#00f5d4');
+    }
+  } else if (e.kind === 'storm_herald' && sprites.stormHerald) {
+    ctx.save();
+    const hover = Math.sin(timeSec * 5.6 + e.id) * 4;
+    ctx.translate(0, hover - 3);
+    if (Math.cos(ang) < -0.15) ctx.scale(-1, 1);
+    ctx.drawImage(sprites.stormHerald, -28, -30, 56, 56);
+    ctx.restore();
+  } else if (e.kind === 'mirror_husk' && sprites.mirrorHusk) {
+    ctx.save();
+    const bob = Math.abs(Math.sin(phase)) * 3;
+    ctx.translate(0, -bob);
+    ctx.rotate(Math.cos(ang) * 0.12);
+    if (Math.cos(ang) < -0.15) ctx.scale(-1, 1);
+    ctx.drawImage(sprites.mirrorHusk, -28, -30, 56, 56);
+    ctx.restore();
+  } else if (e.kind === 'abyssal_ice_eel' && sprites.abyssalIceEel) {
+    ctx.save();
+    if (e.submerged) ctx.globalAlpha = 0.38;
+    const slither = Math.sin(phase * 1.4) * 0.14;
+    ctx.rotate(ang - Math.PI / 2 + slither);
+    ctx.drawImage(sprites.abyssalIceEel, -56, -56, 112, 112);
+    ctx.restore();
+  } else if (e.kind === 'avalanche_warden' && sprites.avalancheWarden) {
+    ctx.save();
+    const stomp = Math.abs(Math.sin(phase)) * 4;
+    ctx.translate(0, -stomp);
+    ctx.rotate(Math.sin(phase) * 0.05);
+    if (Math.cos(ang) < -0.18) ctx.scale(-1, 1);
+    ctx.drawImage(sprites.avalancheWarden, -58, -62, 116, 116);
+    ctx.restore();
   } else {
     // 兜底透明单帧精灵（防止异步加载瞬帧空白）
     const fallback =
@@ -504,6 +651,21 @@ export function drawTopDownEnemy(
     ctx.strokeStyle = '#ff5d8f';
     ctx.lineWidth = 2.6;
     ctx.stroke();
+  }
+  if ((e.soakedTimer ?? 0) > 0) {
+    ctx.beginPath();
+    ctx.arc(0, 0, e.radius + 8, 0, Math.PI * 2);
+    ctx.strokeStyle = '#48cae4';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([5, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if ((e.stunTimer ?? 0) > 0) {
+    for (let st = 0; st < 3; st++) {
+      const sa = timeSec * 6 + (st * Math.PI * 2) / 3;
+      fillPixelCircle(ctx, Math.cos(sa) * 14, -e.radius - 12 + Math.sin(sa) * 4, 2.8, '#ffd166');
+    }
   }
   if (!e.isMiniBoss && e.hp < e.maxHp && e.maxHp >= 65) {
     const bw = Math.max(26, e.radius * 1.55);

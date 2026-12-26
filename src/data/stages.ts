@@ -1,4 +1,4 @@
-import { ArenaBounds, StageDef, StageId, Vec2 } from '../types';
+import { ArenaBounds, StageDef, StageId, StageWindZone, Vec2 } from '../types';
 
 export const DEFAULT_ARENA_BOUNDS: ArenaBounds = {
   minX: 115,
@@ -11,25 +11,52 @@ export function getStageBounds(stage: StageDef): ArenaBounds {
   return stage.arenaBounds ?? DEFAULT_ARENA_BOUNDS;
 }
 
+/** 冰湖 3 套轮转动态极风带布局（敌我双向受力） */
+export const FROZEN_LAKE_WIND_MODES: StageWindZone[][] = [
+  // 模式 0：南北双对流高速道
+  [
+    { x: 175, y: 155, w: 930, h: 130, fx: 1, fy: 0 },
+    { x: 175, y: 435, w: 930, h: 130, fx: -1, fy: 0 },
+  ],
+  // 模式 1：顺时针环湖漩涡风
+  [
+    { x: 240, y: 140, w: 800, h: 115, fx: 1, fy: 0.14 },
+    { x: 920, y: 185, w: 185, h: 350, fx: -0.14, fy: 1 },
+    { x: 240, y: 465, w: 800, h: 115, fx: -1, fy: -0.14 },
+    { x: 175, y: 185, w: 185, h: 350, fx: 0.14, fy: -1 },
+  ],
+  // 模式 2：斜向穿湖急风
+  [
+    { x: 195, y: 165, w: 890, h: 170, fx: 0.86, fy: 0.5 },
+    { x: 195, y: 385, w: 890, h: 170, fx: -0.86, fy: -0.5 },
+  ],
+];
+
 export const STAGE_DEFS: Record<StageId, StageDef> = {
   village: {
     id: 'village',
     name: '雪镇广场',
     subtitle: '第 1 夜 · 暖灯旧街',
-    shortTag: '开阔热身',
+    shortTag: '传火 · 滚雪浪',
     difficultyStars: 1,
-    mechanicHint: '开阔冰面 · 熟悉画圈、破冰救人与借火融甲',
+    mechanicHint: '借篝火点亮镇心暖灯塔 · 冲过雪堆掀雪浪 · 打断滚雪球反伤怪群！',
     pillars: [],
     windZones: [],
     campfireCount: 2,
+    hasHearthBeacon: true,
+    snowdriftCoords: [
+      { x: 325, y: 245 },
+      { x: 955, y: 245 },
+      { x: 640, y: 500 },
+    ],
   },
   pine_forest: {
     id: 'pine_forest',
     name: '冰封松林驿站',
-    subtitle: '第 2 夜 · 绕柱护火',
-    shortTag: '松柱 · 护火战',
+    subtitle: '第 2 夜 · 灯阵伏击',
+    shortTag: '灯柱火索 · 撞柱碎甲',
     difficultyStars: 2,
-    mechanicHint: '雪松灯柱绕线合环 +25% · 吞火霜兽将抢吃火堆并守门！',
+    mechanicHint: '点亮 ≥2 根松柱拉起暖金火索 · 诱重犀撞柱震雪碎甲 · 护灯战吞火兽！',
     pillars: [
       { x: 375, y: 245, radius: 26, kind: 'lantern_post' },
       { x: 905, y: 245, radius: 26, kind: 'lantern_post' },
@@ -39,32 +66,39 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
     windZones: [],
     campfireCount: 2,
     miniBossKind: 'fire_eater_yeti',
+    bushCoords: [
+      { x: 240, y: 360 },
+      { x: 1040, y: 360 },
+    ],
   },
   frozen_lake: {
     id: 'frozen_lake',
     name: '暗裂冰湖',
-    subtitle: '第 3 夜 · 强风裂冰',
-    shortTag: '强风 · 薄冰裂隙',
+    subtitle: '第 3 夜 · 狂风冰窟',
+    shortTag: '双向风 · 破冰冰窟',
     difficultyStars: 3,
-    mechanicHint: '极风顺行 +45% / 逆行 -35% · 躲开周期喷发的薄冰裂隙！',
+    mechanicHint: '敌我同受轮转强风 · 炸塌薄冰让怪坠湖秒杀 · 迎战冰下巨鳗寒螭！',
     pillars: [],
-    windZones: [
-      { x: 180, y: 170, w: 920, h: 125, fx: 1, fy: 0 },
-      { x: 180, y: 425, w: 920, h: 125, fx: -1, fy: 0 },
-    ],
+    windZones: FROZEN_LAKE_WIND_MODES[0],
     campfireCount: 2,
     hasIceCracks: true,
+    miniBossKind: 'abyssal_ice_eel',
+    thinIceCoords: [
+      { x: 390, y: 355, radius: 66 },
+      { x: 640, y: 295, radius: 68 },
+      { x: 890, y: 365, radius: 66 },
+    ],
   },
   clocktower_bridge: {
     id: 'clocktower_bridge',
     name: '极夜钟楼古桥',
-    subtitle: '第 4 夜 · 窄道断线',
-    shortTag: '窄桥 · 实体冰丝',
+    subtitle: '第 4 夜 · 钟摆窄道',
+    shortTag: '坠桥缺口 · 整点摆锤',
     difficultyStars: 4,
-    mechanicHint: '古桥护栏收窄通道 · 裁缝蛛王拉起减速断线冰丝墙守门！',
+    mechanicHint: '轰怪出护栏缺口坠桥秒杀 · 借整点摆锤扫碎冰丝墙 · 滑过齿轮急速上弦！',
     pillars: [
-      { x: 640, y: 235, radius: 38, kind: 'stone_pier' },
-      { x: 640, y: 485, radius: 38, kind: 'stone_pier' },
+      { x: 640, y: 238, radius: 36, kind: 'stone_pier' },
+      { x: 640, y: 482, radius: 36, kind: 'stone_pier' },
     ],
     windZones: [],
     campfireCount: 2,
@@ -75,14 +109,47 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
       minY: 162,
       maxY: 558,
     },
+    bridgeGaps: [
+      { x: 370, width: 145, edge: 'top' },
+      { x: 910, width: 145, edge: 'top' },
+      { x: 370, width: 145, edge: 'bottom' },
+      { x: 910, width: 145, edge: 'bottom' },
+    ],
+    hasPendulum: true,
+    gearPads: [
+      { x: 485, y: 360, radius: 44, spinDir: 1 },
+      { x: 795, y: 360, radius: 44, spinDir: -1 },
+    ],
+  },
+  blizzard_ridge: {
+    id: 'blizzard_ridge',
+    name: '绝岭风雪前哨',
+    subtitle: '第 5 夜 · 暴雪登顶',
+    shortTag: '暖能塔 · 雪崩终考',
+    difficultyStars: 5,
+    mechanicHint: '白化暴雪期贴近亮塔暖流过载 · 震落山壁岩檐触发雪崩 · 击溃雪崩巨像！',
+    pillars: [
+      { x: 640, y: 238, radius: 28, kind: 'heat_beacon' },
+      { x: 390, y: 468, radius: 28, kind: 'heat_beacon' },
+      { x: 890, y: 468, radius: 28, kind: 'heat_beacon' },
+    ],
+    windZones: [],
+    campfireCount: 1,
+    miniBossKind: 'avalanche_warden',
+    hasIceCracks: true,
+    hasBlizzardCycle: true,
+    avalancheLedges: [
+      { x: 430, y: 126, width: 165 },
+      { x: 850, y: 126, width: 165 },
+    ],
   },
   observatory: {
     id: 'observatory',
     name: '山顶星穹天文台',
     subtitle: '终夜 · 致长夜尽头的她',
-    shortTag: '星穹终局',
+    shortTag: '星辰透镜 · 守护终局',
     difficultyStars: 5,
-    mechanicHint: '守护沉睡的她 · 可迎风冲入寒潮替她挡风',
+    mechanicHint: '迎风替她硬扛寒潮充能，点亮 3 枚星辰透镜聚焦反击永冬巨影！',
     pillars: [],
     windZones: [],
     campfireCount: 0,
@@ -92,9 +159,10 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
 export function getStageForWave(wave: number, maxWaves: number, quickMode: boolean): StageDef {
   if (wave > maxWaves) return STAGE_DEFS.observatory;
   if (quickMode) {
-    // 3 夜速通完整体验明显阶梯：雪镇热身(★) → 松林护火吞火兽(★★) → 古桥窄道裁缝蛛(★★★★) → 山顶终局
+    // 3 夜评委速通完整展示三套截然不同的地形与专属小 Boss：
+    // 雪镇传火滚雪球(★) → 暗裂冰湖风带冰窟+巨鳗(★★★) → 钟楼古桥摆锤坠桥+裁缝蛛(★★★★) → 山顶星穹终局
     if (wave === 1) return STAGE_DEFS.village;
-    if (wave === 2) return STAGE_DEFS.pine_forest;
+    if (wave === 2) return STAGE_DEFS.frozen_lake;
     return STAGE_DEFS.clocktower_bridge;
   }
   switch (wave) {
@@ -107,21 +175,7 @@ export function getStageForWave(wave: number, maxWaves: number, quickMode: boole
     case 4:
       return STAGE_DEFS.clocktower_bridge;
     default:
-      // 第 5 夜：绝岭风雪前哨 —— 极风 + 薄冰裂隙 + 双柱掩体 + 压轴守门巨兽！
-      return {
-        ...STAGE_DEFS.frozen_lake,
-        name: '绝岭风雪前哨',
-        subtitle: '第 5 夜 · 登顶终考',
-        shortTag: '极风 · 裂冰 · 终考',
-        difficultyStars: 5,
-        mechanicHint: '极风 + 薄冰裂隙 + 精英狂潮 · 击溃守门巨兽直抵山顶！',
-        pillars: [
-          { x: 425, y: 360, radius: 28, kind: 'lantern_post' },
-          { x: 855, y: 360, radius: 28, kind: 'lantern_post' },
-        ],
-        miniBossKind: 'fire_eater_yeti',
-        hasIceCracks: true,
-      };
+      return STAGE_DEFS.blizzard_ridge;
   }
 }
 
@@ -167,10 +221,12 @@ export function findSafeArenaPoint(
 }
 
 /**
- * 圆形实体对舞台柱子/桥墩的平滑碰撞推出
+ * 圆形实体对舞台柱子/桥墩的平滑碰撞推出；返回撞上的柱子下标（未撞返回 -1）
  */
-export function resolvePillarCollisions(pos: Vec2, entityRadius: number, stage: StageDef): void {
-  for (const p of stage.pillars) {
+export function resolvePillarCollisions(pos: Vec2, entityRadius: number, stage: StageDef): number {
+  let hitIdx = -1;
+  for (let i = 0; i < stage.pillars.length; i++) {
+    const p = stage.pillars[i];
     const dx = pos.x - p.x;
     const dy = pos.y - p.y;
     const d = Math.hypot(dx, dy);
@@ -180,6 +236,8 @@ export function resolvePillarCollisions(pos: Vec2, entityRadius: number, stage: 
       const ny = d > 0.001 ? dy / d : 0;
       pos.x = p.x + nx * minD;
       pos.y = p.y + ny * minD;
+      hitIdx = i;
     }
   }
+  return hitIdx;
 }

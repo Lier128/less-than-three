@@ -28,6 +28,7 @@ export type StageId =
   | 'pine_forest'
   | 'frozen_lake'
   | 'clocktower_bridge'
+  | 'blizzard_ridge'
   | 'observatory';
 
 export type BuildDoctrineId =
@@ -90,7 +91,7 @@ export interface StagePillar {
   x: number;
   y: number;
   radius: number;
-  kind: 'lantern_post' | 'stone_pier';
+  kind: 'lantern_post' | 'stone_pier' | 'heat_beacon';
 }
 
 export interface StageWindZone {
@@ -109,6 +110,25 @@ export interface ArenaBounds {
   maxY: number;
 }
 
+export interface StageBridgeGap {
+  x: number;
+  width: number;
+  edge: 'top' | 'bottom';
+}
+
+export interface StageGearPad {
+  x: number;
+  y: number;
+  radius: number;
+  spinDir: 1 | -1;
+}
+
+export interface StageAvalancheLedgeDef {
+  x: number;
+  y: number;
+  width: number;
+}
+
 export interface StageDef {
   id: StageId;
   name: string;
@@ -119,9 +139,179 @@ export interface StageDef {
   pillars: StagePillar[];
   windZones: StageWindZone[];
   campfireCount: number;
-  miniBossKind?: 'fire_eater_yeti' | 'tailor_spider';
+  miniBossKind?: 'fire_eater_yeti' | 'abyssal_ice_eel' | 'tailor_spider' | 'avalanche_warden';
   arenaBounds?: ArenaBounds;
   hasIceCracks?: boolean;
+  hasHearthBeacon?: boolean;
+  snowdriftCoords?: Vec2[];
+  bushCoords?: Vec2[];
+  thinIceCoords?: Array<{ x: number; y: number; radius: number }>;
+  bridgeGaps?: StageBridgeGap[];
+  hasPendulum?: boolean;
+  gearPads?: StageGearPad[];
+  avalancheLedges?: StageAvalancheLedgeDef[];
+  hasBlizzardCycle?: boolean;
+}
+
+export interface StageHearthBeacon {
+  x: number;
+  y: number;
+  radius: number;
+  litTimer: number;
+  maxLit: number;
+  pulseCd: number;
+}
+
+export interface StageSnowdrift {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  cooldown: number;
+  maxCooldown: number;
+}
+
+export interface StageLanternState {
+  pillarIndex: number;
+  x: number;
+  y: number;
+  radius: number;
+  litTimer: number;
+  maxLit: number;
+  kind: 'lantern_post' | 'heat_beacon';
+  snowDropCd: number;
+}
+
+export interface StagePineBush {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  burnTimer: number;
+}
+
+export interface StageThinIceZone {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  crackProgress: number; // 0 -> 1
+  collapsedTimer: number; // > 0 means icy abyss hole active
+  maxCollapsed: number;
+  regrowTimer: number;
+}
+
+export interface StagePendulumState {
+  active: boolean;
+  cooldown: number;
+  telegraphTimer: number;
+  sweepTimer: number;
+  sweepDir: 1 | -1;
+  centerX: number;
+  halfWidth: number;
+  hitIds: Set<number>;
+  hitPlayer: boolean;
+  midnightMode: boolean;
+}
+
+export interface StageAvalancheLedge {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  cooldown: number;
+  maxCooldown: number;
+}
+
+export interface StageAvalancheWave {
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  speed: number;
+  life: number;
+  hitIds: Set<number>;
+}
+
+export interface StageBlizzardState {
+  cycleTimer: number;
+  activeTimer: number;
+  maxActive: number;
+  windX: number;
+  windY: number;
+  intensity: number; // 0..1 smooth transition
+}
+
+export interface StageDelayedBomb {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  timer: number;
+  maxTimer: number;
+  kind: 'pinecone' | 'frost_fissure';
+  damageEnemies?: boolean;
+}
+
+export interface StageFrostTrailPatch {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  kind: 'skate_frost' | 'cyclone' | 'mirror_wire';
+  vx?: number;
+  vy?: number;
+  x2?: number;
+  y2?: number;
+  ownerId?: number;
+}
+
+export interface StageStarLens {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  lit: boolean;
+  litFlash: number;
+}
+
+export interface StageMeteorBlock {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  hp: number;
+}
+
+export interface StageHazardState {
+  carryEmberTimer: number;
+  overchargeWarmTimer: number; // 天文台替她挡风充能
+  gearHasteTimer: number;      // 古桥齿轮上弦加速 CD
+  windPhaseIndex: number;      // 冰湖动态风带轮换
+  windSwitchTimer: number;
+  activeWindZones: StageWindZone[];
+  villageDimActive: boolean;
+  villageDimTriggered: boolean;
+  hearthBeacon: StageHearthBeacon | null;
+  snowdrifts: StageSnowdrift[];
+  lanterns: StageLanternState[];
+  bushes: StagePineBush[];
+  thinIceZones: StageThinIceZone[];
+  pendulum: StagePendulumState;
+  avalancheLedges: StageAvalancheLedge[];
+  avalancheWaves: StageAvalancheWave[];
+  blizzard: StageBlizzardState;
+  delayedBombs: StageDelayedBomb[];
+  frostPatches: StageFrostTrailPatch[];
+  starLenses: StageStarLens[];
+  starBeamTimer: number;
+  meteorBlocks: StageMeteorBlock[];
+  meteorSpawnTimer: number;
+  wave1EliteSpawned: boolean;
 }
 
 export interface WeaponFormDef {
@@ -236,18 +426,30 @@ export type EnemyKind =
   | 'slime'
   | 'wisp'
   | 'scissor_crab'
-  | 'frost_rhino'     // A: 多段冰甲重坦
-  | 'frost_priest'    // B: 远程辅助霜铃歌者
-  | 'split_snowball'  // D: 死亡分裂成3小雪球的裂影雪团
-  | 'mini_snowball'   // D分裂出的微型高速雪球
-  | 'icicle_caster'   // E: 中距离红线预警霜锥投射灵
-  | 'tailor_spider'   // 小Boss ①: 永冬裁缝蛛王（拉冰丝墙 + 剪线）
-  | 'fire_eater_yeti'; // 小Boss ②: 吞火霜兽（抢吃篝火 + 反烹破甲）
+  | 'frost_rhino'       // 多段冰甲重坦（撞松柱眩晕碎甲）
+  | 'frost_priest'      // 远程辅助霜铃歌者
+  | 'split_snowball'    // 死亡分裂成3小雪球的裂影雪团
+  | 'mini_snowball'     // 分裂出的微型高速雪球
+  | 'icicle_caster'     // 中距离红线预警霜锥投射灵
+  | 'snow_roller'       // 第1夜专属：滚雪球小妖（滚越大越猛，打断炸裂反伤）
+  | 'pine_burrower'     // 第2夜专属：钻雪雪貂（潜行雪脊伏击，红线/重击震出）
+  | 'lantern_moth'      // 第2夜专属：食火寒蛾（扑灭灯柱与篝火）
+  | 'ice_skater_wraith' // 第3夜专属：冰刃滑行者（大弧线惯性漂移+寒冰痕）
+  | 'glacier_turtle'    // 第3夜专属：折射冰镜龟（正面镜盾，绕背/炸薄冰翻壳）
+  | 'clockwork_hound'   // 第4夜专属：发条双子冰犬（双犬牵绊索夹击）
+  | 'pendulum_golem'    // 第4夜专属：报时铜傀（正面铜盾卡位+敲钟推波，碎盾漏电）
+  | 'storm_herald'      // 第5夜专属：风雪唤潮者（加速暴雪+寒旋风，死后暖流清弹点塔）
+  | 'mirror_husk'       // 第5夜专属：拟态残响机兵 UNIT-089（冲锋拖冰线，交叉截断过载）
+  | 'fire_eater_yeti'   // 第2夜小Boss：吞火霜兽（抢火+锤柱松果+过热吐息露背）
+  | 'abyssal_ice_eel'   // 第3夜小Boss：裂湖寒螭·冰下巨鳗（潜冰跃击+大圈锁螭）
+  | 'tailor_spider'     // 第4夜小Boss：永冬裁缝蛛王（X封桥冰丝墙+钩墩跃迁）
+  | 'avalanche_warden'; // 第5夜小Boss：永冬雪崩巨像（裂地斩+风核吸聚+砸塔逆温崩核）
 
 export interface Enemy {
   id: number;
   kind: EnemyKind;
   isMiniBoss?: boolean;
+  isStageElite?: boolean;
   bossName?: string;
   x: number;
   y: number;
@@ -261,6 +463,7 @@ export interface Enemy {
   maxArmorShells: number;
   frozenTimer: number;
   stunTimer?: number;
+  soakedTimer?: number;
   paintMarked: boolean;
   burnTimer: number;
   burnDps: number;
@@ -283,6 +486,24 @@ export interface Enemy {
   lungeTelegraph?: number;
   /** 衔花精英标记：每夜至多 1 只精英携带干花光环，击败掉落 +1 干花（杜绝无限刷花） */
   carriesFlower?: boolean;
+  // v5.0 生态专属状态
+  snowballScale?: number;
+  burrowed?: boolean;
+  burrowTimer?: number;
+  submerged?: boolean;
+  submergeTimer?: number;
+  emergePos?: Vec2 | null;
+  flippedTimer?: number;
+  partnerId?: number;
+  shieldBroken?: boolean;
+  suctionTimer?: number;
+  breathTimer?: number;
+  breathAngle?: number;
+  hookTarget?: Vec2 | null;
+  hookProgress?: number;
+  trailDropAccum?: number;
+  rollDirX?: number;
+  rollDirY?: number;
 }
 
 export interface IceCrackHazard {

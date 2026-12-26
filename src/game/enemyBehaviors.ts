@@ -1,7 +1,8 @@
 import { sound } from '../audio/soundEngine';
+import { getStageRosterConfig } from '../data/stageRosters';
 import { findSafeArenaPoint, getStageBounds, resolvePillarCollisions } from '../data/stages';
 import { dist, distToSegment } from '../math/loopGeometry';
-import { Enemy, EnemyKind, SpawnTelegraph, Vec2 } from '../types';
+import { Enemy, EnemyKind, SpawnTelegraph, StageHazardState, StageId, Vec2 } from '../types';
 import {
   CAPS,
   LoopWorldContext,
@@ -13,11 +14,27 @@ import {
   pushShockwave,
   spawnParticles,
 } from './loopResolver';
+import {
+  checkEnemyBridgeFall,
+  sampleWindVectorAt,
+  triggerPillarSnowCrash,
+} from './stageHazards';
+import {
+  getV5EnemyBaseSpec,
+  triggerSnowRollerBurst,
+  triggerSpiderCrossBridgeWeb,
+  triggerYetiPineconeSlam,
+  updateV5EnemyAI,
+} from './v5EnemyBehaviors';
 
 export interface EnemyUpdateHost extends LoopWorldContext {
   herPos: Vec2;
   herWarmth: number;
+  bossMaxHp: number;
   phase: string;
+  waveTimer: number;
+  waveDuration: number;
+  overtimeBossLock: boolean;
   trail: Vec2[];
   yarnBrokenTimer: number;
   yarnCutImmunityTimer: number;
@@ -31,6 +48,7 @@ export interface EnemyUpdateHost extends LoopWorldContext {
   wave: number;
   iceSilkSlowTimer: number;
   iceSilkYarnStress: number;
+  hazards: StageHazardState;
   damagePlayerHeart: () => void;
   handleYarnSnapped: (cutter: Enemy) => void;
 }
@@ -51,110 +69,37 @@ export interface WaveBalanceConfig {
   hpScale: number;
   speedScale: number;
   weights: Partial<Record<EnemyKind, number>>;
+  caps?: Partial<Record<EnemyKind, number>>;
 }
 
-export function getWaveBalanceConfig(waveNum: number): WaveBalanceConfig {
-  if (waveNum <= 1) {
-    return {
-      initialEnemies: 4,
-      spawnInterval: 2.15,
-      maxEnemies: 13,
-      doubleSpawnChance: 0.12,
-      hpScale: 1.0,
-      speedScale: 0.96,
-      weights: { slime: 0.52, wisp: 0.26, split_snowball: 0.22 },
-    };
-  }
-  if (waveNum === 2) {
-    return {
-      initialEnemies: 5,
-      spawnInterval: 1.78,
-      maxEnemies: 17,
-      doubleSpawnChance: 0.26,
-      hpScale: 1.32,
-      speedScale: 1.12,
-      weights: {
-        slime: 0.22,
-        wisp: 0.14,
-        scissor_crab: 0.14,
-        frost_rhino: 0.20,
-        split_snowball: 0.14,
-        icicle_caster: 0.16,
-      },
-    };
-  }
-  if (waveNum === 3) {
-    return {
-      initialEnemies: 6,
-      spawnInterval: 1.52,
-      maxEnemies: 20,
-      doubleSpawnChance: 0.35,
-      hpScale: 1.66,
-      speedScale: 1.25,
-      weights: {
-        slime: 0.12,
-        wisp: 0.15,
-        scissor_crab: 0.14,
-        frost_rhino: 0.18,
-        frost_priest: 0.16,
-        split_snowball: 0.12,
-        icicle_caster: 0.13,
-      },
-    };
-  }
-  if (waveNum === 4) {
-    return {
-      initialEnemies: 7,
-      spawnInterval: 1.32,
-      maxEnemies: 23,
-      doubleSpawnChance: 0.45,
-      hpScale: 2.02,
-      speedScale: 1.38,
-      weights: {
-        slime: 0.08,
-        wisp: 0.14,
-        scissor_crab: 0.18,
-        frost_rhino: 0.18,
-        frost_priest: 0.16,
-        split_snowball: 0.12,
-        icicle_caster: 0.14,
-      },
-    };
-  }
-  return {
-    initialEnemies: 8,
-    spawnInterval: Math.max(1.02, 1.18 - (waveNum - 5) * 0.08),
-    maxEnemies: Math.min(28, 25 + (waveNum - 5) * 2),
-    doubleSpawnChance: Math.min(0.62, 0.54 + (waveNum - 5) * 0.05),
-    hpScale: 2.38 + (waveNum - 5) * 0.36,
-    speedScale: Math.min(1.56, 1.5 + (waveNum - 5) * 0.05),
-    weights: {
-      slime: 0.06,
-      wisp: 0.14,
-      scissor_crab: 0.18,
-      frost_rhino: 0.20,
-      frost_priest: 0.16,
-      split_snowball: 0.12,
-      icicle_caster: 0.14,
-    },
-  };
+export function getWaveBalanceConfig(waveNum: number, stageId?: StageId): WaveBalanceConfig {
+  const inferredStage: StageId =
+    stageId ??
+    (waveNum <= 1
+      ? 'village'
+      : waveNum === 2
+      ? 'pine_forest'
+      : waveNum === 3
+      ? 'frozen_lake'
+      : waveNum === 4
+      ? 'clocktower_bridge'
+      : 'blizzard_ridge');
+  return getStageRosterConfig(inferredStage, waveNum);
 }
 
 export function pickEnemyKindForWave(host: EnemyUpdateHost): EnemyKind {
-  const cfg = getWaveBalanceConfig(host.wave);
-  const activeCrabs =
-    host.enemies.filter((e) => e.kind === 'scissor_crab').length +
-    host.spawnTelegraphs.filter((t) => t.kind === 'scissor_crab').length;
-  const activePriests =
-    host.enemies.filter((e) => e.kind === 'frost_priest').length +
-    host.spawnTelegraphs.filter((t) => t.kind === 'frost_priest').length;
-
+  const cfg = getStageRosterConfig(host.stage.id, host.wave);
   const entries = Object.entries(cfg.weights) as Array<[EnemyKind, number]>;
   let total = 0;
   const filtered: Array<[EnemyKind, number]> = [];
   for (const [k, w] of entries) {
-    if (k === 'scissor_crab' && activeCrabs >= 2) continue;
-    if (k === 'frost_priest' && activePriests >= 2) continue;
+    const cap = cfg.caps?.[k];
+    if (cap !== undefined) {
+      const activeCount =
+        host.enemies.filter((e) => e.kind === k && e.hp > 0).length +
+        host.spawnTelegraphs.filter((t) => t.kind === k).length;
+      if (activeCount >= cap) continue;
+    }
     filtered.push([k, w]);
     total += w;
   }
@@ -163,7 +108,7 @@ export function pickEnemyKindForWave(host: EnemyUpdateHost): EnemyKind {
     roll -= w;
     if (roll <= 0) return k;
   }
-  return 'slime';
+  return filtered[0]?.[0] ?? 'slime';
 }
 
 export function createEnemyFromSpec(
@@ -181,64 +126,74 @@ export function createEnemyFromSpec(
   let isMiniBoss = false;
   let bossName: string | undefined;
 
-  switch (kind) {
-    case 'slime':
-      baseHp = 52;
-      baseSpd = 88;
-      radius = 16;
-      break;
-    case 'wisp':
-      baseHp = 44;
-      baseSpd = 118;
-      radius = 15;
-      break;
-    case 'scissor_crab':
-      baseHp = 122;
-      baseSpd = 88;
-      radius = 21;
-      break;
-    case 'frost_rhino': // A: 多段冰甲重坦 + 短距蓄力顶撞
-      baseHp = 150;
-      baseSpd = 74;
-      radius = 23;
-      armor = 2;
-      break;
-    case 'frost_priest': // B: 远程辅助霜铃歌者
-      baseHp = 98;
-      baseSpd = 84;
-      radius = 18;
-      break;
-    case 'split_snowball': // D: 死亡分裂成3小雪球
-      baseHp = 84;
-      baseSpd = 88;
-      radius = 20;
-      break;
-    case 'mini_snowball':
-      baseHp = 28;
-      baseSpd = 138;
-      radius = 10;
-      break;
-    case 'icicle_caster': // E: 远程霜锥投射灵
-      baseHp = 76;
-      baseSpd = 82;
-      radius = 17;
-      break;
-    case 'fire_eater_yeti': // 小 Boss ②: 吞火霜兽
-      baseHp = 980;
-      baseSpd = 86;
-      radius = 34;
-      armor = 2;
-      isMiniBoss = true;
-      bossName = '吞火霜兽 · 寒潮雪人王';
-      break;
-    case 'tailor_spider': // 小 Boss ①: 永冬裁缝蛛王
-      baseHp = 1150;
-      baseSpd = 92;
-      radius = 34;
-      armor = 3;
-      isMiniBoss = true;
-      bossName = '永冬裁缝蛛王 · 断线者';
-      break;
+  const v5Spec = getV5EnemyBaseSpec(kind);
+  if (v5Spec) {
+    baseHp = v5Spec.hp;
+    baseSpd = v5Spec.speed;
+    radius = v5Spec.radius;
+    armor = v5Spec.armor;
+    isMiniBoss = Boolean(v5Spec.isMiniBoss);
+    bossName = v5Spec.bossName;
+  } else {
+    switch (kind) {
+      case 'slime':
+        baseHp = 52;
+        baseSpd = 88;
+        radius = 16;
+        break;
+      case 'wisp':
+        baseHp = 44;
+        baseSpd = 118;
+        radius = 15;
+        break;
+      case 'scissor_crab':
+        baseHp = 122;
+        baseSpd = 88;
+        radius = 21;
+        break;
+      case 'frost_rhino': // A: 多段冰甲重坦 + 短距蓄力顶撞（撞松柱眩晕破甲）
+        baseHp = 150;
+        baseSpd = 74;
+        radius = 23;
+        armor = 2;
+        break;
+      case 'frost_priest': // B: 远程辅助霜铃歌者
+        baseHp = 98;
+        baseSpd = 84;
+        radius = 18;
+        break;
+      case 'split_snowball': // D: 死亡分裂成3小雪球
+        baseHp = 84;
+        baseSpd = 88;
+        radius = 20;
+        break;
+      case 'mini_snowball':
+        baseHp = 28;
+        baseSpd = 138;
+        radius = 10;
+        break;
+      case 'icicle_caster': // E: 远程霜锥投射灵
+        baseHp = 76;
+        baseSpd = 82;
+        radius = 17;
+        break;
+      case 'fire_eater_yeti': // 小 Boss ②: 吞火霜兽
+        baseHp = 980;
+        baseSpd = 86;
+        radius = 34;
+        armor = 2;
+        isMiniBoss = true;
+        bossName = '吞火霜兽 · 寒潮雪人王';
+        break;
+      case 'tailor_spider': // 小 Boss ①: 永冬裁缝蛛王
+        baseHp = 1150;
+        baseSpd = 92;
+        radius = 34;
+        armor = 3;
+        isMiniBoss = true;
+        bossName = '永冬裁缝蛛王 · 断线者';
+        break;
+    }
   }
 
   const maxHp = Math.round(baseHp * (isMiniBoss ? Math.max(1, hpScale * 0.92) : hpScale));
@@ -279,10 +234,10 @@ export function createEnemyFromSpec(
 
 export function spawnMiniBoss(
   host: EnemyUpdateHost,
-  kind: 'fire_eater_yeti' | 'tailor_spider'
+  kind: 'fire_eater_yeti' | 'abyssal_ice_eel' | 'tailor_spider' | 'avalanche_warden'
 ): void {
   const pos = findSafeArenaPoint(host.stage, [host.player], 290, 220, 175);
-  const cfg = getWaveBalanceConfig(host.wave);
+  const cfg = getStageRosterConfig(host.stage.id, host.wave);
   const boss = createEnemyFromSpec(
     host.nextEntityId++,
     kind,
@@ -292,35 +247,58 @@ export function spawnMiniBoss(
     cfg.speedScale
   );
   host.enemies.push(boss);
+
+  // 松林动态事件【林间熄灯潮】：吞火霜兽登场狂风吹灭全部已亮灯柱！
+  if (kind === 'fire_eater_yeti') {
+    for (const l of host.hazards.lanterns) l.litTimer = 0;
+  }
+
+  const ringCol =
+    kind === 'tailor_spider'
+      ? '#ff3355'
+      : kind === 'abyssal_ice_eel'
+      ? '#48cae4'
+      : kind === 'avalanche_warden'
+      ? '#ffd166'
+      : '#90e0ef';
+
   pushShockwave(host, {
     x: pos.x,
     y: pos.y,
     radius: 20,
     maxRadius: 240,
-    color: kind === 'tailor_spider' ? '#ff3355' : '#90e0ef',
+    color: ringCol,
     life: 0.55,
     maxLife: 0.55,
   });
   sound.playFireBurst();
   host.shakeMag = Math.max(host.shakeMag, 8);
-  addPopup(
-    host,
-    pos.x,
-    pos.y - 44,
-    kind === 'tailor_spider' ? '⚠ 永冬裁缝蛛王 降临！' : '⚠ 吞火霜兽 降临！',
-    '#ffd166',
-    1.35,
-    kind === 'tailor_spider'
-      ? '拉冰丝墙切场 · 破甲进入虚弱爆发！'
-      : '企图吞灭火堆 · 连火包圈可反烹破甲！'
-  );
-  host.pushSystemLog(
-    `[ALERT] 检测到高威胁寒潮核心：${boss.bossName}`,
-    kind === 'tailor_spider'
-      ? '> 战术分析：绕开冰丝墙，用小圈或重拳击碎寒丝甲。'
-      : '> 战术分析：抢在它踩灭火堆前，把火堆和它一起圈住！',
-    'warn'
-  );
+
+  const meta: Record<typeof kind, { title: string; sub: string; tip: string }> = {
+    fire_eater_yeti: {
+      title: '⚠ 吞火霜兽 降临！',
+      sub: '林风熄灯！连火包圈可反烹破甲，重新点亮灯柱合围！',
+      tip: '> 战术分析：抢在它踩灭火堆前，把火堆和它一起圈住！',
+    },
+    abyssal_ice_eel: {
+      title: '⚠ 裂湖寒螭 · 冰下巨鳗 现身！',
+      sub: '潜冰游弋减伤 · 诱至篝火破冰或现身整圈锁螭！',
+      tip: '> 战术分析：等它破冰露躯瞬间画大圈锁住或铁拳连砸！',
+    },
+    tailor_spider: {
+      title: '⚠ 永冬裁缝蛛王 降临！',
+      sub: 'X 型封桥寒丝 + 钩墩闪移 · 借钟楼摆锤可一击断丝破防！',
+      tip: '> 战术分析：把寒丝墙和蛛王卡进桥心摆锤路径！',
+    },
+    avalanche_warden: {
+      title: '⚠ 永冬雪崩巨像 降临！',
+      sub: '风核吸聚可快圈打断 · 引至悬雪岩檐放雪崩碎尽冰甲！',
+      tip: '> 战术分析：连同亮信标塔包圈或触发山壁雪崩触发逆温崩核！',
+    },
+  };
+
+  addPopup(host, pos.x, pos.y - 44, meta[kind].title, '#ffd166', 1.35, meta[kind].sub);
+  host.pushSystemLog(`[ALERT] 检测到高威胁寒潮核心：${boss.bossName}`, meta[kind].tip, 'warn');
 }
 
 export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void {
@@ -381,8 +359,11 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
   }
   host.iceSilkWalls = host.iceSilkWalls.filter((w) => w.life > 0);
 
-  // 2. 更新敌方冰锥弹幕
+  // 2. 更新敌方冰锥弹幕（v5.0：同步受冰湖双向极风带与绝岭暴雪风力偏折！）
   for (const ep of host.enemyProjectiles) {
+    const ew = sampleWindVectorAt(host, ep);
+    ep.vx += ew.x * 165 * dt;
+    ep.vy += ew.y * 165 * dt;
     ep.x += ep.vx * dt;
     ep.y += ep.vy * dt;
     ep.life -= dt;
@@ -418,6 +399,20 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
     if (e.grazeCd > 0) e.grazeCd -= dt;
     if (e.shieldedTimer > 0) e.shieldedTimer = Math.max(0, e.shieldedTimer - dt);
     if (e.vulnerableTimer > 0) e.vulnerableTimer = Math.max(0, e.vulnerableTimer - dt);
+    if ((e.soakedTimer ?? 0) > 0) e.soakedTimer = Math.max(0, (e.soakedTimer ?? 0) - dt);
+    if ((e.stunTimer ?? 0) > 0) {
+      e.stunTimer = Math.max(0, (e.stunTimer ?? 0) - dt);
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      e.vx *= 0.86;
+      e.vy *= 0.86;
+      if (checkEnemyBridgeFall(host, e)) continue;
+      const b = getStageBounds(host.stage);
+      e.x = Math.max(b.minX + 3, Math.min(b.maxX - 3, e.x));
+      e.y = Math.max(b.minY + 2, Math.min(b.maxY - 2, e.y));
+      resolvePillarCollisions(e, e.radius, host.stage);
+      continue;
+    }
 
     // 灼烧 DOT 与持续融化厚冰甲！
     if (e.burnTimer > 0) {
@@ -461,8 +456,11 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
     const prevY = e.y;
     let desiredFacing = Math.atan2(dy, dx);
 
-    // 差异化怪物 AI
-    if (e.kind === 'frost_priest') {
+    // 优先执行 v5.0 新增 9 类生态怪与 2 个全新小 Boss AI
+    const v5Res = updateV5EnemyAI(host, e, baseTarget, dx, dy, d, dt);
+    if (v5Res.handled) {
+      desiredFacing = v5Res.desiredFacing;
+    } else if (e.kind === 'frost_priest') {
       // B: 霜铃歌者 — 保持 240~340px 距离风筝，摇铃给友军套霜盾 + 远程吸冻旅人体温！
       const desiredSpd = d < 235 ? -e.speed * 0.85 : d > 350 ? e.speed * 0.92 : 0;
       const strafeX = -dy / d;
@@ -569,6 +567,10 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
         litFire.respawnTimer = 8.5;
         e.hp = Math.min(e.maxHp, e.hp + Math.round(e.maxHp * 0.16));
         e.armorShells = Math.min(e.maxArmorShells, e.armorShells + 1);
+        // 吞火后进入 4.2s 过热冰焰吐息态，背部发红易伤！
+        e.breathTimer = 4.2;
+        e.breathAngle = Math.atan2(dy, dx);
+        e.vulnerableTimer = Math.max(e.vulnerableTimer, 4.2);
         pushShockwave(host, {
           x: e.x,
           y: e.y,
@@ -578,9 +580,9 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
           life: 0.52,
           maxLife: 0.52,
         });
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < 8; i++) {
           if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
-          const a = (i / 10) * Math.PI * 2;
+          const a = (i / 8) * Math.PI * 2;
           host.enemyProjectiles.push({
             x: e.x,
             y: e.y,
@@ -592,65 +594,110 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
             fromBoss: true,
           });
         }
-        addPopup(host, e.x, e.y - 42, '吞火狂暴！回血+补甲！', '#90e0ef', 1.28);
+        addPopup(host, e.x, e.y - 42, '吞火过热吐息！绕背双倍伤害！', '#ff9f1c', 1.28);
       }
 
-      e.skillTimer -= dt;
-      if (e.skillTimer <= 0) {
-        e.skillTimer = 4.2;
-        const count = host.wave >= 5 ? 10 : 8;
-        const spin = e.animPhase * 0.35;
-        for (let i = 0; i < count; i++) {
-          if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
-          const a = spin + (i / count) * Math.PI * 2;
+      // 过热扫射冰焰吐息
+      if ((e.breathTimer ?? 0) > 0) {
+        e.breathTimer = Math.max(0, (e.breathTimer ?? 0) - dt);
+        e.breathAngle = turnAngleToward(e.breathAngle ?? Math.atan2(dy, dx), Math.atan2(dy, dx), 0.72 * dt);
+        desiredFacing = e.breathAngle;
+        if (Math.random() < 0.35 && host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
+          const sp = e.breathAngle + (Math.random() - 0.5) * 0.22;
           host.enemyProjectiles.push({
-            x: e.x,
-            y: e.y,
-            vx: Math.cos(a) * 225,
-            vy: Math.sin(a) * 225,
-            radius: 8,
-            color: '#caf0f8',
-            life: 2.4,
+            x: e.x + Math.cos(sp) * 26,
+            y: e.y + Math.sin(sp) * 26,
+            vx: Math.cos(sp) * 260,
+            vy: Math.sin(sp) * 260,
+            radius: 7,
+            color: '#ff9f1c',
+            life: 1.4,
             fromBoss: true,
           });
         }
       }
-    } else if (e.kind === 'tailor_spider') {
-      // 小 Boss ①: 永冬裁缝蛛王 — 周期拉出真·实体减速断线冰丝墙 + 高速双钳冲锋剪线！
+
       e.skillTimer -= dt;
       if (e.skillTimer <= 0) {
-        e.skillTimer = 4.6;
-        const perpX = -dy / d;
-        const perpY = dx / d;
-        const wallLen = 152;
-        const midX = (e.x + baseTarget.x) * 0.5;
-        const midY = (e.y + baseTarget.y) * 0.5;
-        if (host.iceSilkWalls.length >= 3) host.iceSilkWalls.shift();
-        host.iceSilkWalls.push({
-          id: host.nextEntityId++,
-          x1: midX - perpX * wallLen,
-          y1: midY - perpY * wallLen,
-          x2: midX + perpX * wallLen,
-          y2: midY + perpY * wallLen,
-          life: 7.0,
-          maxLife: 7.0,
-        });
-        addPopup(host, midX, midY - 18, '蛛王织出实体寒丝墙！', '#90e0ef', 1.08);
+        e.skillTimer = 4.4;
+        if (host.stage.pillars.length > 0 && Math.random() < 0.5) {
+          triggerYetiPineconeSlam(host, e);
+        } else {
+          const count = host.wave >= 5 ? 10 : 8;
+          const spin = e.animPhase * 0.35;
+          for (let i = 0; i < count; i++) {
+            if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
+            const a = spin + (i / count) * Math.PI * 2;
+            host.enemyProjectiles.push({
+              x: e.x,
+              y: e.y,
+              vx: Math.cos(a) * 225,
+              vy: Math.sin(a) * 225,
+              radius: 8,
+              color: '#caf0f8',
+              life: 2.4,
+              fromBoss: true,
+            });
+          }
+        }
       }
-
-      e.chargeTimer -= dt;
-      if (e.chargeTimer <= -0.54) e.chargeTimer = 3.2;
-      else if (e.chargeTimer <= 0) {
-        desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
-        e.x += e.chargeDirX * 340 * dt;
-        e.y += e.chargeDirY * 340 * dt;
-      } else if (e.chargeTimer < 0.92) {
-        e.chargeDirX = dx / d;
-        e.chargeDirY = dy / d;
-        desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
+    } else if (e.kind === 'tailor_spider') {
+      // 小 Boss ①: 永冬裁缝蛛王 — X 型封桥寒丝墙 + 半血向石桥墩钩丝跃迁 + 双钳冲锋剪线！
+      if (e.hookTarget) {
+        const htx = e.hookTarget.x - e.x;
+        const hty = e.hookTarget.y - e.y;
+        const hd = Math.hypot(htx, hty) || 1;
+        desiredFacing = Math.atan2(hty, htx);
+        e.x += (htx / hd) * 390 * dt;
+        e.y += (hty / hd) * 390 * dt;
+        if (hd < 44) {
+          e.hookTarget = null;
+          e.chargeTimer = 1.6;
+        }
       } else {
-        e.x += (dx / d) * e.speed * dt + e.vx * dt;
-        e.y += (dy / d) * e.speed * dt + e.vy * dt;
+        e.skillTimer -= dt;
+        if (e.skillTimer <= 0) {
+          e.skillTimer = 4.8;
+          if (e.hp < e.maxHp * 0.6 && host.stage.pillars.length > 0 && Math.random() < 0.45) {
+            const pier = host.stage.pillars[Math.floor(Math.random() * host.stage.pillars.length)];
+            e.hookTarget = { x: pier.x + (e.x < pier.x ? 95 : -95), y: pier.y };
+            addPopup(host, e.x, e.y - 34, '蛛王钩墩跃迁 · 摆锤可断丝！', '#90e0ef', 1.12);
+          } else if (host.stage.id === 'clocktower_bridge' && Math.random() < 0.55) {
+            triggerSpiderCrossBridgeWeb(host, e, baseTarget);
+          } else {
+            const perpX = -dy / d;
+            const perpY = dx / d;
+            const wallLen = 152;
+            const midX = (e.x + baseTarget.x) * 0.5;
+            const midY = (e.y + baseTarget.y) * 0.5;
+            if (host.iceSilkWalls.length >= 3) host.iceSilkWalls.shift();
+            host.iceSilkWalls.push({
+              id: host.nextEntityId++,
+              x1: midX - perpX * wallLen,
+              y1: midY - perpY * wallLen,
+              x2: midX + perpX * wallLen,
+              y2: midY + perpY * wallLen,
+              life: 7.0,
+              maxLife: 7.0,
+            });
+            addPopup(host, midX, midY - 18, '蛛王织出实体寒丝墙！', '#90e0ef', 1.08);
+          }
+        }
+
+        e.chargeTimer -= dt;
+        if (e.chargeTimer <= -0.54) e.chargeTimer = 3.2;
+        else if (e.chargeTimer <= 0) {
+          desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
+          e.x += e.chargeDirX * 340 * dt;
+          e.y += e.chargeDirY * 340 * dt;
+        } else if (e.chargeTimer < 0.92) {
+          e.chargeDirX = dx / d;
+          e.chargeDirY = dy / d;
+          desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
+        } else {
+          e.x += (dx / d) * e.speed * dt + e.vx * dt;
+          e.y += (dy / d) * e.speed * dt + e.vy * dt;
+        }
       }
     } else if (e.kind === 'scissor_crab') {
       e.chargeTimer -= dt;
@@ -700,12 +747,51 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       );
     }
 
-    e.vx *= 0.88;
-    e.vy *= 0.88;
+    // v5.0 敌我双向地形物理：
+    // 1) 冰湖动态旋转风带 & 绝岭白化暴风雪同步推动地面敌人！
+    if (e.kind !== 'abyssal_ice_eel' || !e.submerged) {
+      const wind = sampleWindVectorAt(host, e);
+      const windPush = e.isMiniBoss ? 48 : 88;
+      e.x += wind.x * windPush * dt;
+      e.y += wind.y * windPush * dt;
+      // 绝岭白化暴风雪期间敌群提速狂暴！
+      if (host.hazards.blizzard.intensity > 0.35) {
+        e.x += (dx / d) * e.speed * 0.22 * host.hazards.blizzard.intensity * dt;
+        e.y += (dy / d) * e.speed * 0.22 * host.hazards.blizzard.intensity * dt;
+      }
+    }
+    // 2) 松林灌木加速潜行
+    for (const bush of host.hazards.bushes) {
+      if (bush.burnTimer <= 0 && dist(e, bush) < bush.radius) {
+        e.x += (dx / d) * e.speed * 0.28 * dt;
+        e.y += (dy / d) * e.speed * 0.28 * dt;
+      }
+    }
+
+    // 3) 古桥护栏缺口坠桥检测（轰怪出缺口坠桥绝杀！）
+    if (checkEnemyBridgeFall(host, e)) {
+      continue;
+    }
+
+    e.vx *= e.kind === 'ice_skater_wraith' ? 0.96 : 0.88;
+    e.vy *= e.kind === 'ice_skater_wraith' ? 0.96 : 0.88;
     const bounds = getStageBounds(host.stage);
     e.x = Math.max(bounds.minX + 3, Math.min(bounds.maxX - 3, e.x));
     e.y = Math.max(bounds.minY + 2, Math.min(bounds.maxY - 2, e.y));
-    resolvePillarCollisions(e, e.radius, host.stage);
+    const hitPillarIdx =
+      e.kind === 'wisp' || e.kind === 'lantern_moth'
+        ? -1
+        : resolvePillarCollisions(e, e.radius, host.stage);
+
+    // 4) 撞柱震雪：重犀自己冲撞灯柱、或任意敌人被大力轰撞到灯柱 → 积雪砸落眩晕破甲！
+    if (hitPillarIdx >= 0) {
+      const isRhinoCharging = e.kind === 'frost_rhino' && e.chargeTimer <= 0 && e.chargeTimer > -0.45;
+      const knockedHard = Math.hypot(e.vx, e.vy) > 155;
+      if (isRhinoCharging || knockedHard) {
+        if (isRhinoCharging) e.chargeTimer = 3.4;
+        triggerPillarSnowCrash(host, hitPillarIdx, e);
+      }
+    }
 
     if (host.phase === 'finale_p1' && dist(e, host.herPos) < e.radius + 24) {
       host.herWarmth = Math.max(15, host.herWarmth - 15 * dt);
@@ -747,6 +833,21 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
         if (e.kind === 'scissor_crab' || e.kind === 'tailor_spider') {
           e.chargeTimer = Math.max(e.chargeTimer, 2.5);
         }
+        if (e.kind === 'snow_roller' && (e.snowballScale ?? 1) >= 1.2) {
+          triggerSnowRollerBurst(host, e);
+        }
+        if (e.kind === 'pine_burrower' && e.burrowed) {
+          e.burrowed = false;
+          e.stunTimer = 1.5;
+          e.vulnerableTimer = Math.max(e.vulnerableTimer, 3.2);
+          addPopup(host, e.x, e.y - 24, '撞出潜雪貂！易伤！', '#ffd166', 1.0);
+        }
+        if (e.kind === 'tailor_spider' && e.hookTarget) {
+          e.hookTarget = null;
+          e.stunTimer = 3.5;
+          e.vulnerableTimer = Math.max(e.vulnerableTimer, 4.0);
+          addPopup(host, e.x, e.y - 32, '冲锋斩断钩丝 · 蛛王破防！', '#ffd166', 1.22);
+        }
         host.grazeBonusChips += 6;
         sound.playChargeImpact();
         spawnParticles(host, e.x, e.y, '#ffd166', 8, 170, 4);
@@ -755,8 +856,10 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       continue;
     }
 
-    // 主角受伤判定
+    // 主角受伤判定（潜冰巨鳗与翻壳冰镜龟不碰伤主角）
     if (
+      !e.submerged &&
+      (e.flippedTimer ?? 0) <= 0 &&
       host.invulnTimer <= 0 &&
       host.dashTimer <= 0 &&
       host.chargeDashTimer <= 0 &&
@@ -772,8 +875,16 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       const midPt = host.trail[Math.floor(host.trail.length * 0.5)];
       for (let i = 0; i < host.trail.length - 4; i += 2) {
         if (distToSegment(e, host.trail[i], host.trail[i + 1]) < e.radius + 7) {
+          // 红线压过钻雪雪貂潜行雪脊直接震飞出土！
+          if (e.kind === 'pine_burrower' && e.burrowed) {
+            e.burrowed = false;
+            e.burrowTimer = 4.2;
+            e.stunTimer = 1.4;
+            e.vulnerableTimer = Math.max(e.vulnerableTimer, 3.2);
+            addPopup(host, e.x, e.y - 24, '红线震出雪貂！易伤！', '#ffd166', 1.0);
+          }
           // 织环【软墙围牧】：普通小怪碰红线受显著阻力并向红线弧内侧轻拉，防止合口前溜走！
-          if (!e.isMiniBoss && e.kind !== 'scissor_crab') {
+          if (!e.isMiniBoss && e.kind !== 'scissor_crab' && !e.submerged && !e.burrowed) {
             e.x -= (dx / d) * e.speed * shepherdSlow * dt;
             e.y -= (dy / d) * e.speed * shepherdSlow * dt;
             const inX = (midPt.x + host.player.x) * 0.5 - e.x;

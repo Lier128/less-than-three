@@ -102,7 +102,7 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
     // 检测机器人是否冲到 Boss 与 她 之间的风口路径上用身体挡风！
     if (!w.blockedByPlayer) {
       const dp = dist(host.player, { x: w.x, y: w.y });
-      if (Math.abs(dp - w.radius) < 36 && host.player.y < host.herPos.y + 18) {
+      if (Math.abs(dp - w.radius) < 44 && host.player.y < host.herPos.y + 18) {
         const pang = Math.atan2(host.player.y - w.y, host.player.x - w.x);
         let diff = pang - w.angle;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -113,13 +113,46 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
           host.shakeMag = Math.max(host.shakeMag, 6);
           sound.playChargeImpact();
           spawnParticles(host, host.player.x, host.player.y, '#ffd166', 18, 210, 5);
-          addPopup(host, host.player.x, host.player.y - 30, '机身硬扛寒潮！', '#ffd166', 1.15);
+          if (host.hazards) {
+            host.hazards.overchargeWarmTimer = 9.0;
+          }
+          addPopup(
+            host,
+            host.player.x,
+            host.player.y - 30,
+            '机身硬扛寒潮 · 暖能过载！',
+            '#ffd166',
+            1.18,
+            '快滑过星辰透镜点亮聚焦反击！'
+          );
           host.pushSystemLog(
             '[WARN] 外壳遭受 -180℃ 暴雪直击 · 系统建议立即回避',
-            '> 指令覆写：拒绝回避。她在身后。',
+            '> 指令覆写：拒绝回避。她在身后——暖能已充入星盘电路！',
             'override'
           );
           host.herWarmth = Math.min(100, host.herWarmth + 8);
+          continue;
+        }
+      }
+
+      // 落地陨冰临时掩体也能帮她挡下寒潮！
+      if (host.hazards) {
+        const shieldMeteor = host.hazards.meteorBlocks.find((mb) => {
+          if (mb.life <= 0) return false;
+          const dm = dist(mb, { x: w.x, y: w.y });
+          if (Math.abs(dm - w.radius) >= 34) return false;
+          const mang = Math.atan2(mb.y - w.y, mb.x - w.x);
+          let mdiff = mang - w.angle;
+          while (mdiff > Math.PI) mdiff -= Math.PI * 2;
+          while (mdiff < -Math.PI) mdiff += Math.PI * 2;
+          return Math.abs(mdiff) <= w.spread * 0.65;
+        });
+        if (shieldMeteor) {
+          w.blockedByPlayer = true;
+          w.life = Math.min(w.life, 0.14);
+          shieldMeteor.life = 0;
+          spawnParticles(host, shieldMeteor.x, shieldMeteor.y, '#caf0f8', 16, 180, 4.5);
+          addPopup(host, shieldMeteor.x, shieldMeteor.y - 24, '陨冰挡下寒潮！', '#72efdd', 1.05);
           continue;
         }
       }

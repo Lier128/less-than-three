@@ -178,6 +178,13 @@ export class CanvasRenderer {
     for (const c of world.campfires) {
       if (!c.extinguished && c.cooldown <= 0 && c.usesLeft > 0) punchLight(c.x, c.y, 155, 0.9);
     }
+    // v5.0 舞台自发光体：雪镇亮起的镇心暖灯塔、松林亮灯柱与绝岭暖能信标塔均能在星夜中真实破暗发光！
+    if (world.hazards.hearthBeacon && world.hazards.hearthBeacon.litTimer > 0) {
+      punchLight(world.hazards.hearthBeacon.x, world.hazards.hearthBeacon.y, 185, 0.92);
+    }
+    for (const l of world.hazards.lanterns) {
+      if (l.litTimer > 0) punchLight(l.x, l.y, l.kind === 'heat_beacon' ? 185 : 155, 0.9);
+    }
     for (let i = 0; i < world.trail.length; i += 6) {
       punchLight(world.trail[i].x, world.trail[i].y, 68, 0.56);
     }
@@ -227,7 +234,12 @@ export class CanvasRenderer {
     for (const tg of world.spawnTelegraphs) {
       const progress = 1 - tg.timer / tg.maxTimer;
       const isElite =
-        tg.kind === 'scissor_crab' || tg.kind === 'frost_rhino' || tg.kind === 'frost_priest';
+        tg.kind === 'scissor_crab' ||
+        tg.kind === 'frost_rhino' ||
+        tg.kind === 'frost_priest' ||
+        tg.kind === 'pendulum_golem' ||
+        tg.kind === 'storm_herald' ||
+        tg.kind === 'mirror_husk';
       const col = isElite ? '#ff3355' : '#00b4d8';
 
       ctx.save();
@@ -244,18 +256,23 @@ export class CanvasRenderer {
       ctx.arc(0, 0, outerR, timeSec * 4, timeSec * 4 + Math.PI * 1.7);
       ctx.stroke();
 
-      const tag =
-        tg.kind === 'scissor_crab'
-          ? '!剪蟹'
-          : tg.kind === 'frost_rhino'
-          ? '!重犀'
-          : tg.kind === 'frost_priest'
-          ? '!歌者'
-          : tg.kind === 'icicle_caster'
-          ? '!冰弓'
-          : tg.kind === 'split_snowball'
-          ? '!雪团'
-          : '!';
+      const tagMap: Partial<Record<typeof tg.kind, string>> = {
+        scissor_crab: '!剪蟹',
+        frost_rhino: '!重犀',
+        frost_priest: '!歌者',
+        icicle_caster: '!冰弓',
+        split_snowball: '!雪团',
+        snow_roller: '!滚球',
+        pine_burrower: '!雪貂',
+        lantern_moth: '!寒蛾',
+        ice_skater_wraith: '!冰刃',
+        glacier_turtle: '!冰龟',
+        clockwork_hound: '!双犬',
+        pendulum_golem: '!铜傀',
+        storm_herald: '!唤潮',
+        mirror_husk: '!089',
+      };
+      const tag = tagMap[tg.kind] ?? '!';
       ctx.fillStyle = isElite ? '#ffccd5' : '#caf0f8';
       ctx.font = '900 12px monospace';
       ctx.textAlign = 'center';

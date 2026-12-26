@@ -428,7 +428,7 @@ export function resolveTautFistHeavySlam(
     }
   }
 
-  // 构建与 110° 扇形一致的几何多边形（用于彩墨画布落点）
+  // 构建与 110° 扇形一致的几何多边形（用于彩墨画布落点与六关双向地形交互）
   const poly: Vec2[] = [{ x: world.player.x, y: world.player.y }];
   const arcSteps = 8;
   for (let i = 0; i <= arcSteps; i++) {
@@ -438,6 +438,19 @@ export function resolveTautFistHeavySlam(
       y: world.player.y + Math.sin(a) * radius,
     });
   }
+
+  // 绷弦红拳重拳同步激活全部 6 关双向地形机关（点亮灯柱/信标、掀翻雪浪、炸塌薄冰、触发雪崩、震碎陨冰！）
+  world.triggerTerrain?.({
+    polygon: poly,
+    center: coneCenter,
+    radius: Math.max(radius * 0.92, 96),
+    knockbackDir: { x: Math.cos(ang), y: Math.sin(ang) },
+    isFire:
+      campfireBoosted ||
+      world.relics.has('ember_thread') ||
+      world.knots.some((k) => k.keepsakeId === 'lantern'),
+    isBurst: true,
+  });
 
   // 协同系数按蓄力线性缩放（0.43× ~ 0.65×，严防近战空地无脑刷爆发！）
   const procOverride = isLightningFlash ? 0.78 : Number((0.36 + p * 0.29).toFixed(3));
@@ -734,9 +747,29 @@ export function recallShuttleNeedles(world: LoopWorldContext, isLightningBoost =
     }
   }
 
+  // 飞梭右键猛扯收线同样激活全部 6 关双向地形机关（点亮灯柱/信标、炸塌薄冰、触发雪崩、震碎陨冰！）
+  const terrainRes = world.triggerTerrain?.({
+    polygon: poly,
+    center: { x: cx, y: cy },
+    radius: Math.max(76, needles.length * 42),
+    knockbackDir: world.playerVel,
+    isFire:
+      campfireBoosted ||
+      world.relics.has('ember_thread') ||
+      world.knots.some((k) => k.keepsakeId === 'lantern'),
+    isBurst: true,
+  });
+  const triggeredTerrain = Boolean(
+    terrainRes &&
+      (terrainRes.litLanternCount > 0 ||
+        terrainRes.collapsedIceCount > 0 ||
+        terrainRes.snowWaveCount > 0 ||
+        terrainRes.avalancheCount > 0)
+  );
+
   world.onHudDirty?.();
 
-  if (targets.length === 0 && !campfireBoosted && !world.isFinale) {
+  if (targets.length === 0 && !campfireBoosted && !triggeredTerrain && !world.isFinale) {
     sound.playGraze();
     return true;
   }

@@ -23,6 +23,7 @@ import {
   ScorePopup,
   ShockwaveRing,
   StageDef,
+  StageHazardState,
   SystemLogEntry,
   TetheredNeedle,
   ThreadSlashVfx,
@@ -109,6 +110,17 @@ export interface LoopWorldContext {
   isFinale: boolean;
   tutorialStep: TutorialStep;
   nextEntityId: number;
+  hazards?: StageHazardState;
+  triggerTerrain?: (opts: {
+    polygon?: Vec2[];
+    center: Vec2;
+    radius: number;
+    knockbackDir?: Vec2;
+    isFire?: boolean;
+    isBurst?: boolean;
+    isDash?: boolean;
+  }) => { litLanternCount: number; collapsedIceCount: number; snowWaveCount: number; avalancheCount: number };
+  isWarmSheltered?: () => boolean;
   onHudDirty: (() => void) | null;
   pushSystemLog: (codeLine: string, overrideLine?: string, tone?: SystemLogEntry['tone']) => void;
 }
@@ -343,16 +355,72 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
     }
   }
 
-  // 防崩坏干花掉落（Spec 007）：守门小 Boss 掉 2 朵，常规精英仅【衔花精英 (carriesFlower)】掉 1 朵！
+  // 防崩坏干花掉落（Spec 008）：守门小 Boss 掉 2 朵，第 1 夜雪冠头目与每夜唯一【衔花精英 (carriesFlower)】掉 1 朵！
   if (foe.isMiniBoss) {
     emitFlowerDrop(world, foe.x, foe.y, 2);
-  } else if (foe.carriesFlower) {
+  } else if (foe.carriesFlower || foe.isStageElite) {
     emitFlowerDrop(world, foe.x, foe.y, 1);
   }
 
-  // 收敛永久涨线（上限 150px），防止线越来越长导致无脑化
-  const gainPx = foe.isMiniBoss ? 30 : foe.kind === 'frost_rhino' || foe.kind === 'scissor_crab' ? 14 : 6;
-  const gainSpd = foe.isMiniBoss ? 4.5 : foe.kind === 'scissor_crab' ? 1.8 : 0.75;
+  // v5.0 生态怪专属击杀反馈：
+  // 1) 滚雪球小妖死亡：若雪球已滚大，炸裂反伤周围敌军！
+  if (foe.kind === 'snow_roller' && (foe.snowballScale ?? 1) >= 1.2) {
+    const blastR = Math.round(95 + (foe.snowballScale ?? 1) * 30);
+    const blastDmg = Math.round(35 + (foe.snowballScale ?? 1) * 24);
+    pushShockwave(world, {
+      x: foe.x,
+      y: foe.y,
+      radius: 14,
+      maxRadius: blastR,
+      color: '#e8f6ff',
+      life: 0.34,
+      maxLife: 0.34,
+    });
+    for (const near of world.enemies) {
+      if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < blastR) {
+        near.stunTimer = Math.max(near.stunTimer ?? 0, 1.1);
+        applyDamageToEnemy(world, near, blastDmg, { tag: 'chill' });
+      }
+    }
+    addPopup(world, foe.x, foe.y - 24, `雪球炸裂反伤 ${blastDmg}！`, '#caf0f8', 1.06);
+  }
+  // 2) 风雪唤潮者死亡：触发【逆转暖流】清空敌方弹幕并直接点亮最近暖能信标塔！
+  if (foe.kind === 'storm_herald') {
+    world.enemyProjectiles = [];
+    if (world.hazards) {
+      world.hazards.frostPatches = world.hazards.frostPatches.filter((p) => p.kind !== 'cyclone');
+      let nearest = world.hazards.lanterns[0];
+      let bestD = Infinity;
+      for (const l of world.hazards.lanterns) {
+        const ld = dist(l, foe);
+        if (l.litTimer <= 0 && ld < bestD) {
+          bestD = ld;
+          nearest = l;
+        }
+      }
+      if (nearest) nearest.litTimer = nearest.maxLit;
+    }
+    pushShockwave(world, {
+      x: foe.x,
+      y: foe.y,
+      radius: 18,
+      maxRadius: 240,
+      color: '#ffd166',
+      life: 0.44,
+      maxLife: 0.44,
+    });
+    addPopup(world, foe.x, foe.y - 28, '逆转暖流 · 清弹并点亮信标塔！', '#ffd166', 1.18);
+  }
+
+  // 收敛永久涨线（上限 150px），防止线越来越长导致无脑化（拟态残响机兵掉落双倍魂线能量！）
+  const gainPx = foe.isMiniBoss
+    ? 30
+    : foe.kind === 'mirror_husk'
+    ? 26
+    : foe.kind === 'frost_rhino' || foe.kind === 'scissor_crab'
+    ? 14
+    : 6;
+  const gainSpd = foe.isMiniBoss ? 4.5 : foe.kind === 'mirror_husk' ? 3.2 : foe.kind === 'scissor_crab' ? 1.8 : 0.75;
   if (world.flyingThreads.length >= CAPS.FLYING_THREADS) {
     world.killLengthBonus = Math.min(150, world.killLengthBonus + gainPx);
     world.killSpeedPct = Math.min(36, world.killSpeedPct + gainSpd);
@@ -464,6 +532,27 @@ export function applyDamageToEnemy(
 
   if (foe.shieldedTimer > 0) {
     dmg *= 0.62;
+  }
+  // v5.0 潜冰/钻雪/镜盾/翻壳/湿身 生态伤害交互（与防膨胀反应上限正交）
+  if (foe.submerged && !opts.bypassArmor) {
+    dmg *= 0.28;
+  }
+  if (foe.burrowed && opts.tag !== 'impact' && opts.tag !== 'loop') {
+    dmg *= 0.45;
+  }
+  if (foe.kind === 'glacier_turtle' && (foe.flippedTimer ?? 0) > 0) {
+    dmg *= 1.85;
+  } else if (foe.kind === 'glacier_turtle' && opts.tag !== 'loop' && opts.tag !== 'burn' && !opts.bypassArmor) {
+    dmg *= 0.55;
+  }
+  if (foe.kind === 'pendulum_golem' && !foe.shieldBroken && opts.tag !== 'loop' && !opts.bypassArmor) {
+    dmg *= 0.52;
+  }
+  // 冰湖冰窟湿身态：雷/冰命中触发强超导破甲！
+  if ((foe.soakedTimer ?? 0) > 0 && (opts.tag === 'spark' || opts.tag === 'chill')) {
+    dmg *= 1.5;
+    opts = { ...opts, armorPierce: (opts.armorPierce ?? 1) + 1 };
+    spawnParticles(world, foe.x, foe.y, '#72efdd', 8, 160, 4.2);
   }
 
   // 独立乘区 ②：元素反应 / 易伤 / 虚弱（合并计算，严格硬封顶 1.50×！）
@@ -691,6 +780,10 @@ export function triggerCampfireTacticalBoost(
   }
 
   sound.playFireBurst();
+  if (world.hazards) {
+    world.hazards.carryEmberTimer = 6.5;
+    world.hazards.villageDimActive = false;
+  }
   pushShockwave(world, {
     x: c.x,
     y: c.y,
@@ -859,6 +952,45 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
         e.vx += (centroid.x - e.x) * pullK;
         e.vy += (centroid.y - e.y) * pullK;
       }
+    }
+  }
+
+  // 第 5 夜绝岭：白化暴雪期位于亮信标塔或暖圈庇护下，触发「暖流过载 +35%」（并入加算池防膨胀）
+  if (world.hazards && world.hazards.blizzard.intensity > 0.25 && world.isWarmSheltered?.()) {
+    additiveBonus += 0.35;
+    bonusTagNote = bonusTagNote ? `${bonusTagNote}·暖流过载+35%` : '暖流过载 +35%';
+  }
+
+  // v5.0 特殊 Boss / 生态怪地形反制高光（全三武器兼容）：
+  // 1) 圈住/重拳/扯线命中现身的冰下巨鳗寒螭 → 【锁螭封环】拖出瘫痪破甲！
+  // 2) 雪崩巨像吸聚中被命中 → 打断风核破甲！
+  // 3) 绝岭连同亮信标塔一起包圈/轰击巨像 → 【逆温崩核】清空冰甲！
+  for (const e of targets) {
+    if (e.kind === 'abyssal_ice_eel' && !e.submerged && (isSlam || isRecall || perimeter > 280)) {
+      e.stunTimer = Math.max(e.stunTimer ?? 0, 3.8);
+      e.vulnerableTimer = Math.max(e.vulnerableTimer, 4.0);
+      e.submergeTimer = Math.max(e.submergeTimer ?? 0, 4.5);
+      armorPierce += 1;
+      addPopup(world, e.x, e.y - 38, '锁螭封环！瘫痪破甲！', '#ffd166', 1.26);
+    }
+    if (e.kind === 'avalanche_warden' && (e.suctionTimer ?? 0) > 0) {
+      e.suctionTimer = 0;
+      e.stunTimer = 2.4;
+      e.vulnerableTimer = Math.max(e.vulnerableTimer, 3.6);
+      armorPierce += 2;
+      addPopup(world, e.x, e.y - 40, '打断风核吸聚！巨像破甲！', '#ffd166', 1.28);
+    }
+    if (
+      e.kind === 'avalanche_warden' &&
+      world.hazards?.lanterns.some((l) => l.litTimer > 0 && dist(l, centroid) < 165)
+    ) {
+      e.armorShells = 0;
+      e.vulnerableTimer = Math.max(e.vulnerableTimer, 4.2);
+      addPopup(world, e.x, e.y - 42, '逆温崩核 · 清空全部冰甲！', '#ff9f1c', 1.32);
+    }
+    if (e.kind === 'glacier_turtle' && !isSlam) {
+      e.flippedTimer = Math.max(e.flippedTimer ?? 0, 3.4);
+      e.vulnerableTimer = Math.max(e.vulnerableTimer, 3.4);
     }
   }
 
@@ -1321,8 +1453,42 @@ export function resolveClosedLoop(
   }
   if (campfireBoosted && world.tutorialStep === 2) world.tutorialStep = 3;
 
-  // 若圈内空无目标且非终局：不触发护盾（防原地绕空柱无限刷盾！）
-  if (trappedEnemies.length === 0 && rescuedInThisLoop === 0 && !campfireBoosted && !world.isFinale) {
+  // 5. 触发 v5.0 六大舞台双向地形交互（点亮灯柱/信标、掀翻雪浪、炸塌薄冰冰窟、触发绝岭雪崩、震碎天文台陨冰！）
+  const terrainRes = world.triggerTerrain?.({
+    polygon,
+    center: centroid,
+    radius: Math.max(68, Math.sqrt(Math.max(1000, area) / Math.PI)),
+    knockbackDir: world.playerVel,
+    isFire:
+      campfireBoosted ||
+      world.relics.has('ember_thread') ||
+      world.knots.some((k) => k.keepsakeId === 'lantern'),
+    isBurst: true,
+  });
+  const triggeredTerrain = Boolean(
+    terrainRes &&
+      (terrainRes.litLanternCount > 0 ||
+        terrainRes.collapsedIceCount > 0 ||
+        terrainRes.snowWaveCount > 0 ||
+        terrainRes.avalancheCount > 0)
+  );
+
+  // 古桥等场景大圈收束向外/向心微推，便于把边缘怪轰出缺口坠桥
+  if (world.stage.bridgeGaps && world.stage.bridgeGaps.length > 0) {
+    for (const e of trappedEnemies) {
+      const toEdgeY = e.y < 360 ? -1 : 1;
+      e.vy += toEdgeY * 185;
+    }
+  }
+
+  // 若圈内空无目标、未触发地形机关且非终局（防原地绕空柱无限刷盾！）
+  if (
+    trappedEnemies.length === 0 &&
+    rescuedInThisLoop === 0 &&
+    !campfireBoosted &&
+    !triggeredTerrain &&
+    !world.isFinale
+  ) {
     pushPaintedZone(world, {
       id: world.nextEntityId++,
       polygon,

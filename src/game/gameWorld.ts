@@ -53,6 +53,7 @@ import {
   SkateTrack,
   SpawnTelegraph,
   StageDef,
+  StageHazardState,
   SystemLogEntry,
   TetheredNeedle,
   ThreadSlashVfx,
@@ -69,6 +70,15 @@ import {
   spawnMiniBoss,
   updateEnemiesAndHazards,
 } from './enemyBehaviors';
+import {
+  createInitialHazardState,
+  getActiveLanternChains,
+  isPlayerWarmSheltered,
+  sampleWindVectorAt,
+  triggerTerrainAt,
+  updateStageHazards,
+} from './stageHazards';
+import { distToSegment } from '../math/loopGeometry';
 import {
   beginFinalePhase3Return,
   checkPlayerHeartLoopClose,
@@ -127,6 +137,7 @@ export class GameWorld {
   public wave = 1;
   public maxWaves = 5;
   public stage: StageDef = STAGE_DEFS.village;
+  public hazards: StageHazardState = createInitialHazardState(STAGE_DEFS.village, () => 1);
   public waveTimer = 46;
   public waveDuration = 46;
   public tutorialStep: TutorialStep = 0;
@@ -351,7 +362,27 @@ export class GameWorld {
   }
 
   public getWaveBalanceConfig(waveNum: number) {
-    return getWaveBalanceConfig(waveNum);
+    const st =
+      waveNum === this.wave
+        ? this.stage
+        : getStageForWave(waveNum, this.maxWaves, this.quickJudgeMode);
+    return getWaveBalanceConfig(waveNum, st.id);
+  }
+
+  public triggerTerrain(opts: {
+    polygon?: Vec2[];
+    center: Vec2;
+    radius: number;
+    knockbackDir?: Vec2;
+    isFire?: boolean;
+    isBurst?: boolean;
+    isDash?: boolean;
+  }) {
+    return triggerTerrainAt(this, opts);
+  }
+
+  public isWarmSheltered(): boolean {
+    return isPlayerWarmSheltered(this);
   }
 
   public pushSystemLog(
@@ -665,6 +696,7 @@ export class GameWorld {
     if (waveNum > 1) this.tutorialStep = 3;
     this.isFinale = waveNum > this.maxWaves;
     this.stage = getStageForWave(waveNum, this.maxWaves, this.quickJudgeMode);
+    this.hazards = createInitialHazardState(this.stage, () => this.nextEntityId++);
     this.waveDuration = this.isFinale ? 38 : this.quickJudgeMode ? 42 : 46;
     this.waveTimer = this.waveDuration;
     this.player = { x: 640, y: 505 };
@@ -1084,14 +1116,17 @@ export class GameWorld {
       this.tempLengthTimer -= dt;
       if (this.tempLengthTimer <= 0) this.tempLengthBonus = 0;
     }
+    const cdRate =
+      (this.hazards.gearHasteTimer > 0 ? 1.75 : 1.0) *
+      (this.hazards.pendulum.midnightMode ? 1.28 : 1.0);
     for (const k of ALL_KEEPSAKE_IDS) {
-      if (this.activeCds[k] > 0) this.activeCds[k] = Math.max(0, this.activeCds[k] - rawDt);
+      if (this.activeCds[k] > 0) this.activeCds[k] = Math.max(0, this.activeCds[k] - rawDt * cdRate);
     }
     if (this.chargeDashTimer > 0) {
       this.chargeDashTimer = Math.max(0, this.chargeDashTimer - rawDt);
       if (this.chargeDashTimer === 0) this.chargeRamHitIds.clear();
     }
-    if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - rawDt);
+    if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - rawDt * cdRate);
     if (this.isChargingDash) {
       if (!this.isChargeDashUnlocked || this.playerFrozenStatue || this.dashCd > 0) this.cancelDashCharge();
       else {
@@ -1133,6 +1168,7 @@ export class GameWorld {
 
     this.updateCampfires(dt);
     this.updatePlayerSkating(dt);
+    updateStageHazards(this, dt);
     this.updateFlyingThreads(dt);
     this.updateFlyingFlowers(dt);
     this.updateIceCracks(dt);
@@ -1278,8 +1314,9 @@ export class GameWorld {
     }
 
     const diff = normalizeAngleDiff(desiredAngle, this.playerAngle);
+    const lakeDriftFactor = this.stage.id === 'frozen_lake' ? 0.78 : 1.0;
     const baseTurnSpeed =
-      this.chargeDashTimer > 0 ? 7.2 : this.hasSenseActive('diary') ? 28.5 : 18.5;
+      (this.chargeDashTimer > 0 ? 7.2 : this.hasSenseActive('diary') ? 28.5 : 18.5) * lakeDriftFactor;
     const maxStep = baseTurnSpeed * (Math.abs(diff) > 1.0 ? 1.35 : 1.0) * dt;
     if (Math.abs(diff) <= maxStep) this.playerAngle = desiredAngle;
     else this.playerAngle += Math.sign(diff) * maxStep;
@@ -1328,21 +1365,41 @@ export class GameWorld {
       }
     }
 
-    // 暗裂冰湖 / 绝岭前哨强极寒风带：顺风 +45% 疾驰，逆风 -35% 明显受阻！
+    // 雪镇屋檐雪堆微减速（冲刺/滑步不受限）
+    if (this.dashTimer <= 0 && this.chargeDashTimer <= 0 && this.weaveSlideDashTimer <= 0) {
+      for (const sd of this.hazards.snowdrifts) {
+        if (sd.cooldown <= 0 && dist(this.player, sd) < sd.radius) {
+          speed *= 0.86;
+          break;
+        }
+      }
+    }
+
+    // 松林暖金灯索：顺灯索滑行提速 +25%！
+    for (const [la, lb] of getActiveLanternChains(this.hazards)) {
+      if (distToSegment(this.player, la, lb) < 32) {
+        speed *= 1.25;
+        break;
+      }
+    }
+
+    // 绝岭白化暴风雪：非庇护区受风雪阻力，亮塔/暖圈庇护下移速不受损！
+    if (this.hazards.blizzard.intensity > 0.3 && !isPlayerWarmSheltered(this)) {
+      speed *= 1 - 0.22 * this.hazards.blizzard.intensity;
+    }
+
+    // 暗裂冰湖轮转风带 & 绝岭白化暴雪统一风力（顺风 +45% / 逆风 -35%）
+    const wind = sampleWindVectorAt(this, this.player);
     let windPushX = 0;
     let windPushY = 0;
-    for (const wz of this.stage.windZones) {
-      if (
-        this.player.x >= wz.x &&
-        this.player.x <= wz.x + wz.w &&
-        this.player.y >= wz.y &&
-        this.player.y <= wz.y + wz.h
-      ) {
-        const align = this.playerVel.x * wz.fx + this.playerVel.y * wz.fy;
-        speed *= align >= 0 ? 1 + 0.45 * align : 1 + 0.35 * align;
-        windPushX += wz.fx * 68;
-        windPushY += wz.fy * 68;
-      }
+    const windMag = Math.hypot(wind.x, wind.y);
+    if (windMag > 0.05) {
+      const wnX = wind.x / windMag;
+      const wnY = wind.y / windMag;
+      const align = this.playerVel.x * wnX + this.playerVel.y * wnY;
+      speed *= align >= 0 ? 1 + 0.45 * align * Math.min(1, windMag) : 1 + 0.35 * align * Math.min(1, windMag);
+      windPushX = wind.x * 68;
+      windPushY = wind.y * 68;
     }
 
     this.player.x = Math.max(
@@ -1627,18 +1684,34 @@ export class GameWorld {
     for (const tg of this.spawnTelegraphs) {
       tg.timer -= dt;
       if (tg.timer <= 0) {
-        const cfg = getWaveBalanceConfig(this.wave);
+        const cfg = getWaveBalanceConfig(this.wave, this.stage.id);
         spawnParticles(this, tg.x, tg.y, tg.kind === 'scissor_crab' ? '#ff4d6d' : '#caf0f8', 7, 120, 4);
-        const enemy = createEnemyFromSpec(tg.id, tg.kind, tg.x, tg.y, cfg.hpScale, cfg.speedScale);
-        // 防崩坏干花经济（Spec 007）：每夜（第 2 夜起）仅首只精英携带金色干花印记，杜绝顺风刷怪泛滥！
+        const created = createEnemyFromSpec(tg.id, tg.kind, tg.x, tg.y, cfg.hpScale, cfg.speedScale);
+        // 防崩坏干花经济（Spec 008）：每夜（第 2 夜起）仅首只精英携带金色干花印记，覆盖全部 6 关精英物种！
         const isEliteKind =
-          tg.kind === 'scissor_crab' || tg.kind === 'frost_rhino' || tg.kind === 'frost_priest';
+          tg.kind === 'scissor_crab' ||
+          tg.kind === 'frost_rhino' ||
+          tg.kind === 'frost_priest' ||
+          tg.kind === 'glacier_turtle' ||
+          tg.kind === 'pendulum_golem' ||
+          tg.kind === 'storm_herald' ||
+          tg.kind === 'mirror_husk';
         if (this.wave >= 2 && !this.isFinale && isEliteKind && !this.flowerEliteSpawnedInWave) {
-          enemy.carriesFlower = true;
+          created.carriesFlower = true;
           this.flowerEliteSpawnedInWave = true;
           addPopup(this, tg.x, tg.y - 24, '✦ 衔花精英现身 (+1 干花)', '#ffd166', 0.98);
         }
-        this.enemies.push(enemy);
+        this.enemies.push(created);
+        // 第 4 夜发条双子冰犬成对刷新并绑定寒霜绊索搭档！
+        if (tg.kind === 'clockwork_hound') {
+          const b = getStageBounds(this.stage);
+          const mateId = this.nextEntityId++;
+          const mateY = Math.max(b.minY + 32, Math.min(b.maxY - 32, tg.y + (tg.y < 360 ? 96 : -96)));
+          const mate = createEnemyFromSpec(mateId, 'clockwork_hound', tg.x, mateY, cfg.hpScale, cfg.speedScale);
+          created.partnerId = mate.id;
+          mate.partnerId = created.id;
+          this.enemies.push(mate);
+        }
       } else active.push(tg);
     }
     this.spawnTelegraphs = active;
@@ -1766,9 +1839,28 @@ export class GameWorld {
   private updateWaveProgression(dt: number): void {
     this.waveTimer = Math.max(0, this.waveTimer - dt);
     this.spawnAccum += dt;
-    const cfg = getWaveBalanceConfig(this.wave);
+    const cfg = getWaveBalanceConfig(this.wave, this.stage.id);
 
-    // 场景小 Boss 在波次中段登场！（第 2 夜吞火霜兽、第 4 夜永冬裁缝蛛王、第 5 夜绝岭巨兽）
+    // 第 1 夜雪镇尾声：刷出 1 只「雪冠滚球精英头目」（不锁加时，必掉 1 朵干花教破甲！）
+    if (
+      !this.isFinale &&
+      this.stage.id === 'village' &&
+      !this.hazards.wave1EliteSpawned &&
+      this.waveTimer <= 16
+    ) {
+      this.hazards.wave1EliteSpawned = true;
+      const epos = findSafeArenaPoint(this.stage, [this.player], 260, 200, 170);
+      const elite = createEnemyFromSpec(this.nextEntityId++, 'snow_roller', epos.x, epos.y, 1.85, 1.05);
+      elite.isStageElite = true;
+      elite.armorShells = 1;
+      elite.maxArmorShells = 1;
+      elite.snowballScale = 1.45;
+      elite.radius = 24;
+      this.enemies.push(elite);
+      addPopup(this, epos.x, epos.y - 34, '雪冠滚球头目登场！破甲掉干花！', '#ffd166', 1.18);
+    }
+
+    // 场景小 Boss 在波次中段登场！（第 2 夜吞火霜兽、第 3 夜裂湖寒螭、第 4 夜永冬裁缝蛛王、第 5 夜永冬雪崩巨像）
     if (
       !this.isFinale &&
       !this.miniBossSpawnedInWave &&
