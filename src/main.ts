@@ -3,6 +3,7 @@ import { GameWorld } from './game/gameWorld';
 import { preloadAllAssets } from './render/assets';
 import { CanvasRenderer } from './render/canvasRenderer';
 import './styles/stardew.css';
+import './styles/modals.css';
 import { HudController } from './ui/hud';
 
 async function bootstrap(): Promise<void> {
@@ -14,6 +15,41 @@ async function bootstrap(): Promise<void> {
   const world = new GameWorld();
   const renderer = new CanvasRenderer(canvas);
   const hud = new HudController(hudRoot, world);
+
+  if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
+    (window as unknown as Record<string, unknown>).__WEIPAI_WORLD__ = world;
+    const preview = new URLSearchParams(window.location.search).get('preview');
+    if (preview === 'draft') {
+      world.startNewRun(false);
+      world.knots.push(
+        { uid: 'p1', companionId: 'match_girl', keepsakeId: null, stars: 1, pulseTimer: 0, autoFireCd: 0.4 },
+        { uid: 'p2', companionId: 'painter', keepsakeId: 'palette', stars: 2, pulseTimer: 0, autoFireCd: 0.4 }
+      );
+      world.bodyKeepsakes.delete('palette');
+      world.driedFlowers = 5;
+      world.hearts = 2;
+      world.currentDraftCompanion = 'match_girl';
+      world.phase = 'draft';
+      world.onHudDirty?.();
+    } else if (preview === 'stage2') {
+      world.startNewRun(false);
+      world.knots.push({ uid: 'p1', companionId: 'match_girl', keepsakeId: 'lantern', stars: 2, pulseTimer: 0, autoFireCd: 0.4 });
+      world.beginWave(2);
+      world.waveTimer = 18;
+    } else if (preview === 'stage3') {
+      world.startNewRun(false);
+      world.beginWave(3);
+      world.waveTimer = 24;
+    } else if (preview === 'stage4') {
+      world.startNewRun(false);
+      world.knots.push(
+        { uid: 'p1', companionId: 'match_girl', keepsakeId: 'lantern', stars: 2, pulseTimer: 0, autoFireCd: 0.4 },
+        { uid: 'p2', companionId: 'shiba', keepsakeId: null, stars: 1, pulseTimer: 0, autoFireCd: 0.4 }
+      );
+      world.beginWave(4);
+      world.waveTimer = 18;
+    }
+  }
 
   const updateMousePos = (clientX: number, clientY: number) => {
     const rect = canvas.getBoundingClientRect();
@@ -27,11 +63,7 @@ async function bootstrap(): Promise<void> {
     sound.unlock();
     updateMousePos(e.clientX, e.clientY);
     if (e.button === 0) {
-      if (world.phase === 'finale_p2_knot' && world.playerFrozenStatue) {
-        world.triggerFinaleHeartSupernova();
-      } else {
-        world.startDashCharge();
-      }
+      world.startDashCharge();
     } else if (e.button === 2) {
       world.mouseRightDown = true;
     }
@@ -50,15 +82,8 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     world.keys.add(e.code);
     if (e.code === 'Space' || e.code === 'Enter') {
-      if (world.phase === 'finale_p2_knot' && world.playerFrozenStatue) {
-        e.preventDefault();
-        world.triggerFinaleHeartSupernova();
-        return;
-      }
-      if (e.code === 'Space') {
-        e.preventDefault();
-        if (!e.repeat) world.startDashCharge();
-      }
+      e.preventDefault();
+      if (!e.repeat) world.startDashCharge();
     } else if (e.code === 'KeyE') {
       world.triggerLightningClose();
     } else if (e.code.startsWith('Digit')) {

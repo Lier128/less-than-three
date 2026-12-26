@@ -1,6 +1,6 @@
 # Spec 003: 「我爱你」主题全流程显影、情感演出与蜜糖橡木 UI/手感精修
 
-- **状态**：`Draft`
+- **状态**：`Verified`
 - **更新日期**：2026-12-26
 - **关联文件**：`src/types.ts`、`src/data/roguelikeData.ts`、`src/game/gameWorld.ts`、`src/game/loopResolver.ts`、`src/audio/soundEngine.ts`、`src/render/pixelIcons.ts`、`src/render/topDownSprites.ts`、`src/render/canvasRenderer.ts`、`src/ui/hud.ts`、`src/styles/stardew.css`、`src/main.ts`
 
@@ -43,7 +43,11 @@
   - 根据 `giftedHistory` 与 `knots` 自动生成本局专属回忆句（例如：“这一夜，你把【黄铜煤油灯】【水彩调色盘】留给了风雪里的 2 位旅人，把最后的 275px 红围巾留给了她。”）。
 
 ## 3. 验收标准（TDD / 验证清单）
-- [ ] 单测覆盖：`giftedHistory` 记录、P2 围巾 `2.6s` 平滑冻短至 `275px`、P3 逐件逆序归还全部已赠信物并正常流转至 `victory`、白羽钢笔密文保留「我/爱/你/她/暖/心/♥/`<3`」测试全部通过。
-- [ ] `npm test` 全部通过。
-- [ ] `npm run build`（`tsc && vite build`）零报错通过。
-- [ ] 本地浏览器/人工验收检查：零系统 Emoji、选秀底栏不遮挡雪镇实时感官预览、操作跟手无误触/死抖。
+- [x] 单测覆盖：`giftedHistory` 记录、红围巾环抱止损回温、P2 围巾 `2.6s` 平滑冻短至 `275px`、P3 逐件逆序归还全部已赠信物并正常流转至 `victory`、白羽钢笔密文保留「我/爱/你/她/暖/心/♥/`<3`」测试全部通过。
+- [x] `npm test` 全部通过（11/11）。
+- [x] `npm run build`（`tsc && vite build`）零报错通过。
+- [x] 本地浏览器 `1280×720` 实机截图验收通过：零控制台报错、零系统 Emoji、主标题页隐藏战斗 HUD、底部 `.hotbar-dock` 极薄贴底（`48px` 高，`y = 668..716`，完全退居冰场围栏之外且移除常驻大提示牌）、悬停浮窗位于热键栏上方无重叠。
+
+## 4. 实现备注与收尾精修
+- 与 Nano Banana 手绘像素弹窗（`modal_title_frame.png` / `modal_campfire_frame.png` / `modal_victory_frame.png` / `modal_defeat_frame.png`）、`ScarfRenderer`（`drawWovenHeartRibbon`）、篝火 `5.5s` 复燃冷却、蓄力破阵天赋解锁与 `CAPS` 渲染上限完全兼容；所有新增终局流光均采用双层半透明描边（零 `shadowBlur`）。
+- 底部常驻大型冲刺/钢笔文字牌已彻底移除，改为首波新手引导轻提示 + 左上角按需微显的 `#dash-live-pill`（蓄力/冲锋/冷却时短暂显现，常态隐藏）。

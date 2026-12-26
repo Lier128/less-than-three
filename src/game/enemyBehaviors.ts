@@ -1,0 +1,796 @@
+import { sound } from '../audio/soundEngine';
+import { findSafeArenaPoint, getStageBounds, resolvePillarCollisions } from '../data/stages';
+import { dist, distToSegment } from '../math/loopGeometry';
+import { Enemy, EnemyKind, SpawnTelegraph, Vec2 } from '../types';
+import {
+  CAPS,
+  LoopWorldContext,
+  addPopup,
+  addSparkStacks,
+  applyBurn,
+  applyDamageToEnemy,
+  emitKillThreadGrowth,
+  pushShockwave,
+  spawnParticles,
+} from './loopResolver';
+
+export interface EnemyUpdateHost extends LoopWorldContext {
+  herPos: Vec2;
+  herWarmth: number;
+  phase: string;
+  trail: Vec2[];
+  yarnBrokenTimer: number;
+  yarnCutImmunityTimer: number;
+  invulnTimer: number;
+  dashTimer: number;
+  chargeDashTimer: number;
+  chargeDashPower: number;
+  chargeRamHitIds: Set<number>;
+  usesScarf: boolean;
+  spawnTelegraphs: SpawnTelegraph[];
+  wave: number;
+  iceSilkSlowTimer: number;
+  iceSilkYarnStress: number;
+  damagePlayerHeart: () => void;
+  handleYarnSnapped: (cutter: Enemy) => void;
+}
+
+function turnAngleToward(current: number, target: number, maxStep: number): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  if (Math.abs(diff) <= maxStep) return target;
+  return current + Math.sign(diff) * maxStep;
+}
+
+export interface WaveBalanceConfig {
+  initialEnemies: number;
+  spawnInterval: number;
+  maxEnemies: number;
+  doubleSpawnChance: number;
+  hpScale: number;
+  speedScale: number;
+  weights: Partial<Record<EnemyKind, number>>;
+}
+
+export function getWaveBalanceConfig(waveNum: number): WaveBalanceConfig {
+  if (waveNum <= 1) {
+    return {
+      initialEnemies: 4,
+      spawnInterval: 2.15,
+      maxEnemies: 13,
+      doubleSpawnChance: 0.12,
+      hpScale: 1.0,
+      speedScale: 0.96,
+      weights: { slime: 0.52, wisp: 0.26, split_snowball: 0.22 },
+    };
+  }
+  if (waveNum === 2) {
+    return {
+      initialEnemies: 5,
+      spawnInterval: 1.78,
+      maxEnemies: 17,
+      doubleSpawnChance: 0.26,
+      hpScale: 1.32,
+      speedScale: 1.12,
+      weights: {
+        slime: 0.22,
+        wisp: 0.14,
+        scissor_crab: 0.14,
+        frost_rhino: 0.20,
+        split_snowball: 0.14,
+        icicle_caster: 0.16,
+      },
+    };
+  }
+  if (waveNum === 3) {
+    return {
+      initialEnemies: 6,
+      spawnInterval: 1.52,
+      maxEnemies: 20,
+      doubleSpawnChance: 0.35,
+      hpScale: 1.66,
+      speedScale: 1.25,
+      weights: {
+        slime: 0.12,
+        wisp: 0.15,
+        scissor_crab: 0.14,
+        frost_rhino: 0.18,
+        frost_priest: 0.16,
+        split_snowball: 0.12,
+        icicle_caster: 0.13,
+      },
+    };
+  }
+  if (waveNum === 4) {
+    return {
+      initialEnemies: 7,
+      spawnInterval: 1.32,
+      maxEnemies: 23,
+      doubleSpawnChance: 0.45,
+      hpScale: 2.02,
+      speedScale: 1.38,
+      weights: {
+        slime: 0.08,
+        wisp: 0.14,
+        scissor_crab: 0.18,
+        frost_rhino: 0.18,
+        frost_priest: 0.16,
+        split_snowball: 0.12,
+        icicle_caster: 0.14,
+      },
+    };
+  }
+  return {
+    initialEnemies: 8,
+    spawnInterval: Math.max(1.02, 1.18 - (waveNum - 5) * 0.08),
+    maxEnemies: Math.min(28, 25 + (waveNum - 5) * 2),
+    doubleSpawnChance: Math.min(0.62, 0.54 + (waveNum - 5) * 0.05),
+    hpScale: 2.38 + (waveNum - 5) * 0.36,
+    speedScale: Math.min(1.56, 1.5 + (waveNum - 5) * 0.05),
+    weights: {
+      slime: 0.06,
+      wisp: 0.14,
+      scissor_crab: 0.18,
+      frost_rhino: 0.20,
+      frost_priest: 0.16,
+      split_snowball: 0.12,
+      icicle_caster: 0.14,
+    },
+  };
+}
+
+export function pickEnemyKindForWave(host: EnemyUpdateHost): EnemyKind {
+  const cfg = getWaveBalanceConfig(host.wave);
+  const activeCrabs =
+    host.enemies.filter((e) => e.kind === 'scissor_crab').length +
+    host.spawnTelegraphs.filter((t) => t.kind === 'scissor_crab').length;
+  const activePriests =
+    host.enemies.filter((e) => e.kind === 'frost_priest').length +
+    host.spawnTelegraphs.filter((t) => t.kind === 'frost_priest').length;
+
+  const entries = Object.entries(cfg.weights) as Array<[EnemyKind, number]>;
+  let total = 0;
+  const filtered: Array<[EnemyKind, number]> = [];
+  for (const [k, w] of entries) {
+    if (k === 'scissor_crab' && activeCrabs >= 2) continue;
+    if (k === 'frost_priest' && activePriests >= 2) continue;
+    filtered.push([k, w]);
+    total += w;
+  }
+  let roll = Math.random() * (total || 1);
+  for (const [k, w] of filtered) {
+    roll -= w;
+    if (roll <= 0) return k;
+  }
+  return 'slime';
+}
+
+export function createEnemyFromSpec(
+  id: number,
+  kind: EnemyKind,
+  x: number,
+  y: number,
+  hpScale: number,
+  speedScale: number
+): Enemy {
+  let baseHp = 46;
+  let baseSpd = 68;
+  let radius = 16;
+  let armor = 0;
+  let isMiniBoss = false;
+  let bossName: string | undefined;
+
+  switch (kind) {
+    case 'slime':
+      baseHp = 52;
+      baseSpd = 88;
+      radius = 16;
+      break;
+    case 'wisp':
+      baseHp = 44;
+      baseSpd = 118;
+      radius = 15;
+      break;
+    case 'scissor_crab':
+      baseHp = 122;
+      baseSpd = 88;
+      radius = 21;
+      break;
+    case 'frost_rhino': // A: 多段冰甲重坦 + 短距蓄力顶撞
+      baseHp = 150;
+      baseSpd = 74;
+      radius = 23;
+      armor = 2;
+      break;
+    case 'frost_priest': // B: 远程辅助霜铃歌者
+      baseHp = 98;
+      baseSpd = 84;
+      radius = 18;
+      break;
+    case 'split_snowball': // D: 死亡分裂成3小雪球
+      baseHp = 84;
+      baseSpd = 88;
+      radius = 20;
+      break;
+    case 'mini_snowball':
+      baseHp = 28;
+      baseSpd = 138;
+      radius = 10;
+      break;
+    case 'icicle_caster': // E: 远程霜锥投射灵
+      baseHp = 76;
+      baseSpd = 82;
+      radius = 17;
+      break;
+    case 'fire_eater_yeti': // 小 Boss ②: 吞火霜兽
+      baseHp = 980;
+      baseSpd = 86;
+      radius = 34;
+      armor = 2;
+      isMiniBoss = true;
+      bossName = '吞火霜兽 · 寒潮雪人王';
+      break;
+    case 'tailor_spider': // 小 Boss ①: 永冬裁缝蛛王
+      baseHp = 1150;
+      baseSpd = 92;
+      radius = 34;
+      armor = 3;
+      isMiniBoss = true;
+      bossName = '永冬裁缝蛛王 · 断线者';
+      break;
+  }
+
+  const maxHp = Math.round(baseHp * (isMiniBoss ? Math.max(1, hpScale * 0.92) : hpScale));
+  return {
+    id,
+    kind,
+    isMiniBoss,
+    bossName,
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    radius,
+    hp: maxHp,
+    maxHp,
+    speed: Math.round(baseSpd * speedScale),
+    armorShells: armor,
+    maxArmorShells: armor,
+    frozenTimer: 0,
+    paintMarked: false,
+    burnTimer: 0,
+    burnDps: 0,
+    burnArmorAccum: 0,
+    sparkStacks: 0,
+    shieldedTimer: 0,
+    vulnerableTimer: 0,
+    flashTimer: 0,
+    chargeTimer: isMiniBoss ? 3.0 : kind === 'frost_rhino' ? 3.2 : 2.3,
+    chargeDirX: 0,
+    chargeDirY: 0,
+    skillTimer: isMiniBoss ? 2.4 : 1.8 + Math.random() * 1.2,
+    grazeCd: 0,
+    facingAngle: Math.PI / 2,
+    animPhase: Math.random() * Math.PI * 2,
+    stepDustTimer: 0.1 + Math.random() * 0.18,
+  };
+}
+
+export function spawnMiniBoss(
+  host: EnemyUpdateHost,
+  kind: 'fire_eater_yeti' | 'tailor_spider'
+): void {
+  const pos = findSafeArenaPoint(host.stage, [host.player], 290, 220, 175);
+  const cfg = getWaveBalanceConfig(host.wave);
+  const boss = createEnemyFromSpec(
+    host.nextEntityId++,
+    kind,
+    pos.x,
+    pos.y,
+    cfg.hpScale,
+    cfg.speedScale
+  );
+  host.enemies.push(boss);
+  pushShockwave(host, {
+    x: pos.x,
+    y: pos.y,
+    radius: 20,
+    maxRadius: 240,
+    color: kind === 'tailor_spider' ? '#ff3355' : '#90e0ef',
+    life: 0.55,
+    maxLife: 0.55,
+  });
+  sound.playFireBurst();
+  host.shakeMag = Math.max(host.shakeMag, 8);
+  addPopup(
+    host,
+    pos.x,
+    pos.y - 44,
+    kind === 'tailor_spider' ? '⚠ 永冬裁缝蛛王 降临！' : '⚠ 吞火霜兽 降临！',
+    '#ffd166',
+    1.35,
+    kind === 'tailor_spider'
+      ? '拉冰丝墙切场 · 破甲进入虚弱爆发！'
+      : '企图吞灭火堆 · 连火包圈可反烹破甲！'
+  );
+  host.pushSystemLog(
+    `[ALERT] 检测到高威胁寒潮核心：${boss.bossName}`,
+    kind === 'tailor_spider'
+      ? '> 战术分析：绕开冰丝墙，用小圈或重拳击碎寒丝甲。'
+      : '> 战术分析：抢在它踩灭火堆前，把火堆和它一起圈住！',
+    'warn'
+  );
+}
+
+export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void {
+  const hasSculptor = host.knots.some((k) => k.companionId === 'sculptor');
+  const hasForester = host.knots.some((k) => k.companionId === 'forester');
+  const hasPainter = host.knots.some((k) => k.companionId === 'painter');
+  const hasGrandpa = host.knots.some((k) => k.companionId === 'grandpa');
+
+  // 1. 更新裁缝蛛冰丝墙生命周期 & 真·实体碰撞（触碰强减速 -48%、轻跃/冲锋可劈碎、红线久压冻断！）
+  let yarnTouchedSilk = false;
+  for (const wall of host.iceSilkWalls) {
+    wall.life -= dt;
+    const p1 = { x: wall.x1, y: wall.y1 };
+    const p2 = { x: wall.x2, y: wall.y2 };
+    const playerDist = distToSegment(host.player, p1, p2);
+    if (playerDist < 19) {
+      if (host.dashTimer > 0 || host.chargeDashTimer > 0) {
+        wall.life = 0;
+        sound.playChargeImpact();
+        spawnParticles(host, (wall.x1 + wall.x2) * 0.5, (wall.y1 + wall.y2) * 0.5, '#caf0f8', 12, 180, 4.2);
+        addPopup(host, host.player.x, host.player.y - 24, '破开冰丝墙！', '#ffd166', 0.98);
+        continue;
+      } else {
+        host.iceSilkSlowTimer = Math.max(host.iceSilkSlowTimer, 0.28);
+        if (Math.random() < 0.35) {
+          spawnParticles(host, host.player.x, host.player.y, '#90e0ef', 1, 75, 3);
+        }
+      }
+    }
+
+    if (
+      host.usesScarf &&
+      host.yarnBrokenTimer <= 0 &&
+      host.trail.length > 6 &&
+      host.yarnCutImmunityTimer <= 0 &&
+      !hasForester
+    ) {
+      for (let ti = 1; ti < host.trail.length - 2; ti += 3) {
+        if (distToSegment(host.trail[ti], p1, p2) < 12) {
+          yarnTouchedSilk = true;
+          if (Math.random() < 0.28) {
+            spawnParticles(host, host.trail[ti].x, host.trail[ti].y, '#90e0ef', 1, 70, 3);
+          }
+          break;
+        }
+      }
+    }
+  }
+  if (yarnTouchedSilk) {
+    host.iceSilkYarnStress += dt;
+    if (host.iceSilkYarnStress >= 0.58) {
+      host.iceSilkYarnStress = 0;
+      const spider = host.enemies.find((e) => e.kind === 'tailor_spider') ?? host.enemies[0];
+      if (spider) host.handleYarnSnapped(spider);
+    }
+  } else {
+    host.iceSilkYarnStress = Math.max(0, host.iceSilkYarnStress - dt * 1.6);
+  }
+  host.iceSilkWalls = host.iceSilkWalls.filter((w) => w.life > 0);
+
+  // 2. 更新敌方冰锥弹幕
+  for (const ep of host.enemyProjectiles) {
+    ep.x += ep.vx * dt;
+    ep.y += ep.vy * dt;
+    ep.life -= dt;
+
+    // 撞到柱子碎裂
+    for (const p of host.stage.pillars) {
+      if (dist(ep, p) < p.radius + ep.radius) {
+        ep.life = 0;
+        spawnParticles(host, ep.x, ep.y, '#90e0ef', 5, 110, 3.5);
+        break;
+      }
+    }
+    if (ep.life <= 0) continue;
+
+    // 命中玩家（轻跃/冲锋/幽灵无敌帧可穿弹！）
+    if (
+      host.invulnTimer <= 0 &&
+      host.dashTimer <= 0 &&
+      host.chargeDashTimer <= 0 &&
+      host.ghostSpeedTimer <= 0 &&
+      dist(ep, host.player) < ep.radius + 10
+    ) {
+      ep.life = 0;
+      host.damagePlayerHeart();
+    }
+  }
+  host.enemyProjectiles = host.enemyProjectiles.filter((ep) => ep.life > 0);
+
+  // 3. 更新全部敌人（含状态 DOT、融甲、AI 技能、冲撞与碰线）
+  for (const e of host.enemies) {
+    if (e.hp <= 0) continue;
+    if (e.flashTimer > 0) e.flashTimer -= dt;
+    if (e.grazeCd > 0) e.grazeCd -= dt;
+    if (e.shieldedTimer > 0) e.shieldedTimer = Math.max(0, e.shieldedTimer - dt);
+    if (e.vulnerableTimer > 0) e.vulnerableTimer = Math.max(0, e.vulnerableTimer - dt);
+
+    // 灼烧 DOT 与持续融化厚冰甲！
+    if (e.burnTimer > 0) {
+      e.burnTimer = Math.max(0, e.burnTimer - dt);
+      e.hp -= e.burnDps * dt;
+      if (e.armorShells > 0) {
+        e.burnArmorAccum += dt;
+        if (e.burnArmorAccum >= 1.25) {
+          e.burnArmorAccum = 0;
+          e.armorShells--;
+          spawnParticles(host, e.x, e.y, '#ff9f1c', 8, 140, 4);
+          addPopup(host, e.x, e.y - 20, '灼烧融甲！', '#ff9f1c', 0.9);
+        }
+      }
+      if (e.hp <= 0) {
+        emitKillThreadGrowth(host, e);
+        continue;
+      }
+    }
+
+    if (e.frozenTimer > 0) {
+      e.frozenTimer -= dt;
+      continue;
+    }
+
+    const baseTarget = host.isFinale ? host.herPos : host.player;
+    const dx = baseTarget.x - e.x;
+    const dy = baseTarget.y - e.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const prevX = e.x;
+    const prevY = e.y;
+    let desiredFacing = Math.atan2(dy, dx);
+
+    // 差异化怪物 AI
+    if (e.kind === 'frost_priest') {
+      // B: 霜铃歌者 — 保持 240~340px 距离风筝，摇铃给友军套霜盾 + 远程吸冻旅人体温！
+      const desiredSpd = d < 235 ? -e.speed * 0.85 : d > 350 ? e.speed * 0.92 : 0;
+      const strafeX = -dy / d;
+      const strafeY = dx / d;
+      e.x += ((dx / d) * desiredSpd + strafeX * 48) * dt + e.vx * dt;
+      e.y += ((dy / d) * desiredSpd + strafeY * 48) * dt + e.vy * dt;
+
+      e.skillTimer -= dt;
+      if (e.skillTimer <= 0) {
+        e.skillTimer = 4.0;
+        pushShockwave(host, {
+          x: e.x,
+          y: e.y,
+          radius: 10,
+          maxRadius: 155,
+          color: '#72efdd',
+          life: 0.35,
+          maxLife: 0.35,
+        });
+        const allies = host.enemies
+          .filter((o) => o.id !== e.id && o.hp > 0 && dist(o, e) < 300)
+          .slice(0, 2);
+        for (const a of allies) a.shieldedTimer = Math.max(a.shieldedTimer, 4.2);
+        const coldVillager = host.villagers.find((v) => !v.saved && !v.frozenLost);
+        if (coldVillager) {
+          coldVillager.warmth = Math.max(0, coldVillager.warmth - 13);
+          spawnParticles(host, coldVillager.x, coldVillager.y, '#90e0ef', 6, 95, 4);
+        }
+        addPopup(host, e.x, e.y - 24, '霜铃护盾！', '#72efdd', 0.86);
+      }
+    } else if (e.kind === 'icicle_caster') {
+      // E: 霜锥投射灵 — 中距离蓄力锁定，高波次射 3 发扇形高速冰锥！
+      e.skillTimer -= dt;
+      if (e.skillTimer > 0.82) {
+        const moveMult = d < 200 ? -0.65 : d > 330 ? 1.05 : 0.28;
+        e.x += (dx / d) * e.speed * moveMult * dt + e.vx * dt;
+        e.y += (dy / d) * e.speed * moveMult * dt + e.vy * dt;
+        e.aimTelegraph = 0;
+      } else if (e.skillTimer > 0) {
+        if (!e.aimTelegraph) {
+          e.aimTargetX = baseTarget.x;
+          e.aimTargetY = baseTarget.y;
+        }
+        e.aimTelegraph = 1 - e.skillTimer / 0.82;
+        desiredFacing = Math.atan2((e.aimTargetY ?? baseTarget.y) - e.y, (e.aimTargetX ?? baseTarget.x) - e.x);
+      } else {
+        e.skillTimer = host.wave >= 4 ? 2.85 : 3.25;
+        e.aimTelegraph = 0;
+        const tx = (e.aimTargetX ?? baseTarget.x) - e.x;
+        const ty = (e.aimTargetY ?? baseTarget.y) - e.y;
+        const baseAng = Math.atan2(ty, tx);
+        const projSpd = host.wave >= 4 ? 345 : 315;
+        const spreadAngles = host.wave >= 3 ? [-0.2, 0, 0.2] : [0];
+        for (const off of spreadAngles) {
+          if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
+          const a = baseAng + off;
+          host.enemyProjectiles.push({
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(a) * projSpd,
+            vy: Math.sin(a) * projSpd,
+            radius: 7.5,
+            color: '#90e0ef',
+            life: 2.6,
+          });
+        }
+      }
+    } else if (e.kind === 'frost_rhino') {
+      // A: 霜壳重犀 — 厚冰甲步步紧逼 + 近中距离刨地蓄力顶撞冲锋！
+      e.chargeTimer -= dt;
+      if (e.chargeTimer <= -0.44) {
+        e.chargeTimer = 3.6;
+        e.lungeTelegraph = 0;
+      } else if (e.chargeTimer <= 0) {
+        e.lungeTelegraph = 0;
+        desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
+        e.x += e.chargeDirX * 268 * dt;
+        e.y += e.chargeDirY * 268 * dt;
+      } else if (e.chargeTimer < 0.72 && d < 320) {
+        e.chargeDirX = dx / d;
+        e.chargeDirY = dy / d;
+        e.lungeTelegraph = 1 - e.chargeTimer / 0.72;
+        desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
+      } else {
+        if (e.chargeTimer < 0.72 && d >= 320) e.chargeTimer = 1.2;
+        e.lungeTelegraph = 0;
+        e.x += (dx / d) * e.speed * dt + e.vx * dt;
+        e.y += (dy / d) * e.speed * dt + e.vy * dt;
+      }
+    } else if (e.kind === 'fire_eater_yeti') {
+      // 小 Boss ②: 吞火霜兽 — 积极抢吃篝火，成功灭火后回血补甲并爆 10 发全向寒霜浪！
+      const litFire = host.campfires.find((c) => !c.extinguished && c.usesLeft > 0);
+      const tgt = litFire ?? baseTarget;
+      const tx = tgt.x - e.x;
+      const ty = tgt.y - e.y;
+      const td = Math.hypot(tx, ty) || 1;
+      desiredFacing = Math.atan2(ty, tx);
+      e.x += (tx / td) * e.speed * dt + e.vx * dt;
+      e.y += (ty / td) * e.speed * dt + e.vy * dt;
+
+      if (litFire && td < e.radius + litFire.radius + 8) {
+        litFire.usesLeft = 0;
+        litFire.extinguished = true;
+        litFire.respawnTimer = 8.5;
+        e.hp = Math.min(e.maxHp, e.hp + Math.round(e.maxHp * 0.16));
+        e.armorShells = Math.min(e.maxArmorShells, e.armorShells + 1);
+        pushShockwave(host, {
+          x: e.x,
+          y: e.y,
+          radius: 24,
+          maxRadius: 255,
+          color: '#90e0ef',
+          life: 0.52,
+          maxLife: 0.52,
+        });
+        for (let i = 0; i < 10; i++) {
+          if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
+          const a = (i / 10) * Math.PI * 2;
+          host.enemyProjectiles.push({
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(a) * 235,
+            vy: Math.sin(a) * 235,
+            radius: 8.5,
+            color: '#caf0f8',
+            life: 2.5,
+            fromBoss: true,
+          });
+        }
+        addPopup(host, e.x, e.y - 42, '吞火狂暴！回血+补甲！', '#90e0ef', 1.28);
+      }
+
+      e.skillTimer -= dt;
+      if (e.skillTimer <= 0) {
+        e.skillTimer = 4.2;
+        const count = host.wave >= 5 ? 10 : 8;
+        const spin = e.animPhase * 0.35;
+        for (let i = 0; i < count; i++) {
+          if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
+          const a = spin + (i / count) * Math.PI * 2;
+          host.enemyProjectiles.push({
+            x: e.x,
+            y: e.y,
+            vx: Math.cos(a) * 225,
+            vy: Math.sin(a) * 225,
+            radius: 8,
+            color: '#caf0f8',
+            life: 2.4,
+            fromBoss: true,
+          });
+        }
+      }
+    } else if (e.kind === 'tailor_spider') {
+      // 小 Boss ①: 永冬裁缝蛛王 — 周期拉出真·实体减速断线冰丝墙 + 高速双钳冲锋剪线！
+      e.skillTimer -= dt;
+      if (e.skillTimer <= 0) {
+        e.skillTimer = 4.6;
+        const perpX = -dy / d;
+        const perpY = dx / d;
+        const wallLen = 152;
+        const midX = (e.x + baseTarget.x) * 0.5;
+        const midY = (e.y + baseTarget.y) * 0.5;
+        if (host.iceSilkWalls.length >= 3) host.iceSilkWalls.shift();
+        host.iceSilkWalls.push({
+          id: host.nextEntityId++,
+          x1: midX - perpX * wallLen,
+          y1: midY - perpY * wallLen,
+          x2: midX + perpX * wallLen,
+          y2: midY + perpY * wallLen,
+          life: 7.0,
+          maxLife: 7.0,
+        });
+        addPopup(host, midX, midY - 18, '蛛王织出实体寒丝墙！', '#90e0ef', 1.08);
+      }
+
+      e.chargeTimer -= dt;
+      if (e.chargeTimer <= -0.54) e.chargeTimer = 3.2;
+      else if (e.chargeTimer <= 0) {
+        desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
+        e.x += e.chargeDirX * 340 * dt;
+        e.y += e.chargeDirY * 340 * dt;
+      } else if (e.chargeTimer < 0.92) {
+        e.chargeDirX = dx / d;
+        e.chargeDirY = dy / d;
+        desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
+      } else {
+        e.x += (dx / d) * e.speed * dt + e.vx * dt;
+        e.y += (dy / d) * e.speed * dt + e.vy * dt;
+      }
+    } else if (e.kind === 'scissor_crab') {
+      e.chargeTimer -= dt;
+      if (e.chargeTimer <= -0.48) e.chargeTimer = 2.8;
+      else if (e.chargeTimer <= 0) {
+        desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
+        e.x += e.chargeDirX * 325 * dt;
+        e.y += e.chargeDirY * 325 * dt;
+      } else if (e.chargeTimer < 0.9) {
+        e.chargeDirX = dx / d;
+        e.chargeDirY = dy / d;
+        desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
+      } else {
+        e.x += (dx / d) * e.speed * dt + e.vx * dt;
+        e.y += (dy / d) * e.speed * dt + e.vy * dt;
+      }
+    } else if (e.kind === 'slime') {
+      // 史莱姆：蓄力压缩 → 弹性跃起扑击节奏（告别匀速平移！）
+      const hopCycle = Math.sin(e.animPhase);
+      const burstMult = hopCycle > 0 ? 1.48 : 0.48;
+      e.x += (dx / d) * e.speed * burstMult * dt + e.vx * dt;
+      e.y += (dy / d) * e.speed * burstMult * dt + e.vy * dt;
+    } else {
+      // wisp / split_snowball / mini_snowball
+      e.x += (dx / d) * e.speed * dt + e.vx * dt;
+      e.y += (dy / d) * e.speed * dt + e.vy * dt;
+    }
+
+    // 平滑转向面向目标 + 行走步态相位与雪雾脚印粒子！
+    const turnRate = e.isMiniBoss ? 6.5 : 9.2;
+    e.facingAngle = turnAngleToward(e.facingAngle, desiredFacing, turnRate * dt);
+    const movedDist = Math.hypot(e.x - prevX, e.y - prevY);
+    const animStep = Math.max(2.4 * dt, (movedDist / Math.max(12, e.radius)) * 1.15);
+    e.animPhase += animStep;
+
+    e.stepDustTimer -= dt;
+    if (e.stepDustTimer <= 0 && movedDist > 0.35 && e.kind !== 'wisp' && e.kind !== 'icicle_caster') {
+      e.stepDustTimer = e.isMiniBoss ? 0.22 : 0.34;
+      spawnParticles(
+        host,
+        e.x - Math.cos(e.facingAngle) * (e.radius * 0.45),
+        e.y + e.radius * 0.55,
+        '#e8f6ff',
+        1,
+        36,
+        e.isMiniBoss ? 4.2 : 2.8
+      );
+    }
+
+    e.vx *= 0.88;
+    e.vy *= 0.88;
+    const bounds = getStageBounds(host.stage);
+    e.x = Math.max(bounds.minX + 3, Math.min(bounds.maxX - 3, e.x));
+    e.y = Math.max(bounds.minY + 2, Math.min(bounds.maxY - 2, e.y));
+    resolvePillarCollisions(e, e.radius, host.stage);
+
+    if (host.phase === 'finale_p1' && dist(e, host.herPos) < e.radius + 24) {
+      host.herWarmth = Math.max(15, host.herWarmth - 15 * dt);
+    }
+
+    // 蓄力破阵冲锋碰撞（铁拳流与老邮差都享受！）
+    if (host.chargeDashTimer > 0 && dist(e, host.player) < e.radius + 28) {
+      if (!host.chargeRamHitIds.has(e.id)) {
+        host.chargeRamHitIds.add(e.id);
+        const ramDmg = Math.round(
+          (host.doctrine === 'iron_fist' ? 46 : 28) + host.chargeDashPower * 44
+        );
+        if (hasPainter) e.paintMarked = true;
+        if (hasGrandpa) e.frozenTimer = Math.max(e.frozenTimer, 1.3);
+        if (host.doctrine === 'ember_chain') applyBurn(e, 3.5, 24);
+        if (host.doctrine === 'volt_cutter') addSparkStacks(host, e, 2, 55);
+        applyDamageToEnemy(host, e, ramDmg, { armorPierce: 1, tag: 'impact' });
+
+        const knockMag = 310 + host.chargeDashPower * 170;
+        const outX = e.x - host.player.x;
+        const outY = e.y - host.player.y;
+        const outLen = Math.hypot(outX, outY) || 1;
+        e.vx = host.playerVel.x * knockMag * 0.65 + (outX / outLen) * knockMag * 0.55;
+        e.vy = host.playerVel.y * knockMag * 0.65 + (outY / outLen) * knockMag * 0.55;
+        if (e.kind === 'scissor_crab' || e.kind === 'tailor_spider') {
+          e.chargeTimer = Math.max(e.chargeTimer, 2.5);
+        }
+        host.grazeBonusChips += 6;
+        sound.playChargeImpact();
+        spawnParticles(host, e.x, e.y, '#ffd166', 8, 170, 4);
+        addPopup(host, e.x, e.y - 16, `破阵冲撞 -${ramDmg}`, '#ffd166', 0.95);
+      }
+      continue;
+    }
+
+    // 主角受伤判定
+    if (
+      host.invulnTimer <= 0 &&
+      host.dashTimer <= 0 &&
+      host.chargeDashTimer <= 0 &&
+      host.ghostSpeedTimer <= 0 &&
+      dist(e, host.player) < e.radius + 11
+    ) {
+      host.damagePlayerHeart();
+    }
+
+    // 碰线博弈（仅在使用红毛线的流派下生效）
+    if (host.usesScarf && host.yarnBrokenTimer <= 0 && host.trail.length > 5) {
+      for (let i = 0; i < host.trail.length - 4; i += 2) {
+        if (distToSegment(e, host.trail[i], host.trail[i + 1]) < e.radius + 7) {
+          if (hasSculptor) {
+            e.x -= (dx / d) * e.speed * 0.65 * dt;
+            e.y -= (dy / d) * e.speed * 0.65 * dt;
+            e.hp -= 16 * dt;
+            if (e.hp <= 0) emitKillThreadGrowth(host, e);
+          }
+          // 焚焰锁链：擦线即挂灼烧融甲！
+          if (host.doctrine === 'ember_chain') {
+            applyBurn(e, 3.6, 22 + host.doctrineTier * 8);
+          }
+
+          const isCutterCharging =
+            (e.kind === 'scissor_crab' || e.kind === 'tailor_spider') &&
+            e.chargeTimer <= 0.12 &&
+            host.chargeDashTimer <= 0;
+
+          if (isCutterCharging) {
+            if (hasForester) {
+              applyDamageToEnemy(host, e, 95, { armorPierce: 1, tag: 'impact' });
+              e.vx = -(dx / d) * 320;
+              e.vy = -(dy / d) * 320;
+              e.chargeTimer = 2.8;
+              addPopup(host, e.x, e.y - 16, '荆棘崩刃 -95', '#90be6d', 1.0);
+            } else if (host.yarnCutImmunityTimer > 0) {
+              e.vx = -(dx / d) * 280;
+              e.vy = -(dy / d) * 280;
+              e.chargeTimer = 2.7;
+              sound.playGraze();
+              addPopup(host, e.x, e.y - 18, '金丝免剪弹开', '#ffd166', 0.96);
+            } else {
+              host.handleYarnSnapped(e);
+            }
+            break;
+          } else if (e.grazeCd <= 0) {
+            e.grazeCd = 0.45;
+            host.grazeBonusChips += 5;
+            // 极速剪影流：擦线即叠电弧！
+            if (host.doctrine === 'volt_cutter') {
+              addSparkStacks(host, e, 1, 56);
+            }
+            spawnParticles(host, e.x, e.y, host.doctrine === 'ember_chain' ? '#ff6b35' : '#ffb703', 3, 85, 3);
+          }
+        }
+      }
+    }
+  }
+  host.enemies = host.enemies.filter((e) => e.hp > 0);
+}

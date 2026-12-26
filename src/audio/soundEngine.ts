@@ -1,5 +1,9 @@
+import { CompanionId } from '../types';
+
 /**
  * WebAudio 程序化冬日八音盒与连乘升调音效合成器（带发声频控与异常安全护栏，杜绝节点暴涨闪退）
+ * 主题暗线：拆掉 [3]发条八音盒后，水底闷响中轻奏 1-4-3（I·LOVE·YOU）温柔低频心跳；
+ * 闭合成圈时按同行伙伴序位叠加多音色和声；终局归还时逐层奏响破晓升调钟鸣。
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -20,6 +24,7 @@ export class SoundEngine {
   }
 
   public unlock(): void {
+    if (typeof window === 'undefined') return;
     try {
       if (!this.ctx) {
         const AudioCtx =
@@ -75,6 +80,9 @@ export class SoundEngine {
     const melody = [523.25, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33, 523.25, 440.0, 523.25, 659.25, 587.33];
     const bass = [261.63, 261.63, 220.0, 220.0, 174.61, 174.61, 196.0, 196.0, 220.0, 220.0, 196.0, 196.0];
 
+    // 1-4-3（I · LOVE · YOU）温柔低频心跳暗码节拍（仅在拆掉八音盒后的水底寂静中轻响）
+    const heart143Pattern = [1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0];
+
     this.bgmTimer = window.setInterval(() => {
       if (!this.ctx || !this.bgmFilter || this.ctx.state !== 'running') return;
       const now = this.ctx.currentTime;
@@ -87,8 +95,35 @@ export class SoundEngine {
       if (this.savedCompanionCount >= 3 && this.stepIdx % 3 === 0) {
         this.playTone(freq * 1.5, 0.26, 'sine', 0.08, this.bgmFilter, now + 0.06);
       }
+      if (
+        this.muffled &&
+        this.masterGain &&
+        heart143Pattern[this.stepIdx % heart143Pattern.length] === 1
+      ) {
+        this.playHeartbeatThump(now);
+      }
       this.stepIdx++;
     }, 350);
+  }
+
+  private playHeartbeatThump(t0: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    try {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(66, t0);
+      osc.frequency.exponentialRampToValueAtTime(42, t0 + 0.14);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.exponentialRampToValueAtTime(0.085, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.18);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.19);
+    } catch {
+      // safe no-op
+    }
   }
 
   private playTone(
@@ -153,18 +188,49 @@ export class SoundEngine {
     this.playTone(960, 0.08, 'sine', 0.12, this.masterGain, now);
   }
 
-  public playLoopSnap(knotCount: number, isMega: boolean): void {
+  public playLoopSnap(knotCount: number, isMega: boolean, companionIds?: CompanionId[]): void {
     if (!this.ctx || !this.masterGain || !this.canPlay('snap', 110)) return;
     const now = this.ctx.currentTime;
-    this.playTone(392, 0.18, 'triangle', 0.26, this.masterGain, now);
-    this.playTone(523.25, 0.24, 'triangle', 0.28, this.masterGain, now + 0.03);
+    this.playTone(392, 0.18, 'triangle', 0.25, this.masterGain, now);
+    this.playTone(523.25, 0.24, 'triangle', 0.26, this.masterGain, now + 0.03);
 
     const scale = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
     const steps = Math.max(1, Math.min(6, knotCount + (isMega ? 1 : 0)));
     for (let i = 0; i < steps; i++) {
       const t = now + 0.07 + i * 0.065;
-      this.playTone(scale[i], 0.28, 'triangle', 0.24, this.masterGain, t);
+      const comp = companionIds?.[i];
+      const f = scale[i];
+      if (comp === 'grandpa') {
+        this.playTone(f, 0.32, 'triangle', 0.2, this.masterGain, t);
+        this.playTone(f * 1.498, 0.3, 'sine', 0.11, this.masterGain, t + 0.01);
+      } else if (comp === 'painter') {
+        this.playTone(f, 0.28, 'sine', 0.2, this.masterGain, t);
+        this.playTone(f * 1.25, 0.24, 'sine', 0.12, this.masterGain, t + 0.025);
+      } else if (comp === 'match_girl') {
+        this.playTone(f * 1.5, 0.22, 'triangle', 0.18, this.masterGain, t);
+      } else {
+        this.playTone(f, 0.28, 'triangle', 0.22, this.masterGain, t);
+      }
     }
+  }
+
+  public playFrostShrinkTick(): void {
+    if (!this.ctx || !this.masterGain || !this.canPlay('frost', 180)) return;
+    const now = this.ctx.currentTime;
+    const base = 1320 + Math.random() * 220;
+    this.playTone(base, 0.08, 'sine', 0.06, this.masterGain, now);
+  }
+
+  public playReturnChime(stepIndex: number, totalSteps: number): void {
+    if (!this.ctx || !this.masterGain || !this.canPlay('return', 120)) return;
+    const now = this.ctx.currentTime;
+    const ladder = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5];
+    const ratio = totalSteps <= 1 ? 1 : stepIndex / Math.max(1, totalSteps - 1);
+    const idx = Math.min(ladder.length - 1, Math.round(ratio * (ladder.length - 1)));
+    const f = ladder[idx];
+    this.playTone(f, 0.48, 'triangle', 0.22, this.masterGain, now);
+    this.playTone(f * 1.25, 0.44, 'sine', 0.14, this.masterGain, now + 0.04);
+    this.playTone(f * 1.5, 0.48, 'sine', 0.13, this.masterGain, now + 0.08);
   }
 
   public playSnapBreak(isHurt = false): void {

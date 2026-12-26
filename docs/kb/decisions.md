@@ -2,6 +2,25 @@
 
 > 按时间倒序记录关键架构、玩法与工程取舍，明确“选了什么、排除了什么、为何如此”。
 
+## 2026-12-26 | v4.5 UI 统一「冬日木刻 × 黄铜发条」美学 + 3×2 多朝向行走帧精灵表 + 五夜难度阶梯 + 干花工坊闭环
+- **背景**：v4.0 实机体验暴露了四类结构性体验缺陷：单张静态朝下怪物贴图做水平翻转等同于“贴图平移”不面朝玩家；赛博蓝黑终端框、黑虚线占位框与粗糙矢量圆严重破坏冬日像素绘本统一感；怪物速度偏慢且熬过倒计时可逃课小 Boss 导致五夜缺乏难度区分；干花只加不扣且与底栏空槽复用同一图标。
+- **决定**：
+  1. 全面毙掉 8 处不合格 UI（黑虚线占位框、赛博蓝黑 CMD 终端框、Canvas 硬黑直角条、系统符号 `♥♡`、荧光粉标签、拥挤 9.5px 弹窗、矢量圆怪/篝火/旅人），统一为蜜糖橡木 × 暖羊皮纸 × 复古黄铜发条视觉语言，并将 `hud.ts` / `stardew.css` 拆出 `hudModals.ts` / `modals.css`；
+  2. 通过 Nano Banana 生成 6 套 `3 行（正/侧/背）× 2 帧` 绿幕行走循环精灵表并经 `scripts/process_walk_sheets.py` 等比对齐切图；纯俯视多足/冲撞怪改用 `facingAngle` 360° 平滑实转向与动态冰锥/步态雪尘；
+  3. 全面上调怪速与弹幕威胁，引入寒潮涌动刷怪节拍、守门小 Boss 极夜加时拦截、真·实体减速/轻跃可破冰丝墙、冰湖薄冰裂隙与古桥收窄活动边界；
+  4. 建立 `FlyingFlower` 实体掉落飞行 + 专属 `knot_seal` 底栏红结图标解耦 + 篝火独立【干花工坊】4 项真实扣费强化（热可可回血 / 伙伴升星 / 机芯精调 / 永久心灯扩容）。
+- **影响范围**：`src/types.ts`、`src/data/stages.ts`、`src/data/buildTree.ts`、`src/data/roguelikeData.ts`、`src/game/*`、`src/render/*`、`src/ui/*`、`src/styles/*`、`scripts/process_walk_sheets.py`、`public/assets/sprites/*_sheet.png`、`docs/kb/specs/005-ui-redesign-monster-anim-difficulty-flowers.md`。
+
+## 2026-12-26 | v4.0 系统模块化拆解 + 6 大自由混搭机芯流派（含弃线铁拳）+ 有限燃料战术篝火 + 机器人三幕交互终局
+- **背景**：v3.0 实机试玩暴露出伤害溢出抹平道具差异、无限涨线导致后期无脑、篝火追踪火球架空核心画圈玩法、单场景单调以及终局情感播片化缺少“机器人把爱给别人 / 我爱你”实感等问题。
+- **决定**：
+  1. 将 `gameWorld.ts` 拆解为 `stages.ts`、`buildTree.ts`、`enemyBehaviors.ts`、`playerSkills.ts`、`finaleDirector.ts` 与 `stageAndVfxRenderer.ts` 六个高内聚模块；
+  2. 引入 5 座差异化舞台（绕柱/风带/双桥）、随机 3 次燃料战术篝火（移除追踪清屏火球）与多段冰甲/分裂/远程/小 Boss 生态（A/B/D/E + ①②）；
+  3. 道具采用「6 大核心机芯 × 通用元素标签（Burn/Paint/Chill/Spark/Impact/Zone）」自由混搭架构，其中【铁拳燃芯】彻底舍弃红线走重装近战路线且共享完整伙伴/信物协同；
+  4. 强化 `UNIT-143` 铜壳发条机器人视觉与机械警告/温柔覆写日志反差，将终局改造成 P1 替她挡风、P2 长按 1.5s 亲手卸载 `<3` 核心 + 2.2s 寂静、P3 旅人归还感官 + 交还玩家亲手织心 + `<3` 旋转 90° 化为红心解码 `1·4·3`；
+  5. 全面接入 Nano Banana v4 美术槽位并提供 `scripts/import_v4_banana_assets.py` 一键导入脚本（当前受服务端 `503 No capacity` 限流暂以风格化俯视渲染无缝兜底）。
+- **影响范围**：`src/types.ts`、`src/data/*`、`src/game/*`、`src/render/*`、`src/ui/hud.ts`、`src/styles/stardew.css`、`scripts/import_v4_banana_assets.py`、`docs/kb/specs/004-v4-arenas-builds-monsters-finale.md`。
+
 ## 2026-12-25 | 3/4 俯视程序化精灵 + 纯像素图标体系，替代侧视贴纸与系统 Emoji（当前 `main` 未提交改动）
 - **背景**：v3.0 初始 MVP 在俯视冰场上贴 2D 侧视静态 PNG 角色/怪物存在明显透视违和感，红毛线从身体中心生硬拉出；且 HUD 与挂件使用系统默认 Emoji，与 16-bit 蜜糖橡木美术风格割裂。
 - **决定**：新增 `src/render/topDownSprites.ts`（高俯视程序化绘制背负旋转线轴的主角、冰刀划痕、史莱姆、双钳张合剪刀蟹、冰灵、冰封晶柱与石砌篝火）与 `src/render/pixelIcons.ts`（`12×12` 像素矩阵图标），并在 HUD 中以立体木雕护符牌取代简陋圆圈；仅保留终局 `sleeping_girl.png`、`boss_colossus.png` 与 4 张双态舞台 JPG。

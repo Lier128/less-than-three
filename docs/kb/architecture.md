@@ -5,11 +5,12 @@
 ## 顶层目录职责
 - `src/`：全部游戏源码（TypeScript 严格模式，无重型游戏引擎依赖，Vite 打包至 `dist/`）。
 - `public/assets/`：静态底图与切片精灵资产：
-  - 4 张 `1280×720` 双态舞台底图：`arena_village_color.jpg` / `arena_village_sketch.jpg`、`arena_finale_color.jpg` / `arena_finale_sketch.jpg`。
-  - `public/assets/sprites/*.png`：8 张绿幕抠图透明 PNG；当前渲染中 `sleeping_girl.png` 与 `boss_colossus.png` 仍在终局使用，常规角色/怪/篝火已切换为程序化俯视绘制。
+  - 10 张 `1280×720` 五夜双态舞台底图（雪镇、松林、冰湖、古桥、山顶天文台全彩 + 复古炭笔素描）。
+  - `public/assets/sprites/*.png`：全套统一 16-bit 像素精灵，含 **6 张 3×2（`256×384`）三朝向行走循环精灵表**（`unit143_sheet.png`、`fire_eater_yeti_sheet.png`、`frost_priest_sheet.png`、`slime_sheet.png`、`split_snowball_sheet.png`、`wisp_sheet.png`）及纯俯视 360° 转向怪/旅人/篝火/终局精灵。
 - `scripts/`：工程与资产辅助脚本：
   - `scripts/worktree.ps1`：Windows PowerShell 5.1 多 Agent `git worktree` 并行开发助手（含 `node_modules` Junction 复用与安全解绑）。
-  - `scripts/process_assets.py`：Pillow 底图素描化 + 绿幕抠图去溢色脚本（注意顶部源图路径硬编码）。
+  - `scripts/process_walk_sheets.py`：3×2 绿幕行走帧统一等比居中/脚底对齐切片器（产出 `public/assets/sprites/*_sheet.png`）。
+  - `scripts/process_assets.py`：历史底图素描化与绿幕切片脚本。
 - `docs/`：设计演进稿、v3.0 总案、视觉/管线规范、工作流指南及 `docs/assets/` 概念参考图。
 - `docs/kb/`：跨会话持久化项目知识库（本目录）。
 - 根目录配置：`index.html`（固定 `1280×720` 逻辑画布 + `#hud-root` 挂载点）、`vite.config.ts`（`base: './'`，端口 `5173`）、`tsconfig.json`、`package.json`。
@@ -19,16 +20,23 @@
 | --- | --- | --- |
 | `src/main.ts` | 启动预加载、1280×720 鼠标坐标映射、键鼠输入监听与 `requestAnimationFrame` 主循环（`0.2s` 节流刷新时钟/成长 HUD） | **共享契约红线** |
 | `src/types.ts` | 全部核心类型：`KeepsakeId`、`CompanionId`、`BoundKnot`、`Enemy`、`SpawnTelegraph`、`FlyingThread`、`PaintedLoopZone`、`GamePhase` 等 | **共享契约红线** |
-| `src/data/roguelikeData.ts` | 8 件可拆原装信物（`KEEPSAKES`）与 8 位伙伴护符（`COMPANIONS`）静态词条与索引表 | 赛道 A · 玩法数值 |
-| `src/math/loopGeometry.ts` + `.test.ts` | 纯数学几何引擎：`segmentIntersectionExact`、`computePolygonMetrics`、`detectSelfLoop`（含水晶镜磁吸）、`pointInPolygon`、`distToSegment`、`generateHeartPolygon` | 赛道 A · 玩法数值 |
-| `src/game/gameWorld.ts` | 主状态机与每帧物理模拟：冰刀转向、拖尾长度裁剪、魂线飞入成长、刷怪预警、怪群 AI/碰线博弈、篝火与波次推进、终局三阶段控制 | 赛道 A · 玩法数值 |
-| `src/game/loopResolver.ts` | 闭合环结算器：破冰救人即刻入队、借篝火 `×1.5` 共振、1▸5 号护符依次连乘、杀怪魂线掉落、星弹/十字星轨发射与跳字触发 | 赛道 A · 玩法数值 |
-| `src/render/assets.ts` | `preloadAllAssets()` 异步预加载 `public/assets/` 图像至全局 `sprites` 对象 | 赛道 B · 视觉渲染 |
-| `src/render/canvasRenderer.ts` | 11 层 Canvas 2D 合成渲染：双态底图、冰刀划痕、星夜挖光遮罩、`ctx.clip()` 全彩闭合区、首波实景引导、刷怪法阵、终局演出、红线与木雕吊牌、跳字与心跳暗角 | 赛道 B · 视觉渲染 |
-| `src/render/topDownSprites.ts` | 3/4 俯视程序化精灵与 `getPlayerSpoolAnchor()`：背负旋转线轴的主角、史莱姆、双钳剪刀蟹、六芒冰灵、冰封伙伴晶柱、石砌篝火 | 赛道 B · 视觉渲染 |
-| `src/render/pixelIcons.ts` | 18 个 `12×12` 像素矩阵图标生成器（Canvas/DataURL 双缓存），供 Canvas 与 DOM 共用 | 赛道 B · 视觉渲染 |
-| `src/ui/hud.ts` + `src/styles/stardew.css` | 星露谷蜜糖橡木风 DOM 叠层：左上角状态与 5 槽立体护符牌（支持换序/`Shift` 换信物）、右上角波次时钟、底部 1~8 信物栏（悬停实时预览感官缺失）、标题/篝火整备/终局/结算弹窗 | 赛道 C · UI/HUD |
-| `src/audio/soundEngine.ts` | 纯 WebAudio 合成器：五声八音盒多声部循环、拆八音盒时 `BiquadFilter`（310Hz）水底闷响、擦线/冲刺/连乘升调叮咚/断线/救人音效 | 赛道 D · 音频手感 |
+| `src/data/roguelikeData.ts` | 8 件可拆模块信物（含机械警告/覆写日志与元素标签）与 8 位伙伴护符（含终局归还台词） | 赛道 A · 玩法数值 |
+| `src/data/stages.ts` | 5 夜多场景舞台定义（松林灯柱、冰湖顺风带、钟楼石桥墩、安全随机刷点与柱体碰撞） | 赛道 A · 玩法数值 |
+| `src/data/buildTree.ts` | 6 大核心机芯技能树（Lv1~3，含弃线近战【铁拳燃芯】与跨流派元素混搭定义） | 赛道 A · 玩法数值 |
+| `src/math/loopGeometry.ts` + `.test.ts` | 纯数学几何引擎：`segmentIntersectionExact`、`computePolygonMetrics`、`detectSelfLoop`、`pointInPolygon`、`distToSegment`、`generateHeartPolygon` | 赛道 A · 玩法数值 |
+| `src/game/gameWorld.ts` + `.test.ts` | 主状态机与物理编排器（已拆解瘦身，调度 `loopResolver` / `enemyBehaviors` / `finaleDirector` / `playerSkills`） | 赛道 A · 玩法数值 |
+| `src/game/loopResolver.ts` | 闭合环与铁拳震地统一协同结算器：有限燃料战术篝火、多段冰甲门控、灼烧/彩墨/冰缓/电弧跨流派反应、画布连爆与大小圈差异 | 赛道 A · 玩法数值 |
+| `src/game/enemyBehaviors.ts` | 全 10 类敌人（含 A 霜壳重犀 / B 霜铃歌者 / D 裂影雪团 / E 霜锥投射灵）与 ① 裁缝蛛王 / ② 吞火霜兽小 Boss AI 与弹幕/冰丝墙更新 | 赛道 A · 玩法数值 |
+| `src/game/playerSkills.ts` | 1~8 主动信物技、闪电封口/铁拳闪现雷拳、发条浮游炮星阵与铁拳自动节奏拳更新 | 赛道 A · 玩法数值 |
+| `src/game/finaleDirector.ts` | 山顶三幕机器人交互式终局导演：P1 暴雪寒潮挡风 → P2 沉重缩线与长按 1.5s 卸载 `<3` 核心 + 2.2s 寂静 → P3 旅人归还感官 + 玩家亲手滑行织心 + `<3` 旋转解码 | 赛道 A · 玩法数值 |
+| `src/render/assets.ts` | `preloadAllAssets()` 异步预加载双态底图与 Banana 精灵（含 v4 全部新场景与新怪/机器人/苏醒女孩槽位） | 赛道 B · 视觉渲染 |
+| `src/render/stageAndVfxRenderer.ts` | 多场景底图映射、风带/灯柱/石桥墩/冰丝墙、浮游星阵/铁拳弧光/落雷、小 Boss 血甲条与终局三幕交互特效（含 `<3` 90° 旋转解码） | 赛道 B · 视觉渲染 |
+| `src/render/canvasRenderer.ts` | 11 层 Canvas 2D 合成渲染：双态底图、冰刀划痕、星夜挖光遮罩、`ctx.clip()` 全彩闭合区、首波实景引导、刷怪法阵、终局演出、跳字与心跳暗角 | 赛道 B · 视觉渲染 |
+| `src/render/scarfRenderer.ts` | 16-bit 像素绘风手织红毛线围巾渲染器：亚像素平滑裁尾、Chaikin 曲线切片贴合无缝编织贴图（`scarf_tile`/`scarf_tail` 及暗夜烈焰版）、真 3D 螺旋金丝护盾与平滑弧长木雕吊牌 | 赛道 B · 视觉渲染 |
+| `src/render/topDownSprites.ts` | 统一 16-bit 像素精灵与动作渲染器：3×2 三朝向行走帧切片驱动（主角/吞火兽/歌者/史莱姆/雪团/雪灵）、纯俯视怪 360° 实转向（重犀/蛛王/剪刀蟹/投射灵）、像素篝火、冰晶旅人与暖木胶囊标签 | 赛道 B · 视觉渲染 |
+| `src/render/pixelIcons.ts` | 24+ 枚 `12×12` 像素矩阵图标生成器（含 `heart` / `heart_empty`、`knot_seal` 红线同心结、`gear` 黄铜齿轮、`shield_ice` 冰甲盾、`flower` 专属干花、8 信物与 8 伙伴） | 赛道 B · 视觉渲染 |
+| `src/ui/hud.ts` + `src/ui/hudModals.ts` + `src/styles/stardew.css` + `src/styles/modals.css` | 统一「冬日木刻 × 暖羊皮纸 × 黄铜发条」DOM 叠层：左上发条心灯仪（纯像素心与干花袋）、轻盈黄铜红线扣点与实木护符牌、右上破晓月晷进度条、底部复古黄铜打字纸带、贴底 `48px` 红线同心结物品栏、三页签篝火整备与干花工坊真实消费 | 赛道 C · UI/HUD |
+| `src/audio/soundEngine.ts` | 纯 WebAudio 合成器（带频控护栏）：五声八音盒多声部循环、拆八音盒水底闷响与 `1-4-3` 低频心跳、伙伴多音色合奏、终局冻短碎冰与逆序逐件归还升调钟鸣 | 赛道 D · 音频手感 |
 
 ## 核心运行流与状态机
 1. **启动**：`main.ts` 调用 `preloadAllAssets()` → 初始化 `GameWorld`、`CanvasRenderer`、`HudController` → 启动 `requestAnimationFrame`。
@@ -37,7 +45,7 @@
 4. **双层输出**：Canvas 每帧重绘舞台与特效；DOM HUD 采用事件驱动 `onHudDirty` 全量渲染 + `0.2s` 轻量 `tickClockOnly()` 局部刷新数值；音频通过 `syncAudioSense()` 实时联动 `[3] 发条八音盒` 状态与伙伴数量。
 
 ## 常用已验证命令（均于本仓库实测通过）
-- 单元测试：`npm test`（`vitest run`，当前 `src/math/loopGeometry.test.ts` 3/3 通过）
+- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 3/3 + `gameWorld.test.ts` 11/11，合计 14/14 通过）
 - 类型检查与生产构建：`npm run build`（`tsc && vite build`，产出 `dist/`）
 - 本地开发预览：`npm run dev`（`vite --port 5173`，多 worktree 可用 `npx vite --port 5174`）
 - Worktree 管理：`npm run wt:list` / `npm run wt:new <branch>` / `npm run wt:sync <branch>` / `npm run wt:land <branch>` / `npm run wt:checkpoint <label>`

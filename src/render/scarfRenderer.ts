@@ -2,6 +2,7 @@ import { COMPANION_MAP } from '../data/roguelikeData';
 import { GameWorld } from '../game/gameWorld';
 import { dist } from '../math/loopGeometry';
 import { Vec2 } from '../types';
+import { sprites } from './assets';
 import { getPixelIconCanvas } from './pixelIcons';
 import { getPlayerSpoolAnchor } from './topDownSprites';
 
@@ -22,57 +23,37 @@ interface ScarfPalette {
   base: string;
   lit: string;
   shade: string;
-  groove: string;
-  plyHighlight: string;
-  plySpec: string;
   iceTint: string;
   shadow: string;
-  cuffStripe: string;
-  cuffGold: string;
-  tasselMain: string;
-  tasselLit: string;
-  tasselGold: string;
   auraColor: string;
 }
 
 const WOOL_PALETTE: ScarfPalette = {
-  outline: '#4d121d',
-  base: '#cf273c',
-  lit: '#f24e62',
-  shade: '#961527',
-  groove: 'rgba(110, 14, 30, 0.58)',
-  plyHighlight: 'rgba(255, 142, 158, 0.86)',
-  plySpec: 'rgba(255, 224, 229, 0.72)',
-  iceTint: 'rgba(220, 48, 72, 0.14)',
-  shadow: 'rgba(34, 46, 86, 0.24)',
-  cuffStripe: '#fff1c9',
-  cuffGold: '#f4be4f',
-  tasselMain: '#d93046',
-  tasselLit: '#ff6e82',
-  tasselGold: '#ffd573',
-  auraColor: 'rgba(255, 118, 138, 0.16)',
+  outline: '#48121e',
+  base: '#d62a3e',
+  lit: '#fc7686',
+  shade: '#9c172b',
+  iceTint: 'rgba(220, 48, 72, 0.15)',
+  shadow: 'rgba(32, 46, 86, 0.24)',
+  auraColor: 'rgba(255, 118, 138, 0.14)',
 };
 
 const FIRE_PALETTE: ScarfPalette = {
-  outline: '#5c1808',
-  base: '#e34c0e',
-  lit: '#ff922b',
+  outline: '#56180a',
+  base: '#ec5a12',
+  lit: '#ffc652',
   shade: '#a32406',
-  groove: 'rgba(130, 24, 6, 0.60)',
-  plyHighlight: 'rgba(255, 212, 102, 0.90)',
-  plySpec: 'rgba(255, 248, 214, 0.85)',
-  iceTint: 'rgba(255, 130, 32, 0.22)',
+  iceTint: 'rgba(255, 132, 34, 0.24)',
   shadow: 'rgba(20, 10, 8, 0.34)',
-  cuffStripe: '#fff6cc',
-  cuffGold: '#ffd166',
-  tasselMain: '#f76b1c',
-  tasselLit: '#ffc145',
-  tasselGold: '#fff3b0',
-  auraColor: 'rgba(255, 140, 36, 0.34)',
+  auraColor: 'rgba(255, 148, 42, 0.30)',
 };
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
+}
+
+function positiveMod(v: number, m: number): number {
+  return ((v % m) + m) % m;
 }
 
 function drawRoundedRectPath(
@@ -98,7 +79,7 @@ function drawRoundedRectPath(
 }
 
 /**
- * 从线轴端（head）向尾端精确截取至 maxLen，消除 7.5px 离散截断导致的尾端跳动
+ * 从线轴端（head）向尾端做亚像素精确截取，消除 7.5px 离散裁切导致的尾端跳格
  */
 function clipPolylineFromHead(raw: Vec2[], maxLen: number): Vec2[] {
   if (raw.length < 2) return raw.slice();
@@ -128,7 +109,7 @@ function clipPolylineFromHead(raw: Vec2[], maxLen: number): Vec2[] {
 }
 
 /**
- * 过滤过近冗余点并执行两轮保端点 Chaikin 切角平滑，消除急弯折角且绝不过冲
+ * 过滤过近冗余点并执行两轮保端点 Chaikin 切角平滑，急弯顺滑且绝不过冲
  */
 function smoothPolyline(pts: Vec2[]): Vec2[] {
   if (pts.length <= 2) return pts.slice();
@@ -163,14 +144,14 @@ function smoothPolyline(pts: Vec2[]): Vec2[] {
 }
 
 /**
- * 沿平滑曲线做等弧长重采样，并生成丝滑切线/法线与自然纺锤宽幅曲线
+ * 沿平滑曲线等弧长重采样，输出丝滑切线/法线与线轴出口收细曲线
  */
 export function buildRibbonSamples(
   rawPts: Vec2[],
   maxLen: number | null,
-  step = 3.5,
-  baseHalfWidth = 4.9,
-  taperEnds = true
+  step = 3.6,
+  baseHalfWidth = 6.8,
+  taperHead = true
 ): { samples: RibbonSample[]; totalLen: number } {
   const clipped = maxLen !== null ? clipPolylineFromHead(rawPts, maxLen) : rawPts.slice();
   const smooth = smoothPolyline(clipped);
@@ -221,23 +202,13 @@ export function buildRibbonSamples(
       tx = lastTx;
       ty = lastTy;
     }
-    const nx = -ty;
-    const ny = tx;
 
     const sFromTail = resampled[i].s;
     const sFromHead = totalLen - sFromTail;
     let halfW = baseHalfWidth;
-    if (taperEnds) {
-      // 线轴出口自然收细衔接纺锤滚筒
-      if (sFromHead < 18) {
-        const u = sFromHead / 18;
-        halfW = baseHalfWidth * (0.64 + 0.36 * (1 - (1 - u) * (1 - u)));
-      }
-      // 围巾流苏袖口略微蓬松展开
-      if (sFromTail < 22 && totalLen > 34) {
-        const u = 1 - sFromTail / 22;
-        halfW *= 1 + u * 0.12;
-      }
+    if (taperHead && sFromHead < 16) {
+      const u = sFromHead / 16;
+      halfW = baseHalfWidth * (0.72 + 0.28 * (1 - (1 - u) * (1 - u)));
     }
 
     samples.push({
@@ -245,8 +216,8 @@ export function buildRibbonSamples(
       y: resampled[i].y,
       tx,
       ty,
-      nx,
-      ny,
+      nx: -ty,
+      ny: tx,
       sFromTail,
       sFromHead,
       halfW,
@@ -284,41 +255,10 @@ function sampleAtDistanceFromHead(samples: RibbonSample[], sFromHead: number): R
 }
 
 /**
- * 沿带状外轮廓构建闭合多边形（左边缘顺行 + 右边缘逆行）
- */
-function traceRibbonPolygon(
-  ctx: CanvasRenderingContext2D,
-  samples: RibbonSample[],
-  widthScale = 1,
-  offsetY = 0,
-  normalBias = 0
-): void {
-  const n = samples.length;
-  if (n < 2) return;
-
-  ctx.beginPath();
-  for (let i = 0; i < n; i++) {
-    const p = samples[i];
-    const w = p.halfW * widthScale;
-    const bx = p.nx * (w + normalBias);
-    const by = p.ny * (w + normalBias) + offsetY;
-    if (i === 0) ctx.moveTo(p.x + bx, p.y + by);
-    else ctx.lineTo(p.x + bx, p.y + by);
-  }
-  for (let i = n - 1; i >= 0; i--) {
-    const p = samples[i];
-    const w = p.halfW * widthScale;
-    const bx = p.nx * (-w + normalBias);
-    const by = p.ny * (-w + normalBias) + offsetY;
-    ctx.lineTo(p.x + bx, p.y + by);
-  }
-  ctx.closePath();
-}
-
-/**
- * 暖冬手织红绒围巾 / 立体编织红毛线渲染器
- * - 采用平滑切角丝带 + 冰面锚定编织纹理（静止不蠕动、滑行不频闪）
- * - 带冰面柔影与绯红倒影、3D 柱面明暗、斜向扭绞绒股、暖金织纹尾带、五股自然飘动流苏尾穗与真 3D 环绕金丝护盾
+ * 16-bit 像素绘风手织红毛线围巾渲染器
+ * - 使用无缝编织像素贴图（scarf_tile.png / scarf_tail.png 及暗夜烈焰版）沿平滑曲线切片贴合
+ * - 纹理坐标物理锚定在冰面上（静止不蠕动、裁尾不频闪），并带柔影、冰面倒影、真 3D 螺旋金丝与平滑弧长木雕吊牌
+ * - 全程零 ctx.shadowBlur，保证 60FPS 丝滑性能
  */
 export class ScarfRenderer {
   private lastSpool: Vec2 | null = null;
@@ -332,7 +272,6 @@ export class ScarfRenderer {
   ): void {
     const spoolAnchor = getPlayerSpoolAnchor(world.player, world.playerVel);
 
-    // 连续记录线轴放线总弧长：让冰面上的毛线扭绞纹路物理锚定在冰面上，彻底告别蠕动与频闪！
     if (world.trail.length <= 2 || !this.lastSpool) {
       this.lastSpool = { x: spoolAnchor.x, y: spoolAnchor.y };
     } else {
@@ -345,16 +284,24 @@ export class ScarfRenderer {
 
     if (world.trail.length < 2) return;
     const rawPts = [...world.trail, spoolAnchor];
+    const ribbonHalfH = 6.9; // 13.8px 逻辑高度（对应 28px 2x 像素贴图，清晰又不过宽）
     const { samples, totalLen } = buildRibbonSamples(
       rawPts,
       world.getMaxScarfLength(),
-      3.5,
-      4.6,
+      3.6,
+      ribbonHalfH,
       true
     );
     if (samples.length < 2) return;
 
     const palette = isFireLine ? FIRE_PALETTE : WOOL_PALETTE;
+    const tileImg = isFireLine
+      ? sprites.scarfTileFire ?? sprites.scarfTile
+      : sprites.scarfTile;
+    const tailImg = isFireLine
+      ? sprites.scarfTailFire ?? sprites.scarfTail
+      : sprites.scarfTail;
+
     const hasImmunity = world.yarnCutImmunityTimer > 0;
     const hasForester = world.knots.some((k) => k.companionId === 'forester');
     const isDashing = world.dashTimer > 0 || world.chargeDashTimer > 0;
@@ -363,21 +310,46 @@ export class ScarfRenderer {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // 1. 冰面柔和倒影与冷蓝接触阴影
-    this.drawIceShadowAndAura(ctx, samples, palette, isFireLine, hasImmunity, hasForester, timeSec);
+    // 1. 冰面柔和冷蓝投影 + 暖红/火光冰面倒影 + 状态柔晕
+    this.drawIceShadowAndAura(
+      ctx,
+      samples,
+      palette,
+      isFireLine,
+      hasImmunity,
+      hasForester,
+      isDashing,
+      timeSec
+    );
 
-    // 2. 围巾本体：立体丝带轮廓 + 3D 顶部受光绒面 + 底部暗影折边
-    this.drawWoolRibbonBody(ctx, samples, palette, isDashing);
-
-    // 3. 物理锚定的手织斜向扭绞毛线股纹路（严格裁切在丝带内部，零锯齿毛边！）
-    this.drawAnchoredKnitTexture(ctx, samples, palette, this.totalFeedDist, isFireLine, timeSec);
-
-    // 4. 围巾尾端暖奶油金手织横纹袖带 + 温柔封口光晕 + 5 股曲线飘动毛线流苏
-    if (totalLen > 16) {
-      this.drawScarfCuffAndTassels(ctx, samples, totalLen, palette, timeSec, isFireLine);
+    // 2. 沿平滑曲线切片贴合 16-bit 手织毛线贴图（若贴图未就绪则平滑降级到矢量绒带）
+    if (tileImg && tileImg.complete && tileImg.naturalWidth > 0) {
+      this.drawTexturedWoolRibbon(
+        ctx,
+        samples,
+        tileImg,
+        this.totalFeedDist,
+        ribbonHalfH * 2,
+        totalLen > 16 ? 2.5 : 0
+      );
+    } else {
+      this.drawFallbackVectorRibbon(ctx, samples, palette);
     }
 
-    // 5. 真 3D 缠绕金丝护线（仅在前半周可见，模拟真实螺旋绕过红毛线正反面！）
+    // 3. 尾端暖金条纹袖带 + 轻拂毛线流苏尾穗 + 柔光封口提示
+    if (totalLen > 14) {
+      this.drawTailSpriteAndBeacon(
+        ctx,
+        samples,
+        totalLen,
+        tailImg,
+        ribbonHalfH * 2,
+        timeSec,
+        isFireLine
+      );
+    }
+
+    // 4. 5 秒免剪金丝 / 守林人护线：真 3D 前半周螺旋金丝缠绕
     if (hasImmunity || hasForester) {
       this.draw3DSpiralProtectionThread(
         ctx,
@@ -389,14 +361,14 @@ export class ScarfRenderer {
       );
     }
 
-    // 6. 沿平滑弧长丝滑悬挂的立体暖橡木护符吊牌（告别离散跳格！）
+    // 5. 沿平滑弧长丝滑悬挂的立体暖橡木护符吊牌
     this.drawCompanionPlaques(ctx, world, samples, totalLen, timeSec);
 
     ctx.restore();
   }
 
   /**
-   * 终局 P3 破晓全屏 <3 爱心编织：沿用同款暖红金丝手织绒带质感
+   * 终局 P3 全屏 <3 破晓爱心编织：沿用同款 16-bit 手织毛线贴图 + 螺旋金丝
    */
   public drawWovenHeartRibbon(
     ctx: CanvasRenderingContext2D,
@@ -409,38 +381,43 @@ export class ScarfRenderer {
     if (progress >= 0.98 && heartPts.length > 2) {
       slice.push(heartPts[0]);
     }
-    const { samples } = buildRibbonSamples(slice, null, 4.0, 5.4, false);
+    const ribbonHalfH = 7.6;
+    const { samples } = buildRibbonSamples(slice, null, 4.2, ribbonHalfH, false);
     if (samples.length < 2) return;
 
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // 破晓金粉柔光外晕
+    // 破晓双层暖金粉外晕（无 shadowBlur，极速渲染）
     ctx.beginPath();
     ctx.moveTo(samples[0].x, samples[0].y);
     for (let i = 1; i < samples.length; i++) ctx.lineTo(samples[i].x, samples[i].y);
-    ctx.strokeStyle = 'rgba(255, 209, 102, 0.45)';
-    ctx.shadowColor = '#ff5d8f';
-    ctx.shadowBlur = 26;
+    ctx.strokeStyle = 'rgba(255, 110, 145, 0.24)';
+    ctx.lineWidth = 24;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 214, 112, 0.36)';
     ctx.lineWidth = 17;
     ctx.stroke();
-    ctx.shadowBlur = 0;
 
-    this.drawWoolRibbonBody(ctx, samples, WOOL_PALETTE, true);
-    this.drawAnchoredKnitTexture(ctx, samples, WOOL_PALETTE, timeSec * 14, false, timeSec);
+    const tileImg = sprites.scarfTile;
+    if (tileImg && tileImg.complete && tileImg.naturalWidth > 0) {
+      this.drawTexturedWoolRibbon(ctx, samples, tileImg, timeSec * 16, ribbonHalfH * 2, 0);
+    } else {
+      this.drawFallbackVectorRibbon(ctx, samples, WOOL_PALETTE);
+    }
     this.draw3DSpiralProtectionThread(ctx, samples, timeSec * 24, timeSec, '#ffd166', '#fff8e7');
 
     // 编织光针星芒尖端
     const tip = samples[samples.length - 1];
-    const pulse = 8 + Math.sin(timeSec * 14) * 1.8;
-    const glow = ctx.createRadialGradient(tip.x, tip.y, 1, tip.x, tip.y, pulse * 2.4);
+    const pulse = 9 + Math.sin(timeSec * 14) * 1.8;
+    const glow = ctx.createRadialGradient(tip.x, tip.y, 1, tip.x, tip.y, pulse * 2.5);
     glow.addColorStop(0, '#fffdf5');
     glow.addColorStop(0.45, 'rgba(255, 214, 112, 0.85)');
     glow.addColorStop(1, 'rgba(255, 93, 143, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.arc(tip.x, tip.y, pulse * 2.4, 0, Math.PI * 2);
+    ctx.arc(tip.x, tip.y, pulse * 2.5, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
@@ -453,304 +430,232 @@ export class ScarfRenderer {
     isFireLine: boolean,
     hasImmunity: boolean,
     hasForester: boolean,
+    isDashing: boolean,
     timeSec: number
   ): void {
-    // A. 冰面柔和冷蓝接触阴影（贴地但不僵硬）
+    // 1. 冰面贴地冷蓝柔影
     ctx.beginPath();
-    ctx.moveTo(samples[0].x, samples[0].y + 4.5);
+    ctx.moveTo(samples[0].x, samples[0].y + 4.4);
     for (let i = 1; i < samples.length; i++) {
-      ctx.lineTo(samples[i].x, samples[i].y + 4.5);
+      ctx.lineTo(samples[i].x, samples[i].y + 4.4);
     }
     ctx.strokeStyle = palette.shadow;
-    ctx.lineWidth = 10.5;
+    ctx.lineWidth = 11.5;
     ctx.stroke();
 
-    // B. 冰面微弱暖红/火光漫反射倒影
+    // 2. 冰面微弱红绒/烈焰漫反射倒影
     ctx.beginPath();
-    ctx.moveTo(samples[0].x, samples[0].y + 2.2);
+    ctx.moveTo(samples[0].x, samples[0].y + 2.0);
     for (let i = 1; i < samples.length; i++) {
-      ctx.lineTo(samples[i].x, samples[i].y + 2.2);
+      ctx.lineTo(samples[i].x, samples[i].y + 2.0);
     }
     ctx.strokeStyle = palette.iceTint;
-    ctx.lineWidth = 14;
+    ctx.lineWidth = 15.5;
     ctx.stroke();
 
-    // C. 状态光晕（日常柔暖粉光 / 暗夜燃烧火光 / 金丝免剪柔晕）
+    // 3. 状态外晕（免剪金晕 / 暗夜火晕 / 冲刺流光 / 柔和暖粉光边）
     ctx.beginPath();
     ctx.moveTo(samples[0].x, samples[0].y);
     for (let i = 1; i < samples.length; i++) {
       ctx.lineTo(samples[i].x, samples[i].y);
     }
     if (hasImmunity || hasForester) {
-      ctx.strokeStyle = hasImmunity ? 'rgba(255, 215, 102, 0.28)' : 'rgba(144, 212, 128, 0.24)';
-      ctx.lineWidth = 16 + Math.sin(timeSec * 10) * 1.4;
+      ctx.strokeStyle = hasImmunity ? 'rgba(255, 214, 102, 0.28)' : 'rgba(144, 212, 128, 0.24)';
+      ctx.lineWidth = 18 + Math.sin(timeSec * 10) * 1.4;
       ctx.stroke();
     } else if (isFireLine) {
-      ctx.strokeStyle = palette.auraColor;
-      ctx.shadowColor = '#ff7b00';
-      ctx.shadowBlur = 14;
-      ctx.lineWidth = 15 + Math.sin(timeSec * 12) * 1.4;
+      ctx.strokeStyle = 'rgba(255, 118, 28, 0.22)';
+      ctx.lineWidth = 22 + Math.sin(timeSec * 12) * 1.8;
       ctx.stroke();
-      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255, 212, 102, 0.24)';
+      ctx.lineWidth = 15.5;
+      ctx.stroke();
+    } else if (isDashing) {
+      ctx.strokeStyle = 'rgba(255, 224, 140, 0.34)';
+      ctx.lineWidth = 16.5;
+      ctx.stroke();
     } else {
       ctx.strokeStyle = palette.auraColor;
-      ctx.lineWidth = 13.5;
+      ctx.lineWidth = 15.5;
       ctx.stroke();
     }
-  }
-
-  private drawWoolRibbonBody(
-    ctx: CanvasRenderingContext2D,
-    samples: RibbonSample[],
-    palette: ScarfPalette,
-    isDashing: boolean
-  ): void {
-    // 1. 先描外轮廓再填实绒底：确保 1.9px 像素绘风描边干净利落，不吞噬绒带饱和红宽度！
-    traceRibbonPolygon(ctx, samples, 1.0, 0, 0);
-    ctx.strokeStyle = palette.outline;
-    ctx.lineWidth = 3.8;
-    ctx.stroke();
-    ctx.fillStyle = palette.base;
-    ctx.fill();
-
-    // 2. 裁切在丝带内部绘制立体 3D 圆柱上下明暗，边缘绝不溢出！
-    ctx.save();
-    traceRibbonPolygon(ctx, samples, 0.98, 0, 0);
-    ctx.clip();
-
-    // 底部暖暗红阴影边（向 +Y 偏移，模拟俯视天光自上而下照亮）
-    ctx.beginPath();
-    ctx.moveTo(samples[0].x, samples[0].y + 2.5);
-    for (let i = 1; i < samples.length; i++) {
-      ctx.lineTo(samples[i].x, samples[i].y + 2.5);
-    }
-    ctx.strokeStyle = palette.shade;
-    ctx.lineWidth = 5.4;
-    ctx.stroke();
-
-    // 顶部蓬松亮绯红受光脊（向 -Y 偏移，呈现柔和绒毛立体感）
-    ctx.beginPath();
-    ctx.moveTo(samples[0].x, samples[0].y - 1.5);
-    for (let i = 1; i < samples.length; i++) {
-      ctx.lineTo(samples[i].x, samples[i].y - 1.5);
-    }
-    ctx.strokeStyle = palette.lit;
-    ctx.lineWidth = 5.2;
-    ctx.stroke();
-
-    // 冲刺时沿围巾脊顶泛起一道丝绸暖金流光
-    if (isDashing) {
-      ctx.beginPath();
-      ctx.moveTo(samples[0].x, samples[0].y - 2.0);
-      for (let i = 1; i < samples.length; i++) {
-        ctx.lineTo(samples[i].x, samples[i].y - 2.0);
-      }
-      ctx.strokeStyle = 'rgba(255, 236, 170, 0.55)';
-      ctx.lineWidth = 2.0;
-      ctx.stroke();
-    }
-
-    ctx.restore();
   }
 
   /**
-   * 裁切在围巾丝带内部绘制【物理锚定】的手织斜向双股绒线纹理：
-   * 每个绒节都包含柔和的弧形股缝暗线 + 饱满的珊瑚粉/金光绒峰高光，
-   * 静止时纹丝不动、滑行时如真实毛线从线轴顺滑放出！
+   * 沿 Chaikin 平滑采样段将无缝编织像素贴图切片旋转贴合，
+   * U 坐标按 (anchorFeedDist - sFromHead) 物理锚定在冰面上，丝滑无裂缝！
    */
-  private drawAnchoredKnitTexture(
+  private drawTexturedWoolRibbon(
     ctx: CanvasRenderingContext2D,
     samples: RibbonSample[],
-    palette: ScarfPalette,
+    tileImg: HTMLImageElement,
     anchorFeedDist: number,
-    isFireLine: boolean,
-    timeSec: number
+    ribbonHeight: number,
+    skipFromTailPx: number
   ): void {
-    const totalLen = samples[samples.length - 1].sFromTail;
-    if (totalLen < 10) return;
+    const imgW = tileImg.naturalWidth;
+    const imgH = tileImg.naturalHeight;
+    if (imgW <= 0 || imgH <= 0) return;
 
-    const stitchSpacing = 7.8;
-    const minMaterial = anchorFeedDist - totalLen;
-    const maxMaterial = anchorFeedDist;
-    const firstIdx = Math.ceil(minMaterial / stitchSpacing);
-    const lastIdx = Math.floor(maxMaterial / stitchSpacing);
+    // 严格保持 1:1 像素纵横比，杜绝拉伸变形！
+    const scale = ribbonHeight / imgH;
+    const tileWorldLen = imgW * scale;
 
     ctx.save();
-    traceRibbonPolygon(ctx, samples, 0.94, 0, 0);
-    ctx.clip();
+    ctx.imageSmoothingEnabled = true;
 
-    // 1. 批量绘制柔和扭绞股缝暗沟（弧形斜切，营造双股交错蓬松感）
-    ctx.beginPath();
-    for (let k = firstIdx; k <= lastIdx; k++) {
-      const sFromHead = anchorFeedDist - k * stitchSpacing;
-      if (sFromHead < 3 || sFromHead > totalLen - 3) continue;
-      const p = sampleAtDistanceFromHead(samples, sFromHead);
-      const w = p.halfW * 1.05;
-      const slant = 3.0;
-      const x1 = p.x - p.nx * w - p.tx * slant;
-      const y1 = p.y - p.ny * w - p.ty * slant;
-      const x2 = p.x + p.nx * w + p.tx * slant;
-      const y2 = p.y + p.ny * w + p.ty * slant;
-      const cx = p.x + p.tx * 1.1;
-      const cy = p.y + p.ty * 1.1;
-      ctx.moveTo(x1, y1);
-      ctx.quadraticCurveTo(cx, cy, x2, y2);
-    }
-    ctx.strokeStyle = palette.groove;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    for (let i = 0; i < samples.length - 1; i++) {
+      const a = samples[i];
+      const b = samples[i + 1];
+      if (b.sFromTail < skipFromTailPx) continue;
 
-    // 2. 批量绘制每个扭绞绒股受光面的饱满暖粉/暖金绒峰
-    ctx.beginPath();
-    for (let k = firstIdx; k <= lastIdx; k++) {
-      const sFromHead = anchorFeedDist - (k + 0.45) * stitchSpacing;
-      if (sFromHead < 4 || sFromHead > totalLen - 4) continue;
-      const p = sampleAtDistanceFromHead(samples, sFromHead);
-      const w = p.halfW * 0.68;
-      const slant = 2.0;
-      const x1 = p.x - p.nx * w - p.tx * slant;
-      const y1 = p.y - p.ny * w - p.ty * slant - 0.9;
-      const x2 = p.x + p.nx * w + p.tx * slant;
-      const y2 = p.y + p.ny * w + p.ty * slant - 0.9;
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-    }
-    ctx.strokeStyle = palette.plyHighlight;
-    ctx.lineWidth = 2.0;
-    ctx.stroke();
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen < 0.25) continue;
 
-    // 3. 绒脊顶细腻暖白丝绒反光点（每隔一节微亮，暗夜火线时轻盈跳动！）
-    ctx.beginPath();
-    for (let k = firstIdx; k <= lastIdx; k++) {
-      if (!isFireLine && (k & 1) !== 0) continue;
-      const sFromHead = anchorFeedDist - (k + 0.48) * stitchSpacing;
-      if (sFromHead < 5 || sFromHead > totalLen - 5) continue;
-      const p = sampleAtDistanceFromHead(samples, sFromHead);
-      const len = isFireLine ? 2.2 + Math.sin(timeSec * 11 + k) * 0.6 : 1.7;
-      const ox = p.x - p.tx * 0.2;
-      const oy = p.y - 1.5;
-      ctx.moveTo(ox - p.nx * len - p.tx * 0.7, oy - p.ny * len - p.ty * 0.7);
-      ctx.lineTo(ox + p.nx * len + p.tx * 0.7, oy + p.ny * len + p.ty * 0.7);
+      const midX = (a.x + b.x) * 0.5;
+      const midY = (a.y + b.y) * 0.5;
+      const ang = Math.atan2(dy, dx);
+      const halfH = (a.halfW + b.halfW) * 0.5;
+
+      // 物理锚定在冰面上的纹理横坐标
+      const uWorld = positiveMod(anchorFeedDist - a.sFromHead, tileWorldLen);
+      const sx = (uWorld / tileWorldLen) * imgW;
+      const sw = Math.max(1.5, (segLen / tileWorldLen) * imgW);
+
+      // 两侧微扩 0.85px 消除急弯外侧的亚像素接缝
+      const overlap = 0.85;
+      const drawW = segLen + overlap * 2;
+      const drawH = halfH * 2;
+
+      ctx.save();
+      ctx.translate(midX, midY);
+      ctx.rotate(ang);
+
+      if (sx + sw <= imgW) {
+        ctx.drawImage(tileImg, sx, 0, sw, imgH, -drawW * 0.5, -halfH, drawW, drawH);
+      } else {
+        const part1Src = imgW - sx;
+        const part2Src = sw - part1Src;
+        const splitRatio = part1Src / sw;
+        const part1Dst = drawW * splitRatio;
+        const part2Dst = drawW - part1Dst;
+        if (part1Src > 0.2) {
+          ctx.drawImage(
+            tileImg,
+            sx,
+            0,
+            part1Src,
+            imgH,
+            -drawW * 0.5,
+            -halfH,
+            part1Dst + 0.5,
+            drawH
+          );
+        }
+        if (part2Src > 0.2) {
+          ctx.drawImage(
+            tileImg,
+            0,
+            0,
+            part2Src,
+            imgH,
+            -drawW * 0.5 + part1Dst,
+            -halfH,
+            part2Dst + 0.5,
+            drawH
+          );
+        }
+      }
+      ctx.restore();
     }
-    ctx.strokeStyle = palette.plySpec;
-    ctx.lineWidth = 1.15;
-    ctx.stroke();
 
     ctx.restore();
   }
 
+  private drawFallbackVectorRibbon(
+    ctx: CanvasRenderingContext2D,
+    samples: RibbonSample[],
+    palette: ScarfPalette
+  ): void {
+    ctx.beginPath();
+    ctx.moveTo(samples[0].x, samples[0].y);
+    for (let i = 1; i < samples.length; i++) ctx.lineTo(samples[i].x, samples[i].y);
+    ctx.strokeStyle = palette.outline;
+    ctx.lineWidth = 11.5;
+    ctx.stroke();
+    ctx.strokeStyle = palette.base;
+    ctx.lineWidth = 8.2;
+    ctx.stroke();
+    ctx.strokeStyle = palette.lit;
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+  }
+
   /**
-   * 围巾末端暖冬手织奶油金双条纹袖带 + 柔光封口提示 + 五股曲线飘动毛线流苏尾穗
+   * 围巾末端 16-bit 奶油金条纹袖带 + 轻拂五股流苏贴图（以袖带接缝为轴轻柔随风摇曳）
    */
-  private drawScarfCuffAndTassels(
+  private drawTailSpriteAndBeacon(
     ctx: CanvasRenderingContext2D,
     samples: RibbonSample[],
     totalLen: number,
-    palette: ScarfPalette,
+    tailImg: HTMLImageElement | null,
+    ribbonHeight: number,
     timeSec: number,
     isFireLine: boolean
   ): void {
-    const tailScale = clamp((totalLen - 14) / 24, 0, 1);
+    const tailScale = clamp((totalLen - 14) / 26, 0, 1);
     if (tailScale <= 0.05) return;
 
     const tip = samples[0];
-    // 使用尾部前 18px 的平均方向，彻底防止流苏随采样微小摆动抖颤
-    const ahead = sampleAtDistanceFromHead(samples, Math.max(0, totalLen - Math.min(18, totalLen * 0.6)));
-    const backDx = tip.x - ahead.x;
-    const backDy = tip.y - ahead.y;
-    const backLen = Math.hypot(backDx, backDy) || 1;
-    const bx = backDx / backLen;
-    const by = backDy / backLen;
-    const bnx = -by;
-    const bny = bx;
+    // 取尾端前 18px 的平均方向，防止流苏随采样微颤
+    const ahead = sampleAtDistanceFromHead(
+      samples,
+      Math.max(0, totalLen - Math.min(18, totalLen * 0.6))
+    );
+    const forwardAng = Math.atan2(ahead.y - tip.y, ahead.x - tip.x);
 
-    // 1. 末端轻微温暖呼吸光晕（一眼辨认封口点，取代丑陋黑边大黄球！）
-    const glowR = (10 + Math.sin(timeSec * 5.2) * 1.6) * tailScale;
+    // 1. 尾端柔和呼吸光晕（一眼辨认封口端）
+    const glowR = (12 + Math.sin(timeSec * 5.0) * 1.8) * tailScale;
     const beacon = ctx.createRadialGradient(tip.x, tip.y, 1, tip.x, tip.y, glowR);
-    beacon.addColorStop(0, isFireLine ? 'rgba(255, 240, 175, 0.72)' : 'rgba(255, 224, 160, 0.56)');
-    beacon.addColorStop(0.55, isFireLine ? 'rgba(255, 145, 45, 0.25)' : 'rgba(255, 105, 130, 0.22)');
-    beacon.addColorStop(1, 'rgba(255, 105, 130, 0)');
+    beacon.addColorStop(
+      0,
+      isFireLine ? 'rgba(255, 240, 175, 0.68)' : 'rgba(255, 226, 168, 0.54)'
+    );
+    beacon.addColorStop(
+      0.55,
+      isFireLine ? 'rgba(255, 145, 45, 0.24)' : 'rgba(255, 108, 134, 0.20)'
+    );
+    beacon.addColorStop(1, 'rgba(255, 108, 134, 0)');
     ctx.fillStyle = beacon;
     ctx.beginPath();
     ctx.arc(tip.x, tip.y, glowR, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. 五股柔和弯曲、带相位延迟随风轻拂的毛线流苏
-    const strands = [
-      { off: -3.4, spread: -0.34, len: 12.5, col: palette.tasselMain, phase: 0.0 },
-      { off: -1.7, spread: -0.16, len: 14.2, col: palette.tasselLit, phase: 0.9 },
-      { off: 0.0, spread: 0.0, len: 15.0, col: palette.tasselGold, phase: 1.8 },
-      { off: 1.7, spread: 0.16, len: 14.0, col: palette.tasselLit, phase: 2.7 },
-      { off: 3.4, spread: 0.34, len: 12.5, col: palette.tasselMain, phase: 3.6 },
-    ];
-    const baseAng = Math.atan2(by, bx);
+    if (tailImg && tailImg.complete && tailImg.naturalWidth > 0) {
+      // scarf_tail.png = 96x44 (2x 像素贴图):
+      // x=0..40 为流苏, x=40..58 为奶油金条纹袖带, x=58..96 为红绒衔接段
+      // 截取 x=0..68 避免急弯时刚性过长，并以 x=59 为轴心精准压合在尾端 tip 上！
+      const srcW = Math.min(68, tailImg.naturalWidth);
+      const srcH = tailImg.naturalHeight;
+      const pivotSrcX = 58;
+      const scale = (ribbonHeight / 28) * tailScale;
+      const dstW = srcW * scale;
+      const dstH = srcH * scale;
+      const pivotDstX = pivotSrcX * scale;
+      const sway = Math.sin(timeSec * 5.4) * 0.085;
 
-    // 先画细暗红背衬描边，保证流苏在浅冰面与暗夜都清晰立体
-    for (const st of strands) {
-      const sx = tip.x + bnx * st.off * tailScale;
-      const sy = tip.y + bny * st.off * tailScale;
-      const flutter1 = Math.sin(timeSec * 7.2 + st.phase) * 0.12;
-      const flutter2 = Math.sin(timeSec * 7.2 + st.phase - 1.1) * 0.22;
-      const a1 = baseAng + st.spread * 0.6 + flutter1;
-      const a2 = baseAng + st.spread + flutter2;
-      const L = st.len * tailScale;
-      const cx = sx + Math.cos(a1) * (L * 0.55);
-      const cy = sy + Math.sin(a1) * (L * 0.55);
-      const ex = sx + Math.cos(a2) * L;
-      const ey = sy + Math.sin(a2) * L;
-
-      ctx.beginPath();
-      ctx.moveTo(sx, sy);
-      ctx.quadraticCurveTo(cx, cy, ex, ey);
-      ctx.strokeStyle = palette.outline;
-      ctx.lineWidth = 3.2;
-      ctx.stroke();
-
-      ctx.strokeStyle = st.col;
-      ctx.lineWidth = 1.75;
-      ctx.stroke();
+      ctx.save();
+      ctx.translate(tip.x, tip.y);
+      ctx.rotate(forwardAng + sway);
+      ctx.drawImage(tailImg, 0, 0, srcW, srcH, -pivotDstX, -dstH * 0.5, dstW, dstH);
+      ctx.restore();
     }
-
-    // 3. 围巾尾端两条精致暖奶油金编织横纹袖带（完美呼应概念图的经典手织冬日围巾！）
-    ctx.save();
-    traceRibbonPolygon(ctx, samples, 0.96, 0, 0);
-    ctx.clip();
-    const stripeOffsets = [
-      { distFromTail: 5.5, width: 2.6, col: palette.cuffGold },
-      { distFromTail: 11.0, width: 2.2, col: palette.cuffStripe },
-    ];
-    for (const band of stripeOffsets) {
-      if (totalLen <= band.distFromTail + 4) continue;
-      const p = sampleAtDistanceFromHead(samples, totalLen - band.distFromTail);
-      const w = p.halfW * 1.15;
-      ctx.beginPath();
-      ctx.moveTo(p.x - p.nx * w, p.y - p.ny * w);
-      ctx.lineTo(p.x + p.nx * w, p.y + p.ny * w);
-      ctx.strokeStyle = palette.outline;
-      ctx.lineWidth = band.width + 1.4;
-      ctx.stroke();
-
-      ctx.strokeStyle = band.col;
-      ctx.lineWidth = band.width;
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // 4. 围巾尾端小巧精致锁边针脚（干净利落收束流苏根部）
-    const hemW = tip.halfW * 0.95 * tailScale;
-    ctx.beginPath();
-    ctx.moveTo(tip.x - bnx * hemW, tip.y - bny * hemW);
-    ctx.lineTo(tip.x + bnx * hemW, tip.y + bny * hemW);
-    ctx.strokeStyle = palette.outline;
-    ctx.lineWidth = 3.8;
-    ctx.stroke();
-    ctx.strokeStyle = palette.cuffGold;
-    ctx.lineWidth = 1.9;
-    ctx.stroke();
   }
 
   /**
-   * 真 3D 螺旋缠绕金丝（仅绘制 cos(theta) > 0 的正面半周，真实环抱红毛线正反两面！）
+   * 真 3D 螺旋缠绕金丝（仅绘制 cos(theta) > 0 的正面半周，真实环抱毛线正反面！）
    */
   private draw3DSpiralProtectionThread(
     ctx: CanvasRenderingContext2D,
@@ -760,8 +665,8 @@ export class ScarfRenderer {
     outerColor: string,
     coreColor: string
   ): void {
-    const freq = 0.19;
-    const animShift = timeSec * 5.2;
+    const freq = 0.18;
+    const animShift = timeSec * 5.0;
 
     const strokeFrontHelix = (color: string, width: number) => {
       ctx.beginPath();
@@ -770,10 +675,10 @@ export class ScarfRenderer {
         const p = samples[i];
         const theta = (anchorFeedDist - p.sFromHead) * freq - animShift;
         const depth = Math.cos(theta);
-        if (depth > -0.08) {
-          const offset = Math.sin(theta) * (p.halfW * 0.98);
+        if (depth > -0.06) {
+          const offset = Math.sin(theta) * (p.halfW * 0.88);
           const x = p.x + p.nx * offset;
-          const y = p.y + p.ny * offset - depth * 0.9;
+          const y = p.y + p.ny * offset - depth * 0.8;
           if (!drawing) {
             ctx.moveTo(x, y);
             drawing = true;
@@ -789,8 +694,8 @@ export class ScarfRenderer {
       ctx.stroke();
     };
 
-    strokeFrontHelix(outerColor, 2.6);
-    strokeFrontHelix(coreColor, 1.15);
+    strokeFrontHelix(outerColor, 2.7);
+    strokeFrontHelix(coreColor, 1.2);
   }
 
   /**
@@ -824,8 +729,8 @@ export class ScarfRenderer {
       drawRoundedRectPath(ctx, -11, 6, 22, 24, 4);
       ctx.fill();
 
-      // 抱住围巾的红金双绕细扣环 + 黄铜挂孔
-      ctx.strokeStyle = '#4d121d';
+      // 抱住围巾的金线扣环 + 黄铜挂孔
+      ctx.strokeStyle = '#48121e';
       ctx.lineWidth = 3.2;
       ctx.beginPath();
       ctx.moveTo(-4, -3);
@@ -852,7 +757,7 @@ export class ScarfRenderer {
       ctx.fillStyle = '#c67d3b';
       ctx.fill();
 
-      // 牌顶伙伴色带 + 羊皮纸浅底
+      // 羊皮纸浅底 + 伙伴色带
       drawRoundedRectPath(ctx, -8.5, 6.5, 17, 18, 2);
       ctx.fillStyle = '#f8e9c8';
       ctx.fill();
@@ -860,7 +765,6 @@ export class ScarfRenderer {
       ctx.fillStyle = knot.pulseTimer > 0 ? '#ffd166' : comp.accentColor;
       ctx.fillRect(-10, 4.5, 20, 3);
 
-      // 触发连乘时的柔金发光边框
       if (knot.pulseTimer > 0) {
         drawRoundedRectPath(ctx, -13, 2, 26, 27, 5);
         ctx.strokeStyle = '#ffd166';
@@ -870,7 +774,6 @@ export class ScarfRenderer {
 
       ctx.drawImage(getPixelIconCanvas(comp.icon, 1), -6, 9, 12, 12);
 
-      // 多星级小金点（2星/3星护符在牌底闪烁）
       if (knot.stars > 1) {
         for (let s = 0; s < Math.min(3, knot.stars); s++) {
           const sx = (s - (Math.min(3, knot.stars) - 1) / 2) * 5;

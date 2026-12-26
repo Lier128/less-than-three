@@ -1,31 +1,79 @@
 export interface GameSprites {
   arenaVillageColor: HTMLImageElement | null;
   arenaVillageSketch: HTMLImageElement | null;
+  arenaPineColor: HTMLImageElement | null;
+  arenaPineSketch: HTMLImageElement | null;
+  arenaLakeColor: HTMLImageElement | null;
+  arenaLakeSketch: HTMLImageElement | null;
+  arenaBridgeColor: HTMLImageElement | null;
+  arenaBridgeSketch: HTMLImageElement | null;
   arenaFinaleColor: HTMLImageElement | null;
   arenaFinaleSketch: HTMLImageElement | null;
   unit143: HTMLImageElement | null;
+  unit143Robot: HTMLImageElement | null;
+  unit143Sheet: HTMLImageElement | null;
   slime: HTMLImageElement | null;
+  slimeSheet: HTMLImageElement | null;
   scissorCrab: HTMLImageElement | null;
   wisp: HTMLImageElement | null;
+  wispSheet: HTMLImageElement | null;
+  frostRhino: HTMLImageElement | null;
+  frostPriest: HTMLImageElement | null;
+  frostPriestSheet: HTMLImageElement | null;
+  splitSnowball: HTMLImageElement | null;
+  splitSnowballSheet: HTMLImageElement | null;
+  icicleCaster: HTMLImageElement | null;
+  tailorSpider: HTMLImageElement | null;
+  fireEaterYeti: HTMLImageElement | null;
+  fireEaterYetiSheet: HTMLImageElement | null;
   villager: HTMLImageElement | null;
   sleepingGirl: HTMLImageElement | null;
+  awakenedGirl: HTMLImageElement | null;
   campfire: HTMLImageElement | null;
   bossColossus: HTMLImageElement | null;
+  scarfTile: HTMLImageElement | null;
+  scarfTail: HTMLImageElement | null;
+  scarfTileFire: HTMLImageElement | null;
+  scarfTailFire: HTMLImageElement | null;
 }
 
 export const sprites: GameSprites = {
   arenaVillageColor: null,
   arenaVillageSketch: null,
+  arenaPineColor: null,
+  arenaPineSketch: null,
+  arenaLakeColor: null,
+  arenaLakeSketch: null,
+  arenaBridgeColor: null,
+  arenaBridgeSketch: null,
   arenaFinaleColor: null,
   arenaFinaleSketch: null,
   unit143: null,
+  unit143Robot: null,
+  unit143Sheet: null,
   slime: null,
+  slimeSheet: null,
   scissorCrab: null,
   wisp: null,
+  wispSheet: null,
+  frostRhino: null,
+  frostPriest: null,
+  frostPriestSheet: null,
+  splitSnowball: null,
+  splitSnowballSheet: null,
+  icicleCaster: null,
+  tailorSpider: null,
+  fireEaterYeti: null,
+  fireEaterYetiSheet: null,
   villager: null,
   sleepingGirl: null,
+  awakenedGirl: null,
   campfire: null,
   bossColossus: null,
+  scarfTile: null,
+  scarfTail: null,
+  scarfTileFire: null,
+  scarfTailFire: null,
 };
 
 function loadImg(src: string): Promise<HTMLImageElement | null> {
@@ -41,16 +89,40 @@ export async function preloadAllAssets(): Promise<void> {
   const entries: Array<[keyof GameSprites, string]> = [
     ['arenaVillageColor', './assets/arena_village_color.jpg'],
     ['arenaVillageSketch', './assets/arena_village_sketch.jpg'],
+    ['arenaPineColor', './assets/arena_pine_forest_color.jpg'],
+    ['arenaPineSketch', './assets/arena_pine_forest_sketch.jpg'],
+    ['arenaLakeColor', './assets/arena_frozen_lake_color.jpg'],
+    ['arenaLakeSketch', './assets/arena_frozen_lake_sketch.jpg'],
+    ['arenaBridgeColor', './assets/arena_clocktower_bridge_color.jpg'],
+    ['arenaBridgeSketch', './assets/arena_clocktower_bridge_sketch.jpg'],
     ['arenaFinaleColor', './assets/arena_finale_color.jpg'],
     ['arenaFinaleSketch', './assets/arena_finale_sketch.jpg'],
     ['unit143', './assets/sprites/unit143.png'],
+    ['unit143Robot', './assets/sprites/unit143_robot.png'],
+    ['unit143Sheet', './assets/sprites/unit143_sheet.png'],
     ['slime', './assets/sprites/slime.png'],
+    ['slimeSheet', './assets/sprites/slime_sheet.png'],
     ['scissorCrab', './assets/sprites/scissor_crab.png'],
     ['wisp', './assets/sprites/wisp.png'],
+    ['wispSheet', './assets/sprites/wisp_sheet.png'],
+    ['frostRhino', './assets/sprites/frost_rhino.png'],
+    ['frostPriest', './assets/sprites/frost_priest.png'],
+    ['frostPriestSheet', './assets/sprites/frost_priest_sheet.png'],
+    ['splitSnowball', './assets/sprites/split_snowball.png'],
+    ['splitSnowballSheet', './assets/sprites/split_snowball_sheet.png'],
+    ['icicleCaster', './assets/sprites/icicle_caster.png'],
+    ['tailorSpider', './assets/sprites/tailor_spider.png'],
+    ['fireEaterYeti', './assets/sprites/fire_eater_yeti.png'],
+    ['fireEaterYetiSheet', './assets/sprites/fire_eater_yeti_sheet.png'],
     ['villager', './assets/sprites/villager.png'],
     ['sleepingGirl', './assets/sprites/sleeping_girl.png'],
+    ['awakenedGirl', './assets/sprites/awakened_girl.png'],
     ['campfire', './assets/sprites/campfire.png'],
     ['bossColossus', './assets/sprites/boss_colossus.png'],
+    ['scarfTile', './assets/sprites/scarf_tile.png'],
+    ['scarfTail', './assets/sprites/scarf_tail.png'],
+    ['scarfTileFire', './assets/sprites/scarf_tile_fire.png'],
+    ['scarfTailFire', './assets/sprites/scarf_tail_fire.png'],
   ];
 
   await Promise.all(
