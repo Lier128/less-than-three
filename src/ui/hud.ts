@@ -23,6 +23,12 @@ import {
   buildModalHtml,
   pxImg,
 } from './hudModals';
+import {
+  TitleScreenState,
+  bindTitleScreenEvents,
+  createInitialTitleState,
+  handleTitleKeyDown,
+} from './titleScreen';
 
 export class HudController {
   private root: HTMLElement;
@@ -31,6 +37,7 @@ export class HudController {
   private hoveredRelic: WeaveRelicId | null = null;
   private selectedKnotForSwap: number | null = null;
   private draftTab: DraftTabId = 'gift';
+  private titleState: TitleScreenState = createInitialTitleState();
   private lastPhase = '';
   private lastStructuralKey = '';
 
@@ -69,6 +76,16 @@ export class HudController {
     this.root = root;
     this.world = world;
     this.world.onHudDirty = () => this.onWorldHudDirty();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', (e) => {
+        if (this.world.phase !== 'title') return;
+        const res = handleTitleKeyDown(e.code, this.world, this.titleState);
+        if (res.handled) {
+          e.preventDefault();
+          if (res.needsRender) this.render();
+        }
+      });
+    }
     this.render();
   }
 
@@ -567,7 +584,7 @@ export class HudController {
 
     this.root.innerHTML = `
       ${combatHudHtml}
-      ${buildModalHtml(w, this.draftTab, this.hoveredKeepsake)}
+      ${buildModalHtml(w, this.draftTab, this.hoveredKeepsake, this.titleState)}
     `;
 
     this.lastStructuralKey = this.computeStructuralKey();
@@ -577,8 +594,17 @@ export class HudController {
 
   private bindEvents(): void {
     const w = this.world;
-    this.root.querySelector('#btn-start-standard')?.addEventListener('click', () => w.startNewRun(false));
-    this.root.querySelector('#btn-start-quick')?.addEventListener('click', () => w.startNewRun(true));
+    bindTitleScreenEvents(this.root, w, this.titleState, {
+      rerender: () => this.render(),
+    });
+    this.root.querySelector('#btn-start-standard')?.addEventListener('click', () => {
+      sound.unlock();
+      w.startNewRun(false);
+    });
+    this.root.querySelector('#btn-start-quick')?.addEventListener('click', () => {
+      sound.unlock();
+      w.startNewRun(true);
+    });
     this.root.querySelector('#btn-retry-same')?.addEventListener('click', () => w.startNewRun(w.quickJudgeMode));
     this.root.querySelector('#btn-finale-awaken')?.addEventListener('click', () => w.triggerFinaleHeartSupernova());
     this.root.querySelector('#btn-retry-finale')?.addEventListener('click', () => {
@@ -588,6 +614,8 @@ export class HudController {
     this.root.querySelector('#btn-back-title')?.addEventListener('click', () => {
       w.shakeMag = 0;
       w.phase = 'title';
+      this.titleState.view = 'home';
+      this.titleState.focusIndex = 0;
       this.render();
     });
 

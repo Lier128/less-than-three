@@ -2,7 +2,6 @@ import {
   AUGMENT_TIER_META,
   DUO_RESONANCE_MAP,
   SYNERGY_TAG_LABEL,
-  WEAPON_FORMS,
   WEAPON_FORM_MAP,
   WEAVE_RELIC_MAP,
   computeCardLiveSynergyHint,
@@ -23,6 +22,11 @@ import {
 import { GameWorld } from '../game/gameWorld';
 import { getPixelIconUrl } from '../render/pixelIcons';
 import { KeepsakeId } from '../types';
+import {
+  TitleScreenState,
+  buildTitleScreenHtml,
+  createInitialTitleState,
+} from './titleScreen';
 
 export function pxImg(key: string, size = 24): string {
   return `<img class="px-icon" src="${getPixelIconUrl(key, 3)}" width="${size}" height="${size}" alt="${key}" />`;
@@ -214,46 +218,12 @@ function buildHexAugmentCeremonyHtml(world: GameWorld): string {
 export function buildModalHtml(
   world: GameWorld,
   draftTab: DraftTabId,
-  hoveredKeepsake: KeepsakeId | null
+  hoveredKeepsake: KeepsakeId | null,
+  titleState: TitleScreenState = createInitialTitleState()
 ): string {
-  // 1. 主标题页：开局 3 选 1「纯红毛线武器形态」
+  // 1. 全屏冬夜开局标题页（独立模块 src/ui/titleScreen.ts）
   if (world.phase === 'title') {
-    const selectedForm = WEAPON_FORM_MAP[world.weapon];
-    const weaponCardsHtml = WEAPON_FORMS.map((wf) => {
-      const isSelected = world.weapon === wf.id;
-      return `
-        <button type="button" class="weapon-pick-card ${isSelected ? 'selected' : ''}" data-weapon-id="${wf.id}">
-          <div class="weapon-pick-head">
-            <span class="weapon-pick-title">${pxImg(wf.icon, 18)} ${wf.name.split('·')[0].trim()}</span>
-            <span class="weapon-pick-badge">${wf.badge}</span>
-          </div>
-          <div class="weapon-pick-love">${wf.loveSubtitle}</div>
-          <div class="weapon-pick-desc">${wf.strengthNote}</div>
-        </button>`;
-    }).join('');
-
-    return `
-      <div class="modal-backdrop">
-        <div class="banana-modal banana-title-modal" style="background-image:url('./assets/ui/modal_title_frame.png');">
-          <div class="title-header-block">
-            <h1 class="logo-title">Less Than Three <span class="logo-heart">&lt;3</span></h1>
-            <div class="title-subtitle">《小于三》 · 她把光、色彩与旋律缝进你的胸口，自己沉睡在山顶</div>
-          </div>
-
-          <div class="weapon-picker-grid">
-            ${weaponCardsHtml}
-          </div>
-
-          <div class="controls-keycaps">
-            <span class="keycap-pill"><b>${selectedForm.name}：</b>${selectedForm.controlHint}</span>
-          </div>
-
-          <div class="title-cta-row">
-            <button class="oak-btn primary lg" id="btn-start-standard">带着红围巾出发（五夜）</button>
-            <button class="oak-btn secondary" id="btn-start-quick">三夜速览终局</button>
-          </div>
-        </div>
-      </div>`;
+    return buildTitleScreenHtml(world, titleState);
   }
 
   // 2A. 整备第 1 幕：全屏红线织法三选一仪式

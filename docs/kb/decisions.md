@@ -2,6 +2,15 @@
 
 > 按时间倒序记录关键架构、玩法与工程取舍，明确“选了什么、排除了什么、为何如此”。
 
+## 2026-12-26 | v5.6 全屏沉浸式冬夜开局标题界面与定制 Nano Banana 美术（`feat/ui-title-screen` / Spec 016）
+- **背景**：此前游戏启动时 `CanvasRenderer` 直接渲染第一夜雪镇战斗场景与站场实体，上覆半透明黑遮罩弹出 `684×522` 木框并强塞标题、3 张缩窄武器卡与按钮，观感像“进游戏后弹出的模态框”；仓库既有概念图 `docs/assets/scene01_title_screen.jpg` 虽有冬夜像素氛围，但硬烤了不可点击的英文菜单（含浏览器中无效的 `EXIT`），无法直接复用。
+- **决定**：
+  1. **专属无字主视觉 + 透明像素徽标**：用 Nano Banana 重新生成 16:9 无字 16-bit 星露谷冬夜主视觉（`public/assets/title_bg.jpg`，左侧 `UNIT-143` 提心形煤油灯携发条与红线轴眺望山顶天文台、右侧 44% 留出深靛星空承托 UI）与 `#00FF00` 绿幕像素标题徽标（`public/assets/ui/title_logo.png`，经 `scripts/process_title_assets.py` 四边连通洪泛去绿幕 + 孔洞清理 + 两轮 Despill）；三武器徽章统一复用仓内同套 96×96 Nano Banana 透明图标（`shepherd_cord` / `spring_coil_fist` / `five_needle_loom`）；
+  2. **活态冬夜标题画布与防冲突模块边界**：新增独立 `src/render/titleSceneRenderer.ts`（零 `ctx.filter` / 零 `ctx.shadowBlur`，预渲染柔光图章 + 三层像素飘雪 + 山顶灯塔/街灯/提灯呼吸光晕 + 微型星心星座 + 鼠标微视差），在 `CanvasRenderer.render()` 顶部对 `phase === 'title'` 短路渲染，彻底杜绝首屏透出战斗地图；
+  3. **去弹窗化三视图端游交互**：新增独立 `src/ui/titleScreen.ts` 与 `src/styles/titleScreen.css`（直导样式，零改动 `src/main.ts`、`src/types.ts`、`src/render/assets.ts` 等高冲突文件），实现主屏极简端游菜单（`home`）⇄ 行前整装三红毛线武器纵向大行列表（`loadout`）⇄ 旅途与八信物手记（`guide`），支持全键鼠导航（`↑↓←→/1-3/Enter/Esc`）与一键直达开打。
+- **排除方案**：直接把带硬烤英文文字的 `scene01_title_screen.jpg` 当背景盖字；在原 `modal_title_frame.png` 小木框内继续微调字号；在网页游戏主菜单摆放无实际作用的 `EXIT` 按钮。
+- **影响范围**：`src/render/{titleSceneRenderer,canvasRenderer}.ts`、`src/ui/{titleScreen,titleScreen.test,hud,hudModals}.ts`、`src/styles/titleScreen.css`、`public/assets/title_bg.jpg`、`public/assets/ui/title_logo.png`、`scripts/process_title_assets.py`、`docs/assets/title_assets_preview.png`、`docs/kb/*`。
+
 ## 2026-12-26 | v5.5.1 篝火赠礼弹窗防拥挤排版重构与可读性文案精修
 - **背景**：实机截图显示篝火弹窗在 8 张信物卡与三维角标加入后出现严重纵高溢出：卡片顶部 `top: -8px` 凸出角标压住了上方「你换来」预览文字，最底部「暂留给自己 ➔ 下一夜」按钮被挤出木框底部；同时每张卡片重复书写旅人全名（如连续出现多次「悔恨守林人」）与生硬的「染色· / 交出·」术语，阅读拥挤。
 - **决定**：

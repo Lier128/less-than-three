@@ -30,6 +30,7 @@
 - **不要**在篝火 4×2 信物卡片上使用负 `top` 悬浮角标（会压住上方预览框与上排卡片），也不要在每张卡片里重复堆砌当前旅人全名或长括号说明（导致多行撑爆弹窗、挤掉底部跳过按钮）；**改为**将 `♥ 知音 +1★` / `★ 织鸣名` / `✦ 织法名` 作为紧凑内联胶囊嵌入卡片首行右侧，严格控制 3 行单行文案并用固定高度预览带（`height: 50px`）+ `grid-template-rows: repeat(2, minmax(0, 1fr))` 保护底部按钮与四角木框雕花留白。
 - **不要**用 `left: 50%; transform: translateX(-50%)` 无宽约束包裹底部多元素 Flex 快捷栏，也不要在底部摆放常驻巨型操作提示牌或让物品栏侵入冰场围栏内（`y < 660`）；**改为** `.hud-bottom-bar` 全宽 `left: 0; right: 0; bottom: 4px` 居中极薄 `.hotbar-dock`（`48px` 高、严格退居围栏外），操作提示仅在首波引导轻显、冲刺状态仅由左上角 `#dash-live-pill` 按需显示。
 - **不要**在 `SoundEngine.unlock()` 中未经 `typeof window === 'undefined'` 保护访问 `window.AudioContext`，也不要在 `pixelIcons.ts` 的 `getPixelIconUrl()` 中未经 `typeof document === 'undefined'` 保护直接调用 `document.createElement('canvas')`；**改为**先判定浏览器 DOM 环境再初始化或返回空串兜底，确保无头 Node `vitest` 单测调用 `GameWorld` 与 `hudModals` 零报错。
+- **不要**在 `phase === 'title'` 标题阶段继续绘制第一夜雪镇战斗竞技场与站场实体，也不要把硬烤了英文菜单的概念图 `docs/assets/scene01_title_screen.jpg` 直接拿来铺底或在网页版主菜单放置无效的 `EXIT` 按钮；**改为**由 `src/render/titleSceneRenderer.ts` 短路绘制无字全屏活态冬夜背景（`public/assets/title_bg.jpg`）配合 `src/ui/titleScreen.ts` 独立交互叠层与 `public/assets/ui/title_logo.png` 透明像素标题。
 
 ## Git / Worktree / 环境运行禁忌
 - **不要**在同一个工作目录反复 `git checkout` 切分支导致多 Agent 相互踩踏；**改为**用 `npm run wt:new <branch>` 在 `../WEIPAI-worktrees/` 创建独立工作树并按四赛道分工（见 `docs/GIT_PARALLEL_WORKFLOW.md`）。

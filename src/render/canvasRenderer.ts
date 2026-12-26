@@ -33,6 +33,7 @@ import {
   drawWoodPillTag,
   getPlayerSpoolAnchor,
 } from './topDownSprites';
+import { TitleSceneRenderer } from './titleSceneRenderer';
 import {
   drawEnhancedProjectilesAndParticles,
   drawEnhancedShockwaves,
@@ -44,6 +45,7 @@ import {
 export class CanvasRenderer {
   private ctx: CanvasRenderingContext2D;
   private scarfRenderer = new ScarfRenderer();
+  private titleScene = new TitleSceneRenderer();
   private nightCanvas: HTMLCanvasElement;
   private nightCtx: CanvasRenderingContext2D;
   private width = 1280;
@@ -67,6 +69,12 @@ export class CanvasRenderer {
   public render(world: GameWorld, timeSec: number): void {
     const ctx = this.ctx;
     ctx.save();
+
+    if (world.phase === 'title') {
+      this.titleScene.render(ctx, world, timeSec);
+      ctx.restore();
+      return;
+    }
 
     const allowShake =
       world.phase === 'playing' ||
@@ -96,10 +104,8 @@ export class CanvasRenderer {
       this.drawNightDarknessOverlay(world);
     }
 
-    // 北方山顶极光微光：每过一夜越发明亮温暖，即使拆掉煤油灯也能看见她在山顶引路！
-    if (world.phase !== 'title') {
-      this.drawNorthSummitAurora(world, timeSec);
-    }
+    // 北方山顶极光微光：每过一夜越发明亮温暖，即使拆掉煤油灯也能看见她在山顶引路！（title 态已在顶部短路返回）
+    this.drawNorthSummitAurora(world, timeSec);
 
     this.drawClippedColorfulLoopZones(world, colorBg, timeSec, hasColor, hasLight);
     drawEnhancedShockwaves(ctx, world);
@@ -138,7 +144,7 @@ export class CanvasRenderer {
     drawImpactScreenFlash(ctx, world);
 
     // [4] 占星水晶镜失明感官：外围凝起冰霜星雾隧道暗边！
-    if (!world.hasSenseActive('mirror') && world.phase !== 'title') {
+    if (!world.hasSenseActive('mirror')) {
       this.drawMirrorFrostTunnel(timeSec);
     }
 

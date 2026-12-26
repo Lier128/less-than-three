@@ -1,0 +1,696 @@
+/* ===== 全屏冬夜开局标题界面（Steam 独立端游质感 · 蜜糖橡木 × 暖金星夜） ===== */
+
+.title-screen-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 22;
+  color: #f8ecd2;
+}
+
+.ts-stage-right {
+  position: absolute;
+  top: 0;
+  right: 44px;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+/* ----- View 1: 主标题首屏（无弹窗、无重卡片，完全融入右侧星空） ----- */
+.ts-home-stage {
+  width: 468px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  pointer-events: auto;
+  animation: ts-fade-rise 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ts-logo-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: 100%;
+}
+
+.ts-logo-img {
+  width: 416px;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 8px 18px rgba(10, 12, 26, 0.82));
+  animation: ts-logo-float 5.2s ease-in-out infinite;
+}
+
+.ts-logo-fallback {
+  margin: 0;
+  font-size: 46px;
+  font-weight: 900;
+  color: #ffd882;
+  letter-spacing: -0.02em;
+  text-shadow: 0 4px 0 #3a1a0d, 0 10px 24px rgba(8, 10, 22, 0.85);
+}
+
+.ts-heart-accent {
+  color: #ef4d5e;
+}
+
+.ts-cn-lockup {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.ts-brass-rule {
+  height: 1.5px;
+  width: 58px;
+  background: linear-gradient(90deg, rgba(236, 169, 93, 0), rgba(236, 169, 93, 0.85), rgba(236, 169, 93, 0));
+}
+
+.ts-cn-title {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.38em;
+  padding-left: 0.38em;
+  color: #fceac4;
+  text-shadow: 0 2px 10px rgba(8, 11, 24, 0.9);
+}
+
+.ts-epigraph {
+  margin: 14px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: #dfd2ba;
+  text-shadow: 0 2px 8px rgba(8, 11, 24, 0.95);
+  max-width: 410px;
+}
+
+/* 极简端游菜单列表 */
+.ts-menu-list {
+  width: 100%;
+  max-width: 418px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ts-menu-item {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 16px 12px 14px;
+  background: rgba(12, 17, 34, 0.22);
+  border: 1px solid rgba(236, 169, 93, 0.11);
+  border-radius: 7px;
+  color: #efe2c6;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background 160ms ease,
+    border-color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.ts-menu-item::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 16px;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #e84855 0%, #f4be6a 70%, transparent 100%);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  border-radius: 2px;
+}
+
+.ts-menu-item.is-primary {
+  background: linear-gradient(90deg, rgba(168, 42, 54, 0.42) 0%, rgba(28, 22, 36, 0.56) 100%);
+  border-color: rgba(244, 190, 106, 0.48);
+}
+
+.ts-menu-item:hover,
+.ts-menu-item.focused,
+.ts-menu-item:focus-visible {
+  outline: none;
+  transform: translateX(-5px);
+  background: linear-gradient(90deg, rgba(196, 52, 65, 0.54) 0%, rgba(44, 28, 30, 0.72) 72%, rgba(22, 24, 42, 0.56) 100%);
+  border-color: rgba(255, 214, 128, 0.78);
+  box-shadow: 0 8px 22px rgba(8, 10, 22, 0.48);
+}
+
+.ts-menu-item:hover::after,
+.ts-menu-item.focused::after,
+.ts-menu-item:focus-visible::after {
+  transform: scaleX(1);
+}
+
+.ts-menu-cursor {
+  font-size: 16px;
+  color: #ff6b78;
+  opacity: 0.25;
+  transform: translateX(-4px);
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.ts-menu-item:hover .ts-menu-cursor,
+.ts-menu-item.focused .ts-menu-cursor,
+.ts-menu-item:focus-visible .ts-menu-cursor {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.ts-menu-label {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fff6e2;
+  text-shadow: 0 2px 6px rgba(10, 12, 24, 0.85);
+}
+
+.ts-menu-item.is-primary .ts-menu-label {
+  color: #ffe6a8;
+}
+
+.ts-menu-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cfbe9d;
+  white-space: nowrap;
+}
+
+.ts-menu-item.focused .ts-menu-hint,
+.ts-menu-item:hover .ts-menu-hint {
+  color: #ffe2ad;
+}
+
+/* ----- View 2 & 3: 右侧舒展胡桃木羊皮整备抽屉（绝不遮挡左侧 UNIT-143 与远山） ----- */
+.ts-drawer-panel {
+  width: 586px;
+  padding: 22px 24px 20px;
+  background: linear-gradient(165deg, rgba(29, 20, 24, 0.9) 0%, rgba(18, 18, 30, 0.92) 100%);
+  border: 2px solid rgba(226, 162, 86, 0.62);
+  border-radius: 12px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 224, 160, 0.16),
+    0 18px 42px rgba(6, 9, 20, 0.72);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  pointer-events: auto;
+  animation: ts-fade-rise 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ts-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(236, 169, 93, 0.24);
+}
+
+.ts-drawer-title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 900;
+  color: #ffe6ae;
+  letter-spacing: 0.03em;
+}
+
+.ts-drawer-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #cbbba0;
+}
+
+.ts-mode-toggle {
+  display: inline-flex;
+  padding: 3px;
+  background: rgba(12, 13, 24, 0.7);
+  border: 1.5px solid rgba(214, 146, 74, 0.45);
+  border-radius: 7px;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.ts-mode-btn {
+  padding: 5px 11px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: #cbbba0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.ts-mode-btn:hover {
+  color: #fff3d6;
+}
+
+.ts-mode-btn.active {
+  background: linear-gradient(180deg, #dc4958 0%, #ad2938 100%);
+  color: #fff9ec;
+  box-shadow: 0 2px 8px rgba(173, 41, 56, 0.45);
+}
+
+/* 三把红毛线武器纵向大行列表：高辨识度 58px 像素徽章 + 零挤压大字 */
+.ts-weapon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ts-weapon-row {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 14px;
+  background: rgba(42, 28, 26, 0.64);
+  border: 1.8px solid rgba(196, 132, 72, 0.34);
+  border-radius: 9px;
+  color: #f8ecd2;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms ease,
+    background 150ms ease,
+    box-shadow 160ms ease;
+}
+
+.ts-weapon-row:hover {
+  transform: translateX(-3px);
+  border-color: rgba(244, 186, 102, 0.72);
+  background: rgba(58, 36, 30, 0.78);
+}
+
+.ts-weapon-row.selected {
+  transform: translateX(-4px);
+  border-color: #f05a68;
+  background: linear-gradient(90deg, rgba(116, 36, 44, 0.64) 0%, rgba(56, 34, 28, 0.84) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 214, 128, 0.45),
+    0 8px 20px rgba(10, 10, 22, 0.45);
+}
+
+.ts-weapon-emblem-box {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  border-radius: 8px;
+  background: radial-gradient(circle at 50% 42%, #4a2b1d 0%, #24130d 100%);
+  border: 2px solid rgba(232, 168, 92, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.ts-weapon-row.selected .ts-weapon-emblem-box {
+  border-color: #ffd57e;
+  box-shadow:
+    inset 0 0 12px rgba(240, 90, 104, 0.32),
+    0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+.ts-weapon-emblem {
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.ts-weapon-keycap {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: #331910;
+  border: 1.5px solid #e4a85a;
+  color: #ffe2a4;
+  font-size: 11px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ts-weapon-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ts-weapon-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ts-weapon-name {
+  font-size: 15.5px;
+  font-weight: 900;
+  color: #fff6e0;
+}
+
+.ts-weapon-badge {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(16, 12, 18, 0.68);
+  border: 1px solid rgba(236, 169, 93, 0.42);
+  color: #ffd479;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ts-weapon-love {
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffa6b0;
+}
+
+.ts-weapon-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #dcd0bc;
+}
+
+.ts-weapon-check {
+  min-width: 38px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #ffd884;
+}
+
+.ts-control-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 13px;
+  background: rgba(12, 13, 24, 0.62);
+  border: 1px solid rgba(236, 169, 93, 0.28);
+  border-radius: 7px;
+}
+
+.ts-control-tag {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(236, 169, 93, 0.2);
+  color: #ffd884;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.ts-control-text {
+  font-size: 12px;
+  line-height: 1.42;
+  color: #eadcc4;
+}
+
+.ts-drawer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.ts-ghost-btn {
+  padding: 9px 15px;
+  background: rgba(255, 245, 224, 0.08);
+  border: 1.5px solid rgba(236, 169, 93, 0.36);
+  border-radius: 7px;
+  color: #e6d6bc;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.ts-ghost-btn:hover {
+  background: rgba(236, 169, 93, 0.18);
+  border-color: rgba(255, 214, 128, 0.72);
+  color: #fff6e2;
+}
+
+.ts-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 22px;
+  background: linear-gradient(180deg, #e24c5b 0%, #b52736 100%);
+  border: 2px solid #ffd479;
+  border-radius: 8px;
+  color: #fffaf0;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 220, 200, 0.55),
+    0 8px 20px rgba(176, 36, 52, 0.45);
+  transition: transform 140ms ease, filter 140ms ease, box-shadow 160ms ease;
+}
+
+.ts-launch-btn.sm {
+  padding: 9px 17px;
+  font-size: 13.5px;
+}
+
+.ts-launch-btn:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.07);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 232, 210, 0.7),
+    0 10px 24px rgba(206, 46, 62, 0.56);
+}
+
+.ts-launch-btn:active {
+  transform: translateY(0);
+}
+
+.ts-inline-keycap {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(34, 12, 16, 0.55);
+  border: 1px solid rgba(255, 220, 150, 0.55);
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffe3a3;
+}
+
+/* ----- View 3: 旅途与操作手记 ----- */
+.ts-guide-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ts-guide-pillars {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ts-guide-pillar {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(42, 28, 26, 0.56);
+  border: 1px solid rgba(214, 146, 74, 0.28);
+  border-radius: 8px;
+}
+
+.ts-pillar-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  background: #2b1610;
+  border: 1.5px solid rgba(236, 169, 93, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ts-pillar-title {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #ffe4a6;
+}
+
+.ts-pillar-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.48;
+  color: #dcd0bc;
+}
+
+.ts-key-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.ts-key-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  background: rgba(12, 13, 24, 0.58);
+  border: 1px solid rgba(236, 169, 93, 0.24);
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: #dfd2ba;
+}
+
+.ts-key-cell kbd {
+  align-self: flex-start;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #331b12;
+  border: 1px solid rgba(236, 169, 93, 0.52);
+  color: #ffe2a4;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.ts-keepsake-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.ts-ks-item {
+  padding: 8px 10px;
+  background: rgba(42, 28, 26, 0.62);
+  border: 1px solid rgba(214, 146, 74, 0.3);
+  border-radius: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ts-ks-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ts-ks-name {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #fff3d6;
+}
+
+.ts-ks-loss {
+  font-size: 11px;
+  color: #c8b69b;
+}
+
+.ts-ks-mod {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ff9ba6;
+}
+
+/* ----- 边角端游元信息与键帽提示 ----- */
+.ts-corner-left {
+  position: absolute;
+  left: 26px;
+  bottom: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(12, 16, 30, 0.56);
+  border: 1px solid rgba(236, 169, 93, 0.28);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #dfd1b8;
+}
+
+.ts-corner-right {
+  position: absolute;
+  right: 28px;
+  bottom: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #dcd0bc;
+  text-shadow: 0 2px 6px rgba(6, 9, 20, 0.9);
+}
+
+.ts-corner-right kbd {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(24, 22, 34, 0.8);
+  border: 1px solid rgba(236, 169, 93, 0.48);
+  color: #ffe2a4;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+@keyframes ts-logo-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes ts-fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
