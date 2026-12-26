@@ -2,22 +2,22 @@
 
 > 按时间倒序记录关键架构、玩法与工程取舍，明确“选了什么、排除了什么、为何如此”。
 
-## 2026-12-26 | v5.0 关卡生态大重构（`feat/stage-ecology-v5`）：一关一生态 + 双向地形玩具 + 双新小 Boss + 独立第 5 夜舞台
+## 2026-12-26 | v5.0 关卡生态大重构（`feat/stage-ecology-v5` / Spec 009）：一关一生态 + 双向地形玩具 + 双新小 Boss + 独立第 5 夜舞台
 - **背景**：v4.5 虽已有不同场景底图，但第 2~5 夜共享近似怪物大锅炖池，第 5 夜复用冰湖底图与吞火霜兽，第 3 夜缺失守门小 Boss，且风带/裂冰仅惩罚玩家、无法被反利用坑杀怪物，导致关卡核心玩法感受偏同质化。
 - **决定**：
   1. 独立 `feat/stage-ecology-v5` worktree 分支推进大版本重构；拆分出 `stageRosters.ts`、`stageHazards.ts`、`v5EnemyBehaviors.ts` 与 `stageEcologyRenderer.ts` 四个解耦模块，最小化与并行武器分支的合并冲突；
   2. 为 6 大舞台建立独立生态怪池（新增 9 种生态怪 + 2 个全新守门小 Boss：第 3 夜「裂湖寒螭」与第 5 夜「永冬雪崩巨像」），并通过 Nano Banana 补齐独立第 5 夜「绝岭风雪前哨」双态底图与全套新怪透明 PNG（采用连通洪泛去绿幕保留内部铜绿锈迹）；
   3. 抽象统一接口 `triggerTerrainAt`（零循环依赖地挂接在 `LoopWorldContext`），让织环围巾、绷弦红拳、飞梭织针与蓄力冲锋均可同效激活全部 6 关双向地形机关（传火灯塔/掀雪浪、灯柱火索/重犀撞柱震雪、敌我双向轮转风带/炸塌薄冰冰窟、古桥推怪坠桥缺口/整点摆锤横扫/齿轮上弦、绝岭暖能信标/白化暴雪/定向雪崩、天文台 P1 挡风充能点亮星辰透镜反击）。
-- **影响范围**：`src/types.ts`、`src/data/stages.ts`、`src/data/stageRosters.ts`、`src/game/stageHazards.ts`、`src/game/v5EnemyBehaviors.ts`、`src/game/enemyBehaviors.ts`、`src/game/loopResolver.ts`、`src/game/weaponActions.ts`、`src/game/gameWorld.ts`、`src/game/finaleDirector.ts`、`src/game/stageEcology.test.ts`、`src/render/*`、`public/assets/**`、`scripts/process_v5_assets.py`、`docs/kb/specs/006-stage-ecology-and-terrain.md`。
+- **影响范围**：`src/types.ts`、`src/data/stages.ts`、`src/data/stageRosters.ts`、`src/game/stageHazards.ts`、`src/game/v5EnemyBehaviors.ts`、`src/game/enemyBehaviors.ts`、`src/game/loopResolver.ts`、`src/game/weaponActions.ts`、`src/game/gameWorld.ts`、`src/game/finaleDirector.ts`、`src/game/stageEcology.test.ts`、`src/render/*`、`public/assets/**`、`scripts/process_v5_assets.py`、`docs/kb/specs/009-stage-ecology-and-terrain.md`。
 
-## 2026-12-26 | v4.7 海克斯三阶固定节奏抽卡仪式 + Nano Banana 定制卡框/天赋图标 + 防崩坏干花经济（`feat/talent-draft-economy`）
+## 2026-12-26 | v4.7 海克斯三阶固定节奏抽卡仪式 + Nano Banana 定制卡框/天赋图标 + 防崩坏干花经济（`feat/talent-draft-economy` / Spec 008）
 - **背景**：Spec 006 实机暴露三大结构痛点：① 精英怪 100% 必掉干花且无单波上限，顺风第 2~4 夜可刷出 55~75 朵，配合平价无限加抽改件导致直接买空全游戏天赋与道具；② 改件挤在篝火页签内且长段落文案难以 2 秒读懂，缺乏权重分层与战斗内回看入口；③ 伙伴升星仅给隐性加算系数，体感存在感弱。
 - **决定**：
   1. **两幕式破晓整备 + 海克斯三阶固定节奏**：过波先弹出全屏 3 张 Nano Banana 定制 16-bit 竖版大卡（标准 5 夜按 `白银 → 鎏金 → 棱彩 → 棱彩`、3 夜速览按 `鎏金 → 棱彩` 固定推进），单卡按「顶冠槽位 / 定制大图标 / 触发+精炼效果 / 动态共鸣预览」4 段排版，每张卡支持独立消耗 `1` 朵干花重随 1 次；选完自动进入第 2 幕温暖篝火（精简为「赠出信物」与「干花补给」双页签）；
   2. **干花预算硬帽 + 衔花精英**：移除常规精英 100% 掉花，改为破晓保底 `+1`、每夜最多 `1` 只带金色花环的「衔花精英」`+1`、守门小 Boss `+2`、高温救人 `+1`，将全剧预算锁死在 `9~16` 朵区间；
   3. **高感知消费替代无感点击器**：彻底删除「花干花无限加抽新改件」与「伙伴升星」，篝火补给严格每夜限购 `1` 项：热可可回血（`2` 朵）、暖春心灯扩容（递增 `4→6` 朵）、**天赋淬炼升阶（白银→鎏金 `3` 朵、鎏金→棱彩 `5` 朵）**，全部 16 枚海克斯均具备三阶实打实的数值与机制质变，并在左上角以定制微缩徽章栏随时悬停检视。
 - **排除方案**：仅调高工坊单价而不封堵按击杀线性刷花（顺风局依然必然溢出）；保留无感伙伴升星与页签内小卡片布局。
-- **影响范围**：`src/types.ts`、`src/data/buildTree.ts`、`src/game/{gameWorld,loopResolver,weaponActions,enemyBehaviors,playerSkills,gameWorld.test}.ts`、`src/render/{assets,topDownSprites,stageAndVfxRenderer}.ts`、`src/ui/{hud,hudModals}.ts`、`src/styles/{stardew,modals}.css`、`src/main.ts`、`scripts/process_augment_assets.py`、`public/assets/ui/card_*_frame.png`、`public/assets/augments/*.png`、`docs/kb/specs/007-hex-augment-draft-and-flower-economy.md`。
+- **影响范围**：`src/types.ts`、`src/data/buildTree.ts`、`src/game/{gameWorld,loopResolver,weaponActions,enemyBehaviors,playerSkills,gameWorld.test}.ts`、`src/render/{assets,topDownSprites,stageAndVfxRenderer}.ts`、`src/ui/{hud,hudModals}.ts`、`src/styles/{stardew,modals}.css`、`src/main.ts`、`scripts/process_augment_assets.py`、`public/assets/ui/card_*_frame.png`、`public/assets/augments/*.png`、`docs/kb/specs/008-hex-augment-draft-and-flower-economy.md`。
 
 ## 2026-12-26 | v4.7 三红毛线武器操控与风险收益深度重构（`feat/gameplay-weapon-forms` / Spec 007）
 - **背景**：v4.6 实机游玩暴露三处手感与平衡短板：① 绷弦红拳靠空地滑行 1 秒即可白嫖满张力 360° 无敌重砸（带 2 层破甲与大击退），仍显著超模；② 织环围巾绕圈耗时高但仅 `1.0×` / `1` 层破甲、收益偏小且缺主动闭环位移；③ 飞梭织针的鼠标点击瞄准与鼠标牵引移动严重打架，且强制射空全部针才收回（长按 0.3s 还会先多射一针）。

@@ -1,10 +1,10 @@
-# Spec 006: v5.0 关卡生态大重构（六大差异化舞台、双向地形玩具、专属怪群与双新小 Boss）
+# Spec 009: v5.0 关卡生态大重构（六大差异化舞台、双向地形玩具、专属怪群与双新小 Boss）
 
 - **状态**：`Verified`
 - **更新日期**：2026-12-26
 - **目标版本**：`v5.0`
-- **工作分支**：`feat/stage-ecology-v5`
-- **前置规范**：[Spec 004](./004-v4-arenas-builds-monsters-finale.md)、[Spec 005](./005-ui-redesign-monster-anim-difficulty-flowers.md)
+- **工作分支**：`feat/stage-ecology-v5`（已线性合入 `main`）
+- **前置规范**：[Spec 004](./004-v4-arenas-builds-monsters-finale.md)、[Spec 005](./005-ui-redesign-monster-anim-difficulty-flowers.md)、[Spec 007](./007-weapon-forms-rework.md)、[Spec 008](./008-hex-augment-draft-and-flower-economy.md)
 
 ---
 
@@ -20,7 +20,7 @@
 ## 2. 六大舞台与双向地形交互契约（`src/data/stages.ts` + `src/game/stageHazards.ts`）
 
 ### 统一交互入口
-新增 `triggerTerrainAt(world, opts: { polygon?, center, radius, knockbackPower, tags, isDash?, isBurst? })`：由 `resolveClosedLoop`、`resolveIronFistStrike`、蓄力破阵冲锋及玩家滑行/轻跃统一驱动，保证红线流与铁拳流在所有舞台拥有对等高光体验。
+新增 `triggerTerrainAt(world, opts: { polygon?, center, radius, knockbackPower, tags, isDash?, isBurst? })`：由 `resolveClosedLoop`、`resolveTautFistHeavySlam`、`recallShuttleNeedles`、蓄力破阵冲锋及玩家滑行/轻跃统一驱动，保证织环围巾、绷弦红拳与飞梭织针三形态武器在所有 6 座舞台拥有对等高光体验。
 
 ### 2.1 第 1 夜 · 雪镇广场（`village`）
 - **镇心暖灯塔（`hearthBeacon`）**：位于广场中心 `(640, 355)`（极小非阻塞底座 `r=18`）。玩家触发任意篝火后获得 `6.5s`「携火余烬（`carryEmberTimer`）」，滑过或圈住镇心暖灯塔即可点亮它 `12s`，爆开暖金波纹：全场未救旅人回温 `+26`、击退周围怪物并挂灼烧。
@@ -118,7 +118,7 @@
 ## 4. 验收标准（TDD + 视觉核验）
 - [x] `src/data/stageRosters.ts` 实现 6 大关卡独立怪物生态池，第 1~5 夜各自产出截然不同的常规怪与专属守门头目/小 Boss。
 - [x] `src/game/stageHazards.ts` 落地全 6 关双向地形机关（雪镇传火/雪浪、松林灯柱火索/撞柱震雪、冰湖双向动态风/薄冰冰窟、古桥坠桥缺口/整点摆锤/齿轮上弦、绝岭信标塔/白化暴雪/定向雪崩、天文台星辰透镜/陨冰掩体）。
-- [x] 红毛线织环与弃线铁拳燃芯均可稳定触发全部地形交互。
+- [x] 红毛线三形态武器（织环围巾、绷弦红拳、飞梭织针）与蓄力冲锋均可稳定触发全部地形交互，且兼容 Spec 008 防崩坏干花经济（小 Boss 掉 2 朵、雪冠滚球头目与每夜唯一衔花精英掉 1 朵）。
 - [x] 全部新美术资产（绝岭双态底图 + 2 个新 Boss + 10 个新专属怪精灵含翻壳冰镜龟）经连通洪泛绿幕去溢色处理后干净落盘并完成预加载。
-- [x] 单元测试覆盖率大幅扩展（`npm test` 21/21 全部通过，覆盖六关核心地形反杀、全部新怪关键机制、双新 Boss 弱点反制及天文台透镜聚焦）。
+- [x] 单元测试覆盖率大幅扩展（合流后 `npm test` 28/28 全部通过，覆盖六关核心地形反杀、全部新怪关键机制、双新 Boss 弱点反制及天文台透镜聚焦）。
 - [x] `npm run build`（`tsc && vite build`）零错误通过。

@@ -1,10 +1,10 @@
-# Spec 007: v4.7 海克斯三阶抽卡仪式、定制卡框与天赋图标、干花防崩坏经济重构
+# Spec 008: v4.7 海克斯三阶抽卡仪式、定制卡框与天赋图标、干花防崩坏经济重构
 
 - **状态**：`Verified`
 - **更新日期**：2026-12-26
 - **目标版本**：`v4.7`
-- **前置规范**：[Spec 006](./006-hades-weapons-relics-and-balance.md)
-- **工作分支**：`feat/talent-draft-economy`（基于 `feat/hades-weapons-relics` `c41b242` 继续迭代）
+- **前置规范**：[Spec 006](./006-hades-weapons-relics-and-balance.md)、[Spec 007](./007-weapon-forms-rework.md)
+- **工作分支**：`feat/talent-draft-economy`（已线性合入 `main`）
 
 ---
 

@@ -32,5 +32,7 @@
 - **不要**让两个并行 worktree 同时修改共享契约红线文件（`src/types.ts`、`src/main.ts`、`package.json`）；**改为**先在 `main` 上做小提交定好接口，再在各活跃 worktree 运行 `npm run wt:sync <branch>`。
 - **不要**在未通过 `npm test` 与 `npm run build` 或工作区存在未提交脏改动时执行合流；**改为**先自检通过并整理提交，再走 `npm run wt:land <branch>` / `npm run wt:merge <branch>`。
 - **不要**在子 worktree 里用普通删除命令删 `node_modules` 或直接 `npm install`（会穿透 Windows Junction 影响主仓）；**改为**通过 `npm run wt:remove` / `npm run wt:land` 自动安全解绑，若确需独立装包先运行 `cmd /c rmdir node_modules`。
+- **不要**在其它 IDE 窗口/终端仍占用子 worktree 目录句柄时直接运行带 `-Cleanup` 的 `npm run wt:land`（Windows 会在解绑 Junction 后因 `Permission denied` 中断删除）；**改为**多分支批量整合时先用 `npm run wt:merge` 完成全量线性合流，关闭占用句柄后再统一 `npm run wt:remove` / 清理目录。
+- **不要**让多个并行 worktree 各自占用同一个 `docs/kb/specs/00N-*` 编号（合流时会导致 Spec 编号撞车与索引冲突）；**改为**派发并行任务前预分配唯一 Spec 编号，或在合流收尾阶段立即重排文件并同步更新 `INDEX.md` / `decisions.md`。
 - **不要**在 Windows PowerShell 5.1 中使用 bash 风格的 `&&` / `||` 命令链；**改为**使用 `;` 配合 `$LASTEXITCODE` 检查，或直接调用 `package.json` 封装的 `npm run wt:*` 命令。
 - **不要**未检查路径就盲跑 `scripts/process_assets.py`；**改为**先核对脚本顶部硬编码的 `BRAIN_DIR` 与源图文件名，确认源图存在后再执行。

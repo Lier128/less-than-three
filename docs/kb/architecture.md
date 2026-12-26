@@ -51,7 +51,7 @@
 4. **双层输出**：Canvas 每帧重绘舞台与特效；DOM HUD 采用事件驱动 `onHudDirty` 全量渲染 + `0.2s` 轻量 `tickClockOnly()` 局部刷新数值；音频通过 `syncAudioSense()` 实时联动 `[3] 发条八音盒` 状态与伙伴数量。
 
 ## 常用已验证命令（均于本仓库实测通过）
-- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` + `gameWorld.test.ts` + `stageEcology.test.ts` 全量通过）
+- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 4/4 + `gameWorld.test.ts` 17/17 + `stageEcology.test.ts` 7/7，合计 28/28 通过）
 - 类型检查与生产构建：`npm run build`（`tsc && vite build`，产出 `dist/`）
 - 本地开发预览：`npm run dev`（`vite --port 5173`，多 worktree 可用 `npx vite --port 5174`）
 - Worktree 管理：`npm run wt:list` / `npm run wt:new <branch>` / `npm run wt:sync <branch>` / `npm run wt:land <branch>` / `npm run wt:checkpoint <label>`

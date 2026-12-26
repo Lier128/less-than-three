@@ -31,8 +31,8 @@
 | 005 | [005-ui-redesign-monster-anim-difficulty-flowers.md](./specs/005-ui-redesign-monster-anim-difficulty-flowers.md) | `Verified` | v4.5 冬日木刻/黄铜发条 UI 重塑、3 朝向行走帧精灵表、五夜难度阶梯与干花工坊闭环 |
 | 006 | [006-hades-weapons-relics-and-balance.md](./specs/006-hades-weapons-relics-and-balance.md) | `Verified` | v4.6 Hades 式红毛线三武器、16 枚编织改件 3 选 1、隐藏双元素共鸣、地形限时护盾与防崩坏数值 |
 | 007 | [007-weapon-forms-rework.md](./specs/007-weapon-forms-rework.md) | `Verified` | v4.7 织环织步滑闪闭环瞬斩 + 一锅端收益、绷弦蓄力窄扇形重拳、飞梭纯双摇杆与右键秒收 |
-| 008 | [007-hex-augment-draft-and-flower-economy.md](./specs/007-hex-augment-draft-and-flower-economy.md) | `Verified` | v4.7 按夜数固定节奏海克斯三阶抽卡、Banana 定制卡框与 16 图标、防崩坏干花经济与天赋淬炼升阶 |
-| 009 | [006-stage-ecology-and-terrain.md](./specs/006-stage-ecology-and-terrain.md) | `Verified` | v5.0 六大关卡生态分池、敌我双向地形玩具、9 新生态怪、双新小 Boss 与独立第 5 夜绝岭舞台 |
+| 008 | [008-hex-augment-draft-and-flower-economy.md](./specs/008-hex-augment-draft-and-flower-economy.md) | `Verified` | v4.7 按夜数固定节奏海克斯三阶抽卡、Banana 定制卡框与 16 图标、防崩坏干花经济与天赋淬炼升阶 |
+| 009 | [009-stage-ecology-and-terrain.md](./specs/009-stage-ecology-and-terrain.md) | `Verified` | v5.0 六大关卡生态分池、敌我双向地形玩具、9 新生态怪、双新小 Boss 与独立第 5 夜绝岭舞台 |
 
 ## 外部参考文档（仓库既有）
 - [docs/GDD_V3_RED_SCARF_LOOP_ROGUELIKE.md](../GDD_V3_RED_SCARF_LOOP_ROGUELIKE.md)：v3.0 玩法总案（含部分未落地设想，现状以代码与 Spec 为准）。
