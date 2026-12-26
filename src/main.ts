@@ -19,23 +19,49 @@ async function bootstrap(): Promise<void> {
   if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
     (window as unknown as Record<string, unknown>).__WEIPAI_WORLD__ = world;
     const preview = new URLSearchParams(window.location.search).get('preview');
-    if (preview === 'draft') {
+    if (preview === 'draft' || preview === 'hex_silver' || preview === 'hex_gold' || preview === 'hex_prismatic') {
       world.startNewRun(false);
       world.knots.push(
-        { uid: 'p1', companionId: 'match_girl', keepsakeId: null, stars: 1, pulseTimer: 0, autoFireCd: 0.4 },
-        { uid: 'p2', companionId: 'painter', keepsakeId: 'palette', stars: 2, pulseTimer: 0, autoFireCd: 0.4 }
+        { uid: 'p1', companionId: 'match_girl', keepsakeId: 'lantern', stars: 1, pulseTimer: 0, autoFireCd: 0.4 },
+        { uid: 'p2', companionId: 'painter', keepsakeId: null, stars: 1, pulseTimer: 0, autoFireCd: 0.4 }
       );
-      world.bodyKeepsakes.delete('palette');
-      world.driedFlowers = 5;
+      world.bodyKeepsakes.delete('lantern');
+      world.addRelic('ember_thread', 'silver');
+      world.addRelic('volt_spool', 'gold');
+      world.recomputeDuos();
+      world.driedFlowers = 6;
       world.hearts = 2;
-      world.currentDraftCompanion = 'match_girl';
+      world.currentDraftCompanion = 'painter';
+      if (preview === 'draft') {
+        world.draftStep = 'campfire';
+        world.draftRelicPicksLeft = 0;
+      } else {
+        const tierMap = { hex_silver: 'silver', hex_gold: 'gold', hex_prismatic: 'prismatic' } as const;
+        world.wave = preview === 'hex_silver' ? 1 : preview === 'hex_gold' ? 2 : 3;
+        world.draftTier = tierMap[preview];
+        world.draftRelicChoices =
+          preview === 'hex_silver'
+            ? ['swift_shuttle', 'frost_braid', 'thorn_weave']
+            : preview === 'hex_gold'
+            ? ['prism_canvas', 'echo_knot', 'clockwork_stars']
+            : ['shepherd_cord', 'prism_canvas', 'pillar_compass'];
+        world.draftCardRerolled = [false, false, false];
+        world.draftSeenInNight = new Set(world.draftRelicChoices);
+        world.draftRelicPicksLeft = 1;
+        world.draftStep = 'augment';
+      }
       world.phase = 'draft';
       world.onHudDirty?.();
     } else if (preview === 'stage2') {
       world.startNewRun(false);
-      world.knots.push({ uid: 'p1', companionId: 'match_girl', keepsakeId: 'lantern', stars: 2, pulseTimer: 0, autoFireCd: 0.4 });
+      world.knots.push({ uid: 'p1', companionId: 'match_girl', keepsakeId: 'lantern', stars: 1, pulseTimer: 0, autoFireCd: 0.4 });
+      world.addRelic('ember_thread', 'silver');
+      world.addRelic('prism_canvas', 'gold');
+      world.addRelic('shepherd_cord', 'prismatic');
+      world.recomputeDuos();
       world.beginWave(2);
       world.waveTimer = 18;
+      if (world.enemies[0]) world.enemies[0].carriesFlower = true;
     } else if (preview === 'stage3') {
       world.startNewRun(false);
       world.beginWave(3);

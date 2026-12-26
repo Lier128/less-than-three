@@ -796,7 +796,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 2px;
+  padding: 2px 6px 0;
 }
 
 .campfire-hint {
@@ -945,3 +945,576 @@
   color: #5a321a;
   margin-top: 2px;
 }
+
+/* ===== v4.7 海克斯三阶全屏抽卡仪式（Nano Banana 定制卡框 + 16 枚像素图标 + 单卡独立重随） ===== */
+@keyframes hexCardDealIn {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.hex-draft-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    rgba(28, 22, 38, 0.72) 0%,
+    rgba(10, 14, 24, 0.88) 100%
+  );
+  pointer-events: auto;
+}
+
+.hex-draft-backdrop.tier-gold {
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    rgba(48, 30, 16, 0.72) 0%,
+    rgba(12, 13, 22, 0.88) 100%
+  );
+}
+
+.hex-draft-backdrop.tier-prismatic {
+  background: radial-gradient(
+    ellipse at 50% 44%,
+    rgba(56, 22, 46, 0.72) 0%,
+    rgba(12, 13, 24, 0.9) 100%
+  );
+}
+
+.hex-ceremony-shell {
+  width: 940px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 13px;
+}
+
+.hex-ceremony-header {
+  width: 896px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 18px;
+  background: linear-gradient(180deg, rgba(46, 25, 16, 0.94) 0%, rgba(30, 16, 11, 0.94) 100%);
+  border: 2px solid #c67d3b;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 168, 0.35),
+    0 8px 22px rgba(0, 0, 0, 0.55);
+  border-radius: 10px;
+}
+
+.hex-ceremony-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hex-ceremony-kicker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.hex-night-pill {
+  padding: 1.5px 8px;
+  border-radius: 999px;
+  background: rgba(255, 244, 219, 0.12);
+  border: 1px solid rgba(236, 169, 93, 0.45);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #f4d8ab;
+}
+
+.hex-tier-pill {
+  padding: 1.5px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+.hex-tier-pill.tier-silver {
+  background: #dce8f2;
+  color: #24384a;
+}
+
+.hex-tier-pill.tier-gold {
+  background: #ffd166;
+  color: #421f0b;
+}
+
+.hex-tier-pill.tier-prismatic {
+  background: linear-gradient(90deg, #ff70a6 0%, #ffd166 55%, #72efdd 100%);
+  color: #2e0f1c;
+}
+
+.hex-ceremony-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  color: #fff6e3;
+  letter-spacing: 0.4px;
+}
+
+.hex-ceremony-sub {
+  font-size: 11.5px;
+  color: #e6caa0;
+  font-weight: 700;
+}
+
+.hex-ceremony-wallet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.hex-wallet-purse {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: rgba(255, 245, 220, 0.14);
+  border: 1.5px solid #eca95d;
+  border-radius: 999px;
+  color: #fff6df;
+  font-size: 13.5px;
+  font-weight: 900;
+}
+
+.hex-wallet-purse b {
+  color: #ffd166;
+}
+
+.hex-wallet-note {
+  font-size: 10.5px;
+  color: #d7b78c;
+  font-weight: 700;
+}
+
+.hex-cards-stage {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 24px;
+}
+
+.hex-card-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  animation: hexCardDealIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) var(--deal-delay, 0ms) both;
+}
+
+.hex-card {
+  width: 280px;
+  height: 420px;
+  padding: 64px 37px 38px;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+  color: #3a1c11;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  text-align: center;
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.56));
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease;
+}
+
+.hex-card.tier-prismatic {
+  padding-top: 84px;
+}
+
+.hex-card.tier-prismatic .hex-emblem-ring {
+  width: 72px;
+  height: 72px;
+}
+
+.hex-card.tier-prismatic .hex-emblem-img {
+  width: 60px;
+  height: 60px;
+}
+
+.hex-card:hover {
+  transform: translateY(-7px) scale(1.022);
+  filter: drop-shadow(0 16px 26px rgba(255, 209, 102, 0.36));
+}
+
+.hex-card.tier-silver:hover {
+  filter: drop-shadow(0 16px 24px rgba(182, 214, 238, 0.42));
+}
+
+.hex-card.tier-prismatic:hover {
+  filter: drop-shadow(0 18px 28px rgba(255, 112, 166, 0.46));
+}
+
+.hex-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.hex-slot-pill {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #3e1f14;
+  color: #ffe8ad;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.hex-slot-pill.weapon {
+  background: #b82937;
+  color: #fff9eb;
+}
+
+.hex-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hex-el-tag {
+  font-size: 10px;
+  font-weight: 900;
+  color: var(--tag-col, #8c2f1b);
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(110, 62, 28, 0.28);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.hex-emblem-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.hex-emblem-ring {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.85) 0%, rgba(226, 206, 172, 0.52) 100%);
+  border: 2px solid #a87440;
+  box-shadow: inset 0 2px 5px rgba(58, 28, 17, 0.16);
+}
+
+.hex-emblem-ring.tier-silver {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.92) 0%, rgba(196, 215, 230, 0.45) 100%);
+  border-color: #849fb5;
+}
+
+.hex-emblem-ring.tier-prismatic {
+  background: radial-gradient(circle, rgba(255, 252, 245, 0.95) 0%, rgba(244, 198, 222, 0.45) 100%);
+  border-color: #c94c84;
+}
+
+.hex-emblem-img {
+  image-rendering: pixelated;
+  display: block;
+}
+
+.hex-rank-pip {
+  position: absolute;
+  bottom: -6px;
+  right: -6px;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 16px;
+  border: 1.5px solid #3a1c11;
+}
+
+.hex-rank-pip.tier-silver {
+  background: #dce8f2;
+  color: #23384a;
+}
+
+.hex-rank-pip.tier-gold {
+  background: #ffd166;
+  color: #3a1c11;
+}
+
+.hex-rank-pip.tier-prismatic {
+  background: linear-gradient(90deg, #ff70a6 0%, #ffd166 100%);
+  color: #2e0f1c;
+}
+
+.hex-card-name {
+  font-size: 16.5px;
+  font-weight: 900;
+  color: #33180e;
+  letter-spacing: 0.4px;
+}
+
+.hex-effect-box {
+  background: rgba(255, 252, 244, 0.72);
+  border: 1.5px solid rgba(138, 86, 44, 0.38);
+  border-radius: 8px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.hex-trigger-pill {
+  font-size: 10px;
+  font-weight: 900;
+  color: #6b3818;
+  background: rgba(198, 125, 59, 0.2);
+  border-radius: 999px;
+  padding: 1.5px 8px;
+}
+
+.hex-headline {
+  font-size: 12.2px;
+  line-height: 1.44;
+  color: #3e1f14;
+  font-weight: 700;
+}
+
+.hex-headline b {
+  color: #b52432;
+  font-weight: 900;
+}
+
+.hex-tier-perk {
+  font-size: 10.5px;
+  line-height: 1.32;
+  font-weight: 900;
+  color: #8f4710;
+  padding-top: 3px;
+  border-top: 1px dashed rgba(154, 92, 42, 0.35);
+  width: 100%;
+}
+
+.hex-tier-perk.tier-prismatic {
+  color: #a31f58;
+}
+
+.hex-syn-footer {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #6a3d1f;
+  padding: 4px 6px;
+  border-radius: 6px;
+  line-height: 1.32;
+  background: rgba(181, 115, 56, 0.12);
+  text-wrap: balance;
+}
+
+.hex-syn-footer.unlock {
+  background: linear-gradient(90deg, #b82937 0%, #d4712a 100%);
+  color: #fff9eb;
+  font-weight: 900;
+  box-shadow: 0 2px 8px rgba(184, 41, 55, 0.35);
+}
+
+.hex-syn-footer.progress {
+  color: #7d3812;
+  background: rgba(236, 169, 93, 0.24);
+}
+
+.hex-reroll-btn {
+  width: 214px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: linear-gradient(180deg, #f8e9c7 0%, #e1c088 100%);
+  border: 2px solid #4a2315;
+  border-radius: 999px;
+  color: #3a1c11;
+  font-size: 11.5px;
+  font-weight: 900;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+  transition: transform 0.1s, filter 0.12s;
+}
+
+.hex-reroll-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.07);
+}
+
+.hex-reroll-btn:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+  background: rgba(66, 42, 30, 0.78);
+  color: #cab394;
+  border-color: #6b4630;
+}
+
+.hex-ceremony-footer {
+  width: 896px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 14px;
+  background: rgba(30, 17, 12, 0.84);
+  border: 1.5px solid rgba(198, 125, 59, 0.65);
+  border-radius: 8px;
+}
+
+.hex-duo-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.hex-duo-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #b82937 0%, #cf6d28 100%);
+  color: #fff8e7;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+.hex-duo-hint,
+.hex-step-hint {
+  font-size: 11px;
+  color: #e2c89f;
+  font-weight: 700;
+}
+
+/* ===== v4.7 篝火干花补给：左列生存/扩容 + 右列天赋淬炼升阶 ===== */
+.workshop-banner.spent {
+  background: rgba(114, 152, 98, 0.22);
+  border-color: #5b8250;
+}
+
+.workshop-two-col {
+  display: grid;
+  grid-template-columns: 0.92fr 1.28fr;
+  gap: 9px;
+  flex: 1;
+  min-height: 0;
+}
+
+.workshop-left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.workshop-left-col .workshop-item {
+  flex: 1;
+}
+
+.workshop-ascend-panel {
+  background: linear-gradient(180deg, #fffaf0 0%, #efd8ae 100%);
+  border: 2px solid #6b3b1e;
+  border-radius: 7px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.ascend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.ascend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 7px;
+  background: rgba(255, 252, 244, 0.78);
+  border: 1.5px solid rgba(138, 86, 44, 0.45);
+  border-radius: 6px;
+}
+
+.ascend-row.tier-prismatic {
+  border-color: #c94c84;
+  background: rgba(255, 240, 247, 0.78);
+}
+
+.ascend-icon {
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+.ascend-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ascend-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #3a1c11;
+}
+
+.ascend-tier-tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 0.5px 5px;
+  border-radius: 4px;
+}
+
+.ascend-tier-tag.tier-silver {
+  background: #dce8f2;
+  color: #24384a;
+}
+
+.ascend-tier-tag.tier-gold {
+  background: #ffe3a3;
+  color: #7a420d;
+}
+
+.ascend-tier-tag.tier-prismatic {
+  background: #ffd4e5;
+  color: #9e1f55;
+}
+
+.ascend-preview {
+  font-size: 10.5px;
+  color: #5a341c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+

@@ -467,6 +467,21 @@ export function drawTopDownEnemy(
       ctx.fill();
     }
   }
+  // 衔花精英金色干花光环（Spec 007：每夜至多 1 只，一眼锁定目标！）
+  if (e.carriesFlower) {
+    const pulse = 1 + Math.sin(timeSec * 6.5) * 0.1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, (e.radius + 9) * pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.92)';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    const flCanvas = getPixelIconCanvas('flower', 2);
+    ctx.drawImage(flCanvas, -10, -e.radius - 27 + Math.sin(timeSec * 5) * 2.5, 20, 20);
+    ctx.restore();
+  }
   if (e.shieldedTimer > 0) {
     ctx.beginPath();
     ctx.arc(0, 0, e.radius + 7, 0, Math.PI * 2);

@@ -17,11 +17,13 @@ import {
   applyBurn,
   applyDamageToEnemy,
   executeSynergyBurst,
+  fireHomingBolts,
   pushShockwave,
   rescueVillager,
   resolveClosedLoop,
   spawnParticles,
   triggerCampfireTacticalBoost,
+  tryGrantTerrainYarnShield,
 } from './loopResolver';
 
 /**
@@ -84,7 +86,8 @@ export function triggerLoopWeaveSlide(
   if (world.weaveSlideCd > 0) return false;
 
   const preview = computeLoopWeaveSlideTarget(world);
-  const swiftMult = world.relics.has('swift_shuttle') ? 0.78 : 1.0;
+  const swiftRank = world.getRelicRank('swift_shuttle');
+  const swiftMult = swiftRank === 3 ? 0.55 : swiftRank === 2 ? 0.65 : swiftRank === 1 ? 0.78 : 1.0;
 
   if (preview.closedLoop) {
     const startX = world.player.x;
@@ -244,8 +247,8 @@ export function resolveTautFistHeavySlam(
   });
 
   const hasDiaryKnot = world.knots.some((k) => k.keepsakeId === 'diary');
-  const hasSpring = world.relics.has('spring_coil_fist');
-  const hasWallBreaker = world.relics.has('wall_breaker_slam');
+  const springRank = world.getRelicRank('spring_coil_fist');
+  const wallRank = world.getRelicRank('wall_breaker_slam');
   const arcSpan = Math.PI * 0.61; // ~110° 严格前方定向窄扇形！
   const radius = Math.round(
     (104 + p * 32) * (hasDiaryKnot ? 1.12 : 1.0) * (world.relics.has('harmonic_tether') ? 1.08 : 1.0)
@@ -262,13 +265,18 @@ export function resolveTautFistHeavySlam(
     return d <= 22 && Math.abs(diff) <= Math.PI * 0.5;
   };
 
-  // 【超压发条拳】：满蓄出手前仅微拢前方扇区敌人入拳风（不再 360° 全屏吸怪）
-  if (hasSpring && p >= 0.85) {
+  // 【超压发条拳】：棱彩满蓄蒸发前方弹幕；全阶满蓄微拢前方扇区敌人入拳风（不再 360° 全屏吸怪）
+  if (springRank >= 3 && p >= 0.85 && !isLightningFlash) {
+    world.enemyProjectiles = world.enemyProjectiles.filter((ep) => !isInFrontalCone(ep, 42));
+  }
+  if (springRank > 0 && p >= 0.85) {
+    const extraPullR = springRank >= 2 ? 72 : 42;
+    const pullCap = springRank >= 2 ? 44 : 34;
     for (const e of world.enemies) {
-      if (e.hp > 0 && isInFrontalCone(e, e.radius + 42)) {
+      if (e.hp > 0 && isInFrontalCone(e, e.radius + extraPullR)) {
         const d = dist(e, world.player) || 1;
-        e.x += ((world.player.x - e.x) / d) * Math.min(34, d * 0.3);
-        e.y += ((world.player.y - e.y) / d) * Math.min(34, d * 0.3);
+        e.x += ((world.player.x - e.x) / d) * Math.min(pullCap, d * 0.34);
+        e.y += ((world.player.y - e.y) / d) * Math.min(pullCap, d * 0.34);
       }
     }
   }
@@ -331,7 +339,7 @@ export function resolveTautFistHeavySlam(
   }
 
   // 定向击飞 + 撞柱 / 撞墙 / 撞怪保龄球连锁处决！
-  const knockDist = Math.round((hasWallBreaker ? 112 : 76) * (0.7 + p * 0.3));
+  const knockDist = Math.round((wallRank >= 2 ? 124 : wallRank === 1 ? 112 : 76) * (0.7 + p * 0.3));
   const punchDirX = Math.cos(ang);
   const punchDirY = Math.sin(ang);
   let wallSlamCount = 0;
@@ -345,7 +353,7 @@ export function resolveTautFistHeavySlam(
     const norm = Math.hypot(dirX, dirY) || 1;
     const kx = dirX / norm;
     const ky = dirY / norm;
-    const pushSpd = (hasWallBreaker ? 380 : 270) * (0.7 + p * 0.3);
+    const pushSpd = (wallRank >= 2 ? 410 : wallRank === 1 ? 380 : 270) * (0.7 + p * 0.3);
     e.vx += kx * pushSpd;
     e.vy += ky * pushSpd;
 
@@ -367,17 +375,23 @@ export function resolveTautFistHeavySlam(
 
     if (hitPillar || hitWall || bowlingTarget) {
       wallSlamCount++;
-      const stunSec = hasWallBreaker ? 1.6 : 1.2;
+      const stunSec = wallRank >= 3 ? 2.2 : wallRank === 2 ? 1.85 : wallRank === 1 ? 1.6 : 1.2;
       e.stunTimer = Math.max(e.stunTimer ?? 0, stunSec);
-      const slamPierce = hasWallBreaker ? 2 : 1;
-      applyDamageToEnemy(world, e, hasWallBreaker ? 48 : 30, { armorPierce: slamPierce, tag: 'impact' });
+      const slamPierce = wallRank >= 3 ? 3 : wallRank >= 1 ? 2 : 1;
+      const slamDmg = wallRank >= 3 ? 78 : wallRank === 2 ? 64 : wallRank === 1 ? 48 : 30;
+      if (wallRank >= 2) {
+        applyBurn(e, 3.8, 26);
+        tryGrantTerrainYarnShield(world, '撞柱崩甲护盾');
+      }
+      applyDamageToEnemy(world, e, slamDmg, { armorPierce: slamPierce, tag: 'impact' });
 
       if (bowlingTarget) {
         bowlingTarget.stunTimer = Math.max(bowlingTarget.stunTimer ?? 0, stunSec * 0.85);
         bowlingTarget.vx += kx * 180;
         bowlingTarget.vy += ky * 180;
-        applyDamageToEnemy(world, bowlingTarget, hasWallBreaker ? 42 : 26, {
-          armorPierce: 1,
+        if (wallRank >= 2) applyBurn(bowlingTarget, 3.0, 22);
+        applyDamageToEnemy(world, bowlingTarget, wallRank >= 3 ? 62 : wallRank === 2 ? 52 : wallRank === 1 ? 42 : 26, {
+          armorPierce: wallRank >= 3 ? 2 : 1,
           tag: 'impact',
         });
       }
@@ -389,19 +403,25 @@ export function resolveTautFistHeavySlam(
         : '撞墙重砸！';
       addPopup(world, e.x, e.y - 28, slamLabel, '#ff9f1c', 1.06);
 
-      if (hasWallBreaker) {
+      if (wallRank > 0) {
+        const waveR = wallRank >= 3 ? 205 : wallRank === 2 ? 165 : 130;
+        const waveDmg = wallRank >= 3 ? 66 : wallRank === 2 ? 54 : 38;
         pushShockwave(world, {
           x: e.x,
           y: e.y,
           radius: 14,
-          maxRadius: 130,
+          maxRadius: waveR,
           color: '#ff9f1c',
-          life: 0.3,
-          maxLife: 0.3,
+          life: 0.34,
+          maxLife: 0.34,
         });
+        if (wallRank >= 3 && world.iceSilkWalls.length > 0) {
+          world.iceSilkWalls = [];
+        }
         for (const near of world.enemies) {
-          if (near.id !== e.id && near.hp > 0 && dist(near, e) < 130) {
-            applyDamageToEnemy(world, near, 36, { armorPierce: 1, tag: 'impact' });
+          if (near.id !== e.id && near.hp > 0 && dist(near, e) < waveR) {
+            if (wallRank >= 2) applyBurn(near, 3.0, 22);
+            applyDamageToEnemy(world, near, waveDmg, { armorPierce: wallRank >= 3 ? 2 : 1, tag: 'impact' });
           }
         }
       }
@@ -439,7 +459,8 @@ export function resolveTautFistHeavySlam(
 }
 
 export function getMaxShuttlePins(world: LoopWorldContext): number {
-  return world.relics.has('five_needle_loom') ? 5 : 3;
+  const loomRank = world.getRelicRank('five_needle_loom');
+  return loomRank >= 3 ? 6 : loomRank >= 1 ? 5 : 3;
 }
 
 export function getShuttleRecallProcCoeff(needleCount: number): number {
@@ -464,6 +485,8 @@ export function fireShuttleNeedle(world: LoopWorldContext): boolean {
   const dy = world.mousePos.y - spool.y;
   const d = Math.hypot(dx, dy) || 1;
   const speed = 880;
+  const loomRank = world.getRelicRank('five_needle_loom');
+  const maxDist = loomRank >= 3 ? 580 : loomRank === 2 ? 555 : 495;
 
   world.tetheredNeedles.push({
     id: world.nextEntityId++,
@@ -477,7 +500,7 @@ export function fireShuttleNeedle(world: LoopWorldContext): boolean {
     pinnedOffsetX: 0,
     pinnedOffsetY: 0,
     distTraveled: 0,
-    maxDist: 495,
+    maxDist,
     hitEnemyIds: [],
     life: 9.0,
   });
@@ -560,17 +583,29 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
     }
   }
 
-  if (world.relics.has('five_needle_loom') && world.tetheredNeedles.length >= 2) {
-    for (let i = 0; i < world.tetheredNeedles.length - 1; i++) {
+  const loomRank = world.getRelicRank('five_needle_loom');
+  if (loomRank > 0 && world.tetheredNeedles.length >= 2) {
+    const segCount =
+      loomRank >= 3 && world.tetheredNeedles.length >= 3
+        ? world.tetheredNeedles.length
+        : world.tetheredNeedles.length - 1;
+    const wireDps = loomRank >= 3 ? 28 : loomRank === 2 ? 22 : 14;
+    for (let i = 0; i < segCount; i++) {
       const a = world.tetheredNeedles[i];
-      const b = world.tetheredNeedles[i + 1];
+      const b = world.tetheredNeedles[(i + 1) % world.tetheredNeedles.length];
       for (const e of world.enemies) {
         if (e.hp > 0 && distToSegment(e, a, b) < e.radius + 7) {
           e.vx *= 0.85;
           e.vy *= 0.85;
           applyBurn(e, 2.0, 18);
-          e.hp -= 14 * dt;
+          if (loomRank >= 2) e.paintMarked = true;
+          e.hp -= wireDps * dt;
         }
+      }
+      if (loomRank >= 3 && world.enemyProjectiles.length > 0) {
+        world.enemyProjectiles = world.enemyProjectiles.filter(
+          (ep) => distToSegment(ep, a, b) > ep.radius + 8
+        );
       }
     }
   }
@@ -659,10 +694,15 @@ export function recallShuttleNeedles(world: LoopWorldContext, isLightningBoost =
 
   const targets = Array.from(targetMap.values());
 
+  const barbedRank = world.getRelicRank('barbed_recall');
   for (const e of targets) {
     if (pinnedTargetIds.has(e.id) && e.armorShells > 0) {
-      e.armorShells = Math.max(0, e.armorShells - 1);
-      addPopup(world, e.x, e.y - 26, '拔针破甲！', '#00f5d4', 0.98);
+      const strip = barbedRank >= 2 ? 2 : 1;
+      e.armorShells = Math.max(0, e.armorShells - strip);
+      addPopup(world, e.x, e.y - 26, strip >= 2 ? '倒刺拔针碎 2 甲！' : '拔针破甲！', '#00f5d4', 0.98);
+    }
+    if (barbedRank >= 2 && e.hp > 0) {
+      addSparkStacks(world, e, 2, 48);
     }
   }
 
@@ -675,12 +715,23 @@ export function recallShuttleNeedles(world: LoopWorldContext, isLightningBoost =
     }
   }
 
-  if (world.relics.has('barbed_recall') && needles.length >= 3) {
+  const refreshThreshold = barbedRank >= 2 ? 2 : 3;
+  if (barbedRank > 0 && needles.length >= refreshThreshold) {
     world.dashCd = 0;
-    for (const e of targets) {
-      if (e.hp > 0) addSparkStacks(world, e, 1, 46);
+    if (barbedRank === 1) {
+      for (const e of targets) {
+        if (e.hp > 0) addSparkStacks(world, e, 1, 46);
+      }
     }
     addPopup(world, world.player.x, world.player.y - 32, '倒刺拔针 · 刷新轻跃！', '#72efdd', 0.96);
+  }
+  if (barbedRank >= 3) {
+    for (const n of needles) {
+      fireHomingBolts(world, n, 2, 32, '#72efdd', 0.6, { sparkApply: true, pierce: 1 });
+    }
+    if (needles.length >= 3) {
+      tryGrantTerrainYarnShield(world, '棱彩拔针护盾');
+    }
   }
 
   world.onHudDirty?.();

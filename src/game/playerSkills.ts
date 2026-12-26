@@ -219,10 +219,14 @@ export function updateAutonomousSystems(host: SkillHost, dt: number): void {
         });
         for (const e of host.enemies) {
           if (e.hp > 0 && dist(e, ec) <= ec.radius + e.radius) {
+            if (ec.pullStrength && ec.pullStrength > 0) {
+              e.vx += (ec.x - e.x) * ec.pullStrength;
+              e.vy += (ec.y - e.y) * ec.pullStrength;
+            }
             if (ec.isFire) applyBurn(e, 2.5, 20);
             if (ec.applyPaint) e.paintMarked = true;
             applyDamageToEnemy(host, e, ec.damage, {
-              armorPierce: 1,
+              armorPierce: ec.armorPierce ?? 1,
               tag: ec.isFire ? 'burn' : ec.applyPaint ? 'paint' : 'impact',
             });
           }

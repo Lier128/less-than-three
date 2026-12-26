@@ -334,23 +334,27 @@ export function drawCombatVfxLayer(
   // 0. 飞梭牵线织针：绷紧的红毛线连线 + 金针 + 五针织网灼热绊索！
   if (world.tetheredNeedles.length > 0) {
     const spool = getPlayerSpoolAnchor(world.player, world.playerVel);
-    const hasLoom = world.relics.has('five_needle_loom');
     ctx.save();
     ctx.lineCap = 'round';
 
-    // 五针织网：相邻插针之间的灼热红线绊索
-    if (hasLoom && world.tetheredNeedles.length >= 2) {
-      for (let i = 0; i < world.tetheredNeedles.length - 1; i++) {
+    // 五针织网：相邻插针之间的灼热红线绊索（棱彩阶首尾闭合织成全网！）
+    const loomRank = world.getRelicRank('five_needle_loom');
+    if (loomRank > 0 && world.tetheredNeedles.length >= 2) {
+      const segs =
+        loomRank >= 3 && world.tetheredNeedles.length >= 3
+          ? world.tetheredNeedles.length
+          : world.tetheredNeedles.length - 1;
+      for (let i = 0; i < segs; i++) {
         const a = world.tetheredNeedles[i];
-        const b = world.tetheredNeedles[i + 1];
-        ctx.strokeStyle = 'rgba(255, 107, 53, 0.36)';
-        ctx.lineWidth = 8;
+        const b = world.tetheredNeedles[(i + 1) % world.tetheredNeedles.length];
+        ctx.strokeStyle = loomRank >= 3 ? 'rgba(255, 93, 143, 0.45)' : 'rgba(255, 107, 53, 0.36)';
+        ctx.lineWidth = loomRank >= 3 ? 9 : 8;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
 
-        ctx.strokeStyle = '#ff9f1c';
+        ctx.strokeStyle = loomRank >= 3 ? '#ffd166' : '#ff9f1c';
         ctx.lineWidth = 2.6;
         ctx.setLineDash([7, 5]);
         ctx.stroke();
@@ -584,9 +588,11 @@ export function drawCombatVfxLayer(
     ctx.restore();
   }
 
-  // 1. 【发条伴星】改件：同行旅人化作绕身星体（旋转拦弹，随核心爆破同步齐射！）
-  if (world.relics.has('clockwork_stars') && (world.phase === 'playing' || world.phase === 'finale_p1')) {
-    const starCount = Math.max(1, world.knots.length);
+  // 1. 【发条伴星】改件：同行旅人化作绕身星体（鎏金 +1 颗 / 棱彩 +2 颗星核！）
+  const starsRank = world.getRelicRank('clockwork_stars');
+  if (starsRank > 0 && (world.phase === 'playing' || world.phase === 'finale_p1')) {
+    const bonusStars = starsRank >= 3 ? 2 : starsRank === 2 ? 1 : 0;
+    const starCount = Math.max(1, world.knots.length) + bonusStars;
     const orbitR = 58;
     ctx.save();
     ctx.beginPath();

@@ -1,5 +1,12 @@
 import { sound } from '../audio/soundEngine';
-import { DUO_RESONANCE_MAP, WEAPON_FORM_MAP } from '../data/buildTree';
+import {
+  AUGMENT_TIER_META,
+  DUO_RESONANCE_MAP,
+  SYNERGY_TAG_LABEL,
+  WEAPON_FORM_MAP,
+  WEAVE_RELIC_MAP,
+  getNextAugmentTier,
+} from '../data/buildTree';
 import {
   COMPANION_MAP,
   KEEPSAKES,
@@ -20,8 +27,9 @@ export class HudController {
   private root: HTMLElement;
   private world: GameWorld;
   private hoveredKeepsake: KeepsakeId | null = null;
+  private hoveredRelic: WeaveRelicId | null = null;
   private selectedKnotForSwap: number | null = null;
-  private draftTab: DraftTabId = 'relics';
+  private draftTab: DraftTabId = 'gift';
   private lastPhase = '';
 
   constructor(root: HTMLElement, world: GameWorld) {
@@ -202,7 +210,8 @@ export class HudController {
   public render(): void {
     const w = this.world;
     if (w.phase === 'draft' && this.lastPhase !== 'draft') {
-      this.draftTab = w.draftRelicPicksLeft > 0 ? 'relics' : 'gift';
+      this.draftTab = 'gift';
+      this.hoveredRelic = null;
     }
     this.lastPhase = w.phase;
     const emptyCount = 8 - w.bodyKeepsakes.size;
@@ -297,10 +306,23 @@ export class HudController {
         ? `针 ${w.tetheredNeedles.length}/${getMaxShuttlePins(w)} · 右键收线`
         : `WASD · 针 0/${getMaxShuttlePins(w)}`;
 
+    const ownedRelicIconsHtml = Array.from(w.relics)
+      .map((rId) => {
+        const def = WEAVE_RELIC_MAP[rId];
+        const tier = w.getRelicTier(rId) ?? 'silver';
+        const tMeta = AUGMENT_TIER_META[tier];
+        return `
+          <div class="hud-aug-badge tier-${tier}" data-hud-relic="${rId}">
+            <img src="${def.iconImg}" width="24" height="24" alt="${def.name}" />
+            <span class="hud-aug-pip tier-${tier}">${tMeta.roman}</span>
+          </div>`;
+      })
+      .join('');
+
     const duoHudRow =
       w.activeDuos.length > 0 || w.relics.size > 0
         ? `<div class="relic-hud-row">
-             <span class="relic-hud-count">改件 ×${w.relics.size}</span>
+             <div class="hud-augment-tray">${ownedRelicIconsHtml}</div>
              ${w.activeDuos
                .map(
                  (id) =>
@@ -318,7 +340,7 @@ export class HudController {
         <div class="oak-panel status-badge">
           <div class="status-top-line">
             <div class="hearts-px-row" title="心灯生命 ${w.hearts}/${w.maxHearts}">${heartsHtml}</div>
-            <div class="flower-purse-badge" title="冬日干花：击败精英(+1)/小Boss(+3)/高温救人(+1)掉落，在篝火【干花工坊】兑换回血、升星、追加改件与心灯扩容">
+            <div class="flower-purse-badge" title="冬日干花：破晓通关(+1) · 每夜首只衔花精英(+1) · 守门小Boss(+2) · 高温救人(+1)。用于破晓单卡重随与篝火补给/天赋淬炼升阶">
               ${pxImg('flower', 15)}<span>×${w.driedFlowers}</span>
             </div>
           </div>
@@ -471,7 +493,6 @@ export class HudController {
       }
       this.render();
     };
-    this.root.querySelector('#tab-draft-relics')?.addEventListener('click', () => switchTab('relics'));
     this.root.querySelector('#tab-draft-gift')?.addEventListener('click', () => switchTab('gift'));
     this.root.querySelector('#tab-draft-workshop')?.addEventListener('click', () => switchTab('workshop'));
 
@@ -479,35 +500,45 @@ export class HudController {
       const id = el.getAttribute('data-relic-id') as WeaveRelicId;
       el.addEventListener('click', () => {
         if (w.selectWeaveRelic(id)) {
-          if (w.draftRelicPicksLeft <= 0) {
-            this.draftTab = 'gift';
-          }
+          this.draftTab = 'gift';
           this.render();
         }
       });
     });
 
-    this.root.querySelector('#btn-reroll-relics')?.addEventListener('click', () => {
-      w.rerollCampfireRelics();
+    this.root.querySelectorAll('[data-reroll-slot]').forEach((el) => {
+      const slotIdx = Number(el.getAttribute('data-reroll-slot'));
+      el.addEventListener('click', () => {
+        w.rerollDraftCard(slotIdx);
+      });
     });
 
-    // 干花工坊真实扣费交互（购买后留在篝火，不占用本夜主选！）
+    // 篝火干花补给（每夜限购 1 项：回血 ×2 / 扩容 ×4→×6 / 天赋淬炼升阶 ×3→×5）
     this.root.querySelector('#btn-ws-heal')?.addEventListener('click', () => {
       w.spendFlowerHeal();
-    });
-    this.root.querySelector('#btn-ws-extra-relic')?.addEventListener('click', () => {
-      if (w.spendFlowerExtraRelic()) {
-        this.draftTab = 'relics';
-        this.render();
-      }
     });
     this.root.querySelector('#btn-ws-expand')?.addEventListener('click', () => {
       w.spendFlowerExpandHeart();
     });
-    this.root.querySelectorAll('[data-upgrade-knot]').forEach((el) => {
+    this.root.querySelectorAll('[data-upgrade-relic]').forEach((el) => {
+      const rId = el.getAttribute('data-upgrade-relic') as WeaveRelicId;
       el.addEventListener('click', () => {
-        const idx = Number(el.getAttribute('data-upgrade-knot'));
-        w.spendFlowerUpgradeKnot(idx);
+        w.spendFlowerUpgradeRelic(rId);
+      });
+    });
+
+    // 左上角已持有海克斯徽章悬停详情
+    this.root.querySelectorAll('[data-hud-relic]').forEach((el) => {
+      const rId = el.getAttribute('data-hud-relic') as WeaveRelicId;
+      el.addEventListener('mouseenter', () => {
+        this.hoveredRelic = rId;
+        this.updateAugmentTooltipInPlace();
+      });
+      el.addEventListener('mouseleave', () => {
+        if (this.hoveredRelic === rId) {
+          this.hoveredRelic = null;
+          this.updateAugmentTooltipInPlace();
+        }
       });
     });
 
@@ -540,6 +571,42 @@ export class HudController {
         this.render();
       });
     });
+  }
+
+  private updateAugmentTooltipInPlace(): void {
+    const old = this.root.querySelector('.augment-hover-tooltip');
+    if (old) old.remove();
+    if (!this.hoveredRelic) return;
+    const def = WEAVE_RELIC_MAP[this.hoveredRelic];
+    const tier = this.world.getRelicTier(this.hoveredRelic) ?? 'silver';
+    const tMeta = AUGMENT_TIER_META[tier];
+    const spec = def.tiers[tier];
+    const nextTier = getNextAugmentTier(tier);
+    const nextMeta = nextTier ? AUGMENT_TIER_META[nextTier] : null;
+    const tagsHtml = def.tags
+      .map((t) => `<span class="aug-tip-tag" style="color:${SYNERGY_TAG_LABEL[t].color};">${SYNERGY_TAG_LABEL[t].name}</span>`)
+      .join(' · ');
+
+    const div = document.createElement('div');
+    div.className = `oak-panel augment-hover-tooltip tier-${tier}`;
+    div.innerHTML = `
+      <div class="aug-tip-head">
+        <img class="aug-tip-icon" src="${def.iconImg}" width="40" height="40" alt="${def.name}" />
+        <div class="aug-tip-title-col">
+          <div class="aug-tip-name">${def.name} <span class="aug-tip-tier tier-${tier}">${tMeta.label} ${tMeta.roman}</span></div>
+          <div class="aug-tip-sub">${def.slotLabel} · ${tagsHtml}</div>
+        </div>
+      </div>
+      <div class="aug-tip-trigger">触发：${def.triggerLabel}</div>
+      <div class="aug-tip-body">${spec.headline}</div>
+      ${spec.extraNote ? `<div class="aug-tip-perk">✦ ${spec.extraNote}</div>` : ''}
+      ${
+        nextTier && nextMeta
+          ? `<div class="aug-tip-next">篝火淬炼 ➔ <b>${nextMeta.label}</b>：${def.tiers[nextTier].extraNote ?? def.tiers[nextTier].headline}</div>`
+          : `<div class="aug-tip-next max">★ 已达最高棱彩阶位</div>`
+      }
+    `;
+    this.root.appendChild(div);
   }
 
   private updateTooltipInPlace(): void {

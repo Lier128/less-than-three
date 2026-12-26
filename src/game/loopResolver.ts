@@ -54,6 +54,7 @@ export interface LoopWorldContext {
   stage: StageDef;
   weapon: WeaponFormId;
   relics: Set<WeaveRelicId>;
+  getRelicRank: (id: WeaveRelicId) => 0 | 1 | 2 | 3;
   activeDuos: DuoResonanceId[];
   yarnShieldTimer: number;
   yarnShieldCd: number;
@@ -163,8 +164,11 @@ export function pushPaintedZone(ctx: LoopWorldContext, zone: PaintedLoopZone): v
  */
 export function tryGrantTerrainYarnShield(world: LoopWorldContext, reasonLabel: string): boolean {
   if (world.yarnShieldCd > 0) return false;
-  const duration = world.relics.has('pillar_compass') ? 6.0 : 4.5;
-  const cd = world.relics.has('thorn_weave') ? 4.0 : 6.0;
+  const compassRank = world.getRelicRank('pillar_compass');
+  const thornRank = world.getRelicRank('thorn_weave');
+  const baseDur = compassRank >= 3 ? 7.5 : compassRank >= 1 ? 6.0 : 4.5;
+  const duration = baseDur + (thornRank >= 3 ? 1.5 : 0);
+  const cd = thornRank >= 3 ? 2.4 : thornRank === 2 ? 3.2 : thornRank === 1 ? 4.2 : 6.0;
   world.yarnShieldTimer = Math.max(world.yarnShieldTimer, duration);
   world.yarnShieldCd = cd;
   pushShockwave(world, {
@@ -287,49 +291,62 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
     addPopup(world, foe.x, foe.y - 16, '雪团分裂 ×3！', '#90e0ef', 0.92);
   }
 
-  // 【寒霜编丝】改件：冰冻怪阵亡时炸裂 3 枚穿透寒冰碎刺！
-  if (world.relics.has('frost_braid') && foe.frozenTimer > 0) {
-    fireHomingBolts(world, foe, 3, 28, '#72efdd', 0.85, { pierce: 1 });
+  // 【寒霜编丝】改件：冰冻怪阵亡时炸裂 3 / 5 / 7 枚穿透寒冰碎刺！
+  const frostRank = world.getRelicRank('frost_braid');
+  if (frostRank > 0 && foe.frozenTimer > 0) {
+    const shardCount = frostRank >= 3 ? 7 : frostRank === 2 ? 5 : 3;
+    const shardDmg = frostRank >= 3 ? 38 : frostRank === 2 ? 34 : 28;
+    fireHomingBolts(world, foe, shardCount, shardDmg, '#72efdd', frostRank >= 2 ? 0.9 : 0.65, {
+      pierce: frostRank >= 3 ? 2 : 1,
+      sparkApply: frostRank >= 3,
+    });
   }
 
-  // 【余烬线芯】改件：灼烧致死向周围 115px 传染灼烧余烬
-  if (world.relics.has('ember_thread') && foe.burnTimer > 0) {
+  // 【余烬线芯】改件：灼烧致死向周围 100 / 135 / 170px 传染灼烧余烬，棱彩触发烈焰新星破甲！
+  const emberRank = world.getRelicRank('ember_thread');
+  if (emberRank > 0 && foe.burnTimer > 0) {
+    const spreadR = emberRank >= 3 ? 170 : emberRank === 2 ? 135 : 100;
     pushShockwave(world, {
       x: foe.x,
       y: foe.y,
       radius: 10,
-      maxRadius: 115,
+      maxRadius: spreadR,
       color: '#ff6b35',
-      life: 0.28,
-      maxLife: 0.28,
+      life: 0.3,
+      maxLife: 0.3,
     });
     for (const near of world.enemies) {
-      if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < 115) {
-        applyBurn(near, 3.5, 22);
+      if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < spreadR) {
+        applyBurn(near, emberRank >= 2 ? 4.2 : 3.5, emberRank >= 2 ? 28 : 22);
+        if (emberRank >= 3) {
+          applyDamageToEnemy(world, near, 44, { armorPierce: 1, tag: 'burn' });
+        }
       }
+    }
+    if (emberRank >= 3) {
+      addPopup(world, foe.x, foe.y - 22, '烈焰新星破甲！', '#ff6b35', 0.96);
     }
   }
 
   // 彩墨易伤怪死亡或调色盘觉醒：彩墨连环尸爆溅射！
   const hasPaletteKnot = world.knots.some((k) => k.keepsakeId === 'palette');
-  if (foe.paintMarked && (hasPaletteKnot || world.relics.has('prism_canvas'))) {
-    const splashDmg = hasPaletteKnot ? 48 : 34;
+  const prismRank = world.getRelicRank('prism_canvas');
+  if (foe.paintMarked && (hasPaletteKnot || prismRank > 0)) {
+    const splashDmg = hasPaletteKnot ? 48 : prismRank >= 3 ? 46 : 34;
+    const splashR = prismRank >= 3 ? 180 : 110;
     spawnParticles(world, foe.x, foe.y, '#ff5d8f', 10, 180, 5);
     for (const near of world.enemies) {
-      if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < 110) {
+      if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < splashR) {
         near.paintMarked = true;
         applyDamageToEnemy(world, near, splashDmg, { armorPierce: 0, tag: 'paint' });
       }
     }
   }
 
+  // 防崩坏干花掉落（Spec 007）：守门小 Boss 掉 2 朵，常规精英仅【衔花精英 (carriesFlower)】掉 1 朵！
   if (foe.isMiniBoss) {
-    emitFlowerDrop(world, foe.x, foe.y, 3);
-  } else if (
-    foe.kind === 'scissor_crab' ||
-    foe.kind === 'frost_rhino' ||
-    foe.kind === 'frost_priest'
-  ) {
+    emitFlowerDrop(world, foe.x, foe.y, 2);
+  } else if (foe.carriesFlower) {
     emitFlowerDrop(world, foe.x, foe.y, 1);
   }
 
@@ -366,11 +383,17 @@ export function addSparkStacks(world: LoopWorldContext, foe: Enemy, stacks: numb
   foe.sparkStacks -= 3;
   const isSuperconduct = foe.frozenTimer > 0;
   const hasSuperDuo = world.activeDuos.includes('superconduct_shatter');
-  const boltDmg = Math.round(baseDmg * (isSuperconduct ? (hasSuperDuo ? 1.45 : 1.3) : 1.0));
-  const pierce = isSuperconduct && hasSuperDuo ? 2 : 1;
+  const voltRank = world.getRelicRank('volt_spool');
+  const voltMult = voltRank >= 3 ? 1.45 : voltRank === 2 ? 1.3 : 1.0;
+  const boltDmg = Math.round(baseDmg * voltMult * (isSuperconduct ? (hasSuperDuo ? 1.45 : 1.3) : 1.0));
+  const pierce = voltRank >= 3 || (isSuperconduct && hasSuperDuo) ? 2 : 1;
 
-  if (world.relics.has('volt_spool')) {
-    world.dashCd = Math.max(0, world.dashCd * 0.5);
+  if (voltRank >= 3) {
+    world.dashCd = 0;
+  } else if (voltRank === 2) {
+    world.dashCd = Math.max(0, world.dashCd * 0.3);
+  } else if (voltRank === 1) {
+    world.dashCd = Math.max(0, world.dashCd * 0.55);
   }
 
   applyDamageToEnemy(world, foe, boltDmg, { armorPierce: pierce, tag: 'spark' });
@@ -383,11 +406,25 @@ export function addSparkStacks(world: LoopWorldContext, foe: Enemy, stacks: numb
     life: 0.24,
     maxLife: 0.24,
   });
+  if (voltRank >= 3) {
+    pushLightningBolt(world, {
+      x1: foe.x + 26,
+      y1: foe.y - 115,
+      x2: foe.x,
+      y2: foe.y,
+      color: '#00f5d4',
+      life: 0.26,
+      maxLife: 0.26,
+    });
+  }
   if (isSuperconduct) {
     addPopup(world, foe.x, foe.y - 26, hasSuperDuo ? '超导碎甲 ★' : '超导落雷！', '#72efdd', 1.05);
   }
 
-  const maxJumps = isSuperconduct && hasSuperDuo ? 3 : 2;
+  const maxJumps = Math.min(
+    4,
+    (isSuperconduct && hasSuperDuo ? 3 : 2) + (voltRank >= 3 ? 2 : voltRank === 2 ? 1 : 0)
+  );
   const jumps = world.enemies
     .filter((other) => other.id !== foe.id && other.hp > 0 && dist(other, foe) < 210)
     .sort((a, b) => dist(a, foe) - dist(b, foe))
@@ -754,21 +791,38 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
 
   // 2. 唯一加算增伤池（伙伴/信物/星级/连击/拆件全并入加算，杜绝多乘区指数爆炸！）
   let additiveBonus = emptySlots * 0.18 + Math.min(4, Math.max(0, world.comboCount - 1)) * 0.10;
-  if (world.relics.has('harmonic_tether')) {
-    additiveBonus += collectActiveSynergyTags(world.knots, world.relics).size * 0.14;
+  const harmonicRank = world.getRelicRank('harmonic_tether');
+  if (harmonicRank > 0) {
+    const perTag = harmonicRank >= 3 ? 0.24 : harmonicRank === 2 ? 0.18 : 0.12;
+    additiveBonus += collectActiveSynergyTags(world.knots, world.relics).size * perTag;
+    if (harmonicRank >= 2) {
+      additiveBonus += world.activeDuos.length * 0.15;
+    }
   }
-  if (isRecall && world.relics.has('barbed_recall')) {
-    additiveBonus += 0.22;
+  const barbedRank = world.getRelicRank('barbed_recall');
+  if (isRecall && barbedRank > 0) {
+    additiveBonus += barbedRank >= 3 ? 0.48 : barbedRank === 2 ? 0.34 : 0.22;
+  }
+  const springRank = world.getRelicRank('spring_coil_fist');
+  if (isSlam && springRank >= 2) {
+    additiveBonus += 0.18;
   }
 
-  // 织环默认 2 层破甲（小圈 3 层），近战与飞梭默认 1 层（靠撞柱/拔针/交织叠加）
-  let armorPierce = isLoop ? 2 : 1;
-  let lingerDuration = world.relics.has('prism_canvas') ? 7.5 : campfireBoosted ? 4.4 : 2.8;
-  let isFireZone = campfireBoosted || world.relics.has('ember_thread') || world.activeDuos.includes('neon_blaze');
-  let applyPaintToTargets = world.relics.has('prism_canvas');
-  let applyBurnToTargets = campfireBoosted || world.relics.has('ember_thread');
-  let applyChillToTargets = world.relics.has('frost_braid');
-  let applySparkCount = world.relics.has('volt_spool') ? 1 : 0;
+  const prismRank = world.getRelicRank('prism_canvas');
+  const emberRank = world.getRelicRank('ember_thread');
+  const frostRank = world.getRelicRank('frost_braid');
+  const voltRank = world.getRelicRank('volt_spool');
+  const compassRank = world.getRelicRank('pillar_compass');
+
+  // 织环默认 2 层破甲（小圈 3 层），近战与飞梭默认 1 层（靠撞柱/拔针/交织叠加），共鸣纺锤棱彩按共鸣数额外破甲
+  let armorPierce = (isLoop ? 2 : 1) + (harmonicRank >= 3 ? world.activeDuos.length : 0);
+  let lingerDuration =
+    prismRank >= 3 ? 10.0 : prismRank === 2 ? 8.0 : prismRank === 1 ? 6.0 : campfireBoosted ? 4.4 : 2.8;
+  let isFireZone = campfireBoosted || emberRank > 0 || world.activeDuos.includes('neon_blaze');
+  let applyPaintToTargets = prismRank > 0;
+  let applyBurnToTargets = campfireBoosted || emberRank > 0;
+  let applyChillToTargets = frostRank > 0;
+  let applySparkCount = voltRank >= 2 ? 2 : voltRank === 1 ? 1 : 0;
   let painterAmplifyActive = false;
   let bonusTagNote = isSlam ? '绷弦重拳' : isRecall ? `扯线收割 ×${opts.recalledNeedleCount ?? 1}` : '';
 
@@ -797,6 +851,17 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     }
   }
 
+  if (harmonicRank >= 2) {
+    const pullR = harmonicRank >= 3 ? 240 : 185;
+    const pullK = harmonicRank >= 3 ? 1.55 : 0.95;
+    for (const e of world.enemies) {
+      if (e.hp > 0 && dist(e, centroid) < pullR) {
+        e.vx += (centroid.x - e.x) * pullK;
+        e.vy += (centroid.y - e.y) * pullK;
+      }
+    }
+  }
+
   // 3. 独立乘区 ①：操作 / 几何奖赏（严格硬封顶 1.35×！）
   let skillMult = 1.0;
   if (isLoop) {
@@ -819,13 +884,28 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     bonusTagNote = bonusTagNote ? `${bonusTagNote}·织步瞬斩` : '织步瞬斩';
   }
   if (pillarWrapped) {
-    const hasCompass = world.relics.has('pillar_compass');
-    skillMult *= hasCompass ? 1.28 : 1.18;
-    if (hasCompass) world.dashCd = 0;
+    skillMult *= compassRank >= 3 ? 1.35 : compassRank === 2 ? 1.32 : compassRank === 1 ? 1.26 : 1.18;
+    if (compassRank >= 1) world.dashCd = 0;
+    if (compassRank >= 2) {
+      armorPierce += 1;
+      for (const e of world.enemies) {
+        if (e.hp > 0 && dist(e, centroid) < 240) {
+          e.vx += (centroid.x - e.x) * 1.4;
+          e.vy += (centroid.y - e.y) * 1.4;
+        }
+      }
+    }
+    if (compassRank >= 3) {
+      fireHomingBolts(world, centroid, 3, Math.round(42 * procCoeff), '#ffd166', 0.4, {
+        sparkApply: true,
+        pierce: 1,
+      });
+    }
     bonusTagNote = bonusTagNote ? `${bonusTagNote}·绕柱借力` : '绕柱借力';
   }
   if (windBoosted && isLoop) {
     skillMult *= 1.12;
+    if (compassRank >= 3) world.dashCd = 0;
     bonusTagNote = bonusTagNote ? `${bonusTagNote}·顺风成环` : '顺风成环';
   }
   if (opts.wallSlamCount && opts.wallSlamCount > 0) {
@@ -852,9 +932,11 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
   );
   if (
     overlappingZones.length > 0 &&
-    (world.relics.has('prism_canvas') || world.knots.some((k) => k.keepsakeId === 'palette'))
+    (prismRank > 0 || world.knots.some((k) => k.keepsakeId === 'palette'))
   ) {
     const chainRate = world.activeDuos.includes('domino_echo') ? 0.28 : 0.2;
+    const chainRadius = prismRank >= 3 ? 195 : prismRank === 2 ? 175 : 160;
+    const chainMult = prismRank >= 3 ? 1.65 : prismRank === 2 ? 1.3 : 1.0;
     additiveBonus += Math.min(3, overlappingZones.length) * chainRate;
     for (let zi = 0; zi < overlappingZones.length; zi++) {
       const z = overlappingZones[zi];
@@ -863,14 +945,18 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
         x: z.centroid.x,
         y: z.centroid.y,
         radius: 16,
-        maxRadius: 160,
+        maxRadius: chainRadius,
         color: z.isFireZone || world.activeDuos.includes('neon_blaze') ? '#ff6b35' : '#e056fd',
         life: 0.34,
         maxLife: 0.34,
       });
-      const chainDmg = Math.round((38 + baseChips * 0.42) * (1 + zi * 0.18) * procCoeff);
+      const chainDmg = Math.round((38 + baseChips * 0.42) * chainMult * (1 + zi * 0.18) * procCoeff);
       for (const foe of world.enemies) {
-        if (foe.hp > 0 && dist(foe, z.centroid) < 160) {
+        if (foe.hp > 0 && dist(foe, z.centroid) < chainRadius) {
+          if (prismRank >= 3) {
+            foe.vx += (z.centroid.x - foe.x) * 1.45;
+            foe.vy += (z.centroid.y - foe.y) * 1.45;
+          }
           foe.paintMarked = true;
           if (isFireZone || world.activeDuos.includes('neon_blaze')) applyBurn(foe, 3.2, 22);
           applyDamageToEnemy(world, foe, chainDmg, { armorPierce: 1, tag: isFireZone ? 'burn' : 'paint' });
@@ -984,23 +1070,48 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     }
   }
 
-  // 【余灰复燃】改件：爆破路过熄灭灰烬篝火强行复燃 +1 薪！
-  if (world.relics.has('campfire_rekindle')) {
+  // 【余灰复燃】改件：爆破路过熄灭灰烬篝火强行复燃 1 / 2 / 3 薪！
+  const rekindleRank = world.getRelicRank('campfire_rekindle');
+  if (rekindleRank > 0) {
     for (const c of world.campfires) {
-      if (c.extinguished && dist(c, centroid) < 195) {
+      if (c.extinguished && dist(c, centroid) < 195 + rekindleRank * 20) {
         c.extinguished = false;
-        c.usesLeft = 1;
+        c.usesLeft = Math.min(c.maxUses, rekindleRank);
         c.cooldown = 0;
-        addPopup(world, c.x, c.y - 26, '余灰复燃 +1 薪！', '#ff6b35', 1.05);
+        if (rekindleRank >= 2) {
+          pushShockwave(world, {
+            x: c.x,
+            y: c.y,
+            radius: 16,
+            maxRadius: 170,
+            color: '#ff6b35',
+            life: 0.34,
+            maxLife: 0.34,
+          });
+          for (const foe of world.enemies) {
+            if (foe.hp > 0 && dist(foe, c) < 170) {
+              applyBurn(foe, 4.0, 28);
+              applyDamageToEnemy(world, foe, 42, { armorPierce: 1, tag: 'burn' });
+            }
+          }
+        }
+        if (rekindleRank >= 3) {
+          tryGrantTerrainYarnShield(world, '余灰复燃护盾');
+        }
+        addPopup(world, c.x, c.y - 26, `余灰复燃 +${c.usesLeft} 薪！`, '#ff6b35', 1.05);
       }
     }
   }
 
-  // 【发条伴星】改件：不再 AFK 挂机，随每次玩家主动核心爆破同步齐射追踪元素星弹！
-  if (world.relics.has('clockwork_stars') && world.enemies.length > 0) {
-    const starCount = Math.max(1, world.knots.length);
+  // 【发条伴星】改件：随每次主动核心爆破同步齐射追踪元素星弹（随阶增加伴星数量/穿透/双发！）
+  const starsRank = world.getRelicRank('clockwork_stars');
+  if (starsRank > 0 && world.enemies.length > 0) {
+    const bonusStars = starsRank >= 3 ? 2 : starsRank === 2 ? 1 : 0;
+    const starCount = Math.max(1, world.knots.length) + bonusStars;
     const orbitR = 58;
-    const boltDmg = Math.round((24 + starCount * 4) * procCoeff);
+    const boltDmg = Math.round((24 + starCount * 4) * (starsRank >= 2 ? 1.3 : 1.0) * procCoeff);
+    const volleyCount = starsRank >= 3 ? 2 : 1;
+    const pierce = starsRank >= 2 ? 2 : 1;
     for (let i = 0; i < starCount; i++) {
       const a = world.turretOrbitAngle + (i / starCount) * Math.PI * 2;
       const pos = {
@@ -1010,15 +1121,15 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
       fireHomingBolts(
         world,
         pos,
-        1,
+        volleyCount,
         boltDmg,
         applyBurnToTargets ? '#ff8c42' : applyPaintToTargets ? '#ff5d8f' : '#ffd166',
         applyChillToTargets ? 0.85 : 0.2,
         {
           burnSec: applyBurnToTargets ? 3.0 : undefined,
           paintApply: applyPaintToTargets,
-          sparkApply: applySparkCount > 0,
-          pierce: 1,
+          sparkApply: applySparkCount > 0 || starsRank >= 3,
+          pierce,
         }
       );
     }
@@ -1053,19 +1164,22 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     }
   }
 
+  const frostDur = frostRank >= 3 ? 2.0 : frostRank === 2 ? 1.5 : 1.1;
   for (const e of targets) {
     if (e.hp <= 0) continue;
     if (applyPaintToTargets) e.paintMarked = true;
-    if (applyChillToTargets) e.frozenTimer = Math.max(e.frozenTimer, 1.2);
+    if (applyChillToTargets) e.frozenTimer = Math.max(e.frozenTimer, frostDur);
 
     let extraBurnDetonate = 0;
-    if (world.relics.has('ember_thread') && e.burnTimer > 0) {
-      extraBurnDetonate = Math.min(120, Math.round(e.burnTimer * e.burnDps * 0.9 * procCoeff));
+    if (emberRank > 0 && e.burnTimer > 0) {
+      const detMult = emberRank >= 3 ? 1.55 : emberRank === 2 ? 1.22 : 0.9;
+      const detCap = emberRank >= 3 ? 195 : emberRank === 2 ? 155 : 120;
+      extraBurnDetonate = Math.min(detCap, Math.round(e.burnTimer * e.burnDps * detMult * procCoeff));
       e.burnTimer = 0.6;
       addPopup(world, e.x, e.y - 20, `余烬融爆 +${extraBurnDetonate}`, '#ff6b35', 0.92);
     }
     if (applyBurnToTargets) {
-      applyBurn(e, 4.0, 24);
+      applyBurn(e, 4.0, emberRank >= 2 ? 32 : 24);
     }
 
     const beforeHp = e.hp;
@@ -1080,17 +1194,22 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     if (beforeHp > 0 && e.hp <= 0) killCount++;
   }
 
-  // 【回响双结】改件：0.55s 后于原地再爆发一次 42% 延迟副震 + 破甲！
-  if (world.relics.has('echo_knot') && enemyCount > 0) {
+  // 【回响双结】改件：按银/金/棱彩三阶触发更强延迟副震 + 额外破甲 + 棱彩聚怪！
+  const echoRank = world.getRelicRank('echo_knot');
+  if (echoRank > 0 && enemyCount > 0) {
+    const echoRatio = echoRank >= 3 ? 0.72 : echoRank === 2 ? 0.52 : 0.38;
+    const echoR = echoRank >= 3 ? 205 : echoRank === 2 ? 170 : isSlam ? 150 : 140;
     world.delayedEchoes.push({
       x: centroid.x,
       y: centroid.y,
-      radius: isSlam ? 150 : 140,
-      damage: Math.max(16, Math.round(finalDamage * 0.42)),
-      timer: 0.55,
+      radius: echoR,
+      damage: Math.max(16, Math.round(finalDamage * echoRatio)),
+      timer: echoRank >= 2 ? 0.42 : 0.55,
       color: '#c77dff',
       isFire: isFireZone,
       applyPaint: applyPaintToTargets,
+      armorPierce: echoRank >= 3 ? 2 : 1,
+      pullStrength: echoRank >= 3 ? 1.65 : 0,
     });
   }
 
@@ -1150,13 +1269,17 @@ export function resolveClosedLoop(
   const { polygon, centroid, area, perimeter } = loop;
 
   // 1. 织环绕圈专属统治力：闭合瞬间蒸发圈内（及中心近距）全部敌方冰锥弹幕！
-  const clearR = world.relics.has('shepherd_cord') ? 115 : 65;
+  const shepRank = world.getRelicRank('shepherd_cord');
+  const clearR = shepRank >= 3 ? 200 : shepRank === 2 ? 150 : shepRank === 1 ? 115 : 65;
   const beforeBullets = world.enemyProjectiles.length;
   world.enemyProjectiles = world.enemyProjectiles.filter(
     (ep) => !pointInPolygon(ep, polygon) && dist(ep, centroid) > clearR
   );
   const clearedBullets = beforeBullets - world.enemyProjectiles.length;
   if (clearedBullets > 0) {
+    if (shepRank >= 3) {
+      world.grazeBonusChips += clearedBullets * 8;
+    }
     spawnParticles(world, centroid.x, centroid.y, '#72efdd', 8, 150, 3.8);
     addPopup(world, centroid.x, centroid.y - 34, `结界消弹 ×${clearedBullets}`, '#72efdd', 0.92);
   }

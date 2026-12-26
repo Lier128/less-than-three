@@ -525,47 +525,181 @@ describe('v4.0 Robot Identity, Pen Easter Egg & 3-Act Interactive Finale', () =>
   });
 });
 
-describe('v4.5 Dried Flower Workshop, Escalating Difficulty, Stage Hazards & Enemy Facing', () => {
-  it('drops visible flyingFlowers on elite/boss kills and strictly validates/deducts driedFlowers in workshop', () => {
+describe('v4.7 Hex Augment Fixed Cadence, Per-Card Reroll, Bounded Flower Economy & Tier Scaling', () => {
+  it('enforces fixed night-by-night Silver -> Gold -> Prismatic cadence and independent per-card rerolls', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+
+    // 标准 5 夜：第 1 夜破晓 → 白银；第 2 夜 → 鎏金；第 3 夜 → 棱彩；第 4 夜 → 棱彩
+    const finishWave = () => {
+      world.waveTimer = 0.01;
+      world.update(0.04); // 若有守门小 Boss 先在此帧登场
+      world.enemies = []; // 模拟击杀场上全部敌人与守门小 Boss
+      world.update(0.04);
+    };
+
+    const flowersBefore = world.driedFlowers;
+    finishWave();
+    expect(world.phase).toBe('draft');
+    expect(world.draftStep).toBe('augment');
+    expect(world.draftTier).toBe('silver');
+    expect(world.driedFlowers).toBe(flowersBefore + 1); // 破晓保底 +1 干花
+    expect(world.draftRelicChoices.length).toBe(3);
+
+    // 海克斯单卡独立重随：只替换槽位 1，不动槽位 0/2，扣 1 朵干花，且同槽位不可二次重随
+    const slot0Before = world.draftRelicChoices[0];
+    const slot1Before = world.draftRelicChoices[1];
+    const slot2Before = world.draftRelicChoices[2];
+    const flowersBeforeReroll = world.driedFlowers;
+    expect(world.rerollDraftCard(1)).toBe(true);
+    expect(world.driedFlowers).toBe(flowersBeforeReroll - 1);
+    expect(world.draftRelicChoices[0]).toBe(slot0Before);
+    expect(world.draftRelicChoices[2]).toBe(slot2Before);
+    expect(world.draftRelicChoices[1]).not.toBe(slot1Before);
+    expect(world.draftRelicChoices[1]).not.toBe(slot0Before);
+    expect(world.draftRelicChoices[1]).not.toBe(slot2Before);
+    expect(world.rerollDraftCard(1)).toBe(false); // 同槽位限重随 1 次
+
+    // 选取白银天赋后自动切换至第 2 幕篝火夜话
+    const pickedSilver = world.draftRelicChoices[0];
+    expect(world.selectWeaveRelic(pickedSilver)).toBe(true);
+    expect(world.getRelicTier(pickedSilver)).toBe('silver');
+    expect(world.draftStep).toBe('campfire');
+
+    // 第 2 夜破晓 → 鎏金阶
+    world.beginWave(2);
+    finishWave();
+    expect(world.draftTier).toBe('gold');
+    expect(world.selectWeaveRelic(world.draftRelicChoices[0])).toBe(true);
+
+    // 第 3 夜破晓 → 棱彩阶（且保底混入当前武器专属质变件）
+    world.beginWave(3);
+    finishWave();
+    expect(world.draftTier).toBe('prismatic');
+    expect(
+      world.draftRelicChoices.some((id) => id === 'shepherd_cord' || id === 'pillar_compass')
+    ).toBe(true);
+
+    // 3 夜速览模式：第 1 夜破晓直接鎏金，第 2 夜破晓直接棱彩
+    const quickWorld = new GameWorld();
+    quickWorld.startNewRun(true, 'taut_fist');
+    quickWorld.enemies = [];
+    quickWorld.waveTimer = 0.01;
+    quickWorld.update(0.04);
+    expect(quickWorld.draftTier).toBe('gold');
+    quickWorld.beginWave(2);
+    quickWorld.waveTimer = 0.01;
+    quickWorld.update(0.04);
+    quickWorld.enemies = [];
+    quickWorld.update(0.04);
+    expect(quickWorld.draftTier).toBe('prismatic');
+  });
+
+  it('caps elite flower drops to flower-bearer elites, lowers mini-boss drop to 2, and enforces 1-purchase/night escalating campfire supply', () => {
     const world = new GameWorld();
     world.startNewRun(false);
     expect(world.driedFlowers).toBe(1);
 
-    // 击杀精英重犀掉落 1 朵飞行干花 -> 模拟飞行落地入账
-    const rhino = createEnemyFromSpec(701, 'frost_rhino', world.player.x + 25, world.player.y, 1, 1);
-    rhino.armorShells = 0;
-    world.enemies = [rhino];
-    applyDamageToEnemy(world, rhino, 999, { bypassArmor: true });
+    // 普通精英（非衔花精英）死亡绝不掉干花！
+    const normalRhino = createEnemyFromSpec(701, 'frost_rhino', world.player.x + 25, world.player.y, 1, 1);
+    normalRhino.armorShells = 0;
+    world.enemies = [normalRhino];
+    applyDamageToEnemy(world, normalRhino, 999, { bypassArmor: true });
+    expect(world.flyingFlowers.length).toBe(0);
+
+    // 衔花精英（每夜至多 1 只）死亡必掉 1 朵干花
+    const flowerRhino = createEnemyFromSpec(702, 'frost_rhino', world.player.x + 25, world.player.y, 1, 1);
+    flowerRhino.armorShells = 0;
+    flowerRhino.carriesFlower = true;
+    world.enemies = [flowerRhino];
+    applyDamageToEnemy(world, flowerRhino, 999, { bypassArmor: true });
     expect(world.flyingFlowers.length).toBe(1);
     for (let i = 0; i < 40; i++) world.update(0.04);
     expect(world.driedFlowers).toBe(2);
 
-    // 1) 回血：满血时不可购买，扣血后消耗 1 朵回 1 心
-    expect(world.spendFlowerHeal()).toBe(false);
+    // 守门小 Boss 死亡掉落 2 朵干花（而非旧版 3 朵）
+    const yeti = createEnemyFromSpec(703, 'fire_eater_yeti', world.player.x + 30, world.player.y, 1, 1);
+    yeti.armorShells = 0;
+    world.enemies = [yeti];
+    applyDamageToEnemy(world, yeti, 9999, { bypassArmor: true });
+    expect(world.flyingFlowers.length).toBe(2);
+
+    // 篝火补给校验：
+    // 1) 回血需 2 朵，满血不可购，买完立刻锁定本夜限购 (workshopBoughtThisNight)
+    world.flyingFlowers = [];
+    world.driedFlowers = 10;
+    world.workshopBoughtThisNight = false;
+    expect(world.spendFlowerHeal()).toBe(false); // 满血拒绝
     world.hearts = 2;
     expect(world.spendFlowerHeal()).toBe(true);
     expect(world.hearts).toBe(3);
-    expect(world.driedFlowers).toBe(1);
+    expect(world.driedFlowers).toBe(8);
+    expect(world.workshopBoughtThisNight).toBe(true);
+    expect(world.spendFlowerExpandHeart()).toBe(false); // 同夜限购 1 项！
 
-    // 2) 织机淬炼追加改件 3 选 1：不足 2 朵失败，补足后扣 2 朵增加 +1 次改件拾取
-    expect(world.spendFlowerExtraRelic()).toBe(false);
-    world.driedFlowers = 2;
-    expect(world.spendFlowerExtraRelic()).toBe(true);
-    expect(world.draftRelicPicksLeft).toBe(1);
-    expect(world.draftRelicChoices.length).toBe(3);
+    // 2) 天赋淬炼升阶：白银→鎏金 3 朵，鎏金→棱彩 5 朵，并带来实打实的战斗缩放
+    world.addRelic('swift_shuttle', 'silver');
+    const silverSpeed = world.getCurrentSpeedMultiplier();
+    world.workshopBoughtThisNight = false;
+    expect(world.spendFlowerUpgradeRelic('swift_shuttle')).toBe(true);
+    expect(world.getRelicTier('swift_shuttle')).toBe('gold');
+    expect(world.driedFlowers).toBe(5);
+    expect(world.getCurrentSpeedMultiplier()).toBeGreaterThan(silverSpeed);
+
+    world.workshopBoughtThisNight = false;
+    expect(world.spendFlowerUpgradeRelic('swift_shuttle')).toBe(true);
+    expect(world.getRelicTier('swift_shuttle')).toBe('prismatic');
     expect(world.driedFlowers).toBe(0);
+    expect(world.spendFlowerUpgradeRelic('swift_shuttle')).toBe(false); // 已满阶
 
-    // 3) 伙伴升星与心灯扩容：真实扣费校验
-    world.giftKeepsakeToCompanion('match_girl', 'lantern');
-    world.driedFlowers = 5;
-    expect(world.spendFlowerUpgradeKnot(0)).toBe(true);
-    expect(world.knots[0].stars).toBe(2);
-    expect(world.driedFlowers).toBe(3);
-
+    // 3) 暖春心灯扩容递增定价：第 1 次 4 朵，第 2 次 6 朵
+    world.driedFlowers = 3;
+    world.workshopBoughtThisNight = false;
+    expect(world.spendFlowerExpandHeart()).toBe(false);
+    world.driedFlowers = 4;
     expect(world.spendFlowerExpandHeart()).toBe(true);
     expect(world.maxHearts).toBe(4);
-    expect(world.hearts).toBe(4);
-    expect(world.driedFlowers).toBe(0);
+    expect(world.getHeartExpandCost()).toBe(6);
+
+    world.workshopBoughtThisNight = false;
+    world.driedFlowers = 5;
+    expect(world.spendFlowerExpandHeart()).toBe(false);
+    world.driedFlowers = 6;
+    expect(world.spendFlowerExpandHeart()).toBe(true);
+    expect(world.maxHearts).toBe(5);
+  });
+
+  it('scales augment combat impact visibly across Silver -> Gold -> Prismatic ranks', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'shuttle_needle');
+    world.addRelic('five_needle_loom', 'silver');
+    expect(world.getRelicRank('five_needle_loom')).toBe(1);
+    // 白银/鎏金 5 针，棱彩升至 6 针
+    world.addRelic('five_needle_loom', 'prismatic');
+    expect(world.getRelicRank('five_needle_loom')).toBe(3);
+    for (let i = 0; i < 6; i++) {
+      expect(fireShuttleNeedle(world)).toBe(true);
+    }
+    expect(world.tetheredNeedles.length).toBe(6);
+
+    // 寒霜编丝：白银 3 枚碎刺 vs 棱彩 7 枚碎刺
+    const wSilver = new GameWorld();
+    wSilver.startNewRun(false);
+    wSilver.addRelic('frost_braid', 'silver');
+    const e1 = createEnemyFromSpec(801, 'slime', 640, 360, 1, 1);
+    e1.frozenTimer = 1.5;
+    wSilver.enemies = [e1];
+    applyDamageToEnemy(wSilver, e1, 999, { bypassArmor: true });
+    expect(wSilver.projectiles.length).toBe(3);
+
+    const wPris = new GameWorld();
+    wPris.startNewRun(false);
+    wPris.addRelic('frost_braid', 'prismatic');
+    const e2 = createEnemyFromSpec(802, 'slime', 640, 360, 1, 1);
+    e2.frozenTimer = 1.5;
+    wPris.enemies = [e2];
+    applyDamageToEnemy(wPris, e2, 999, { bypassArmor: true });
+    expect(wPris.projectiles.length).toBe(7);
   });
 
   it('enforces escalating wave difficulty, narrow Stage 4 bounds, real Ice Silk Wall slow/dash-break, and mini-boss overtime lock', () => {

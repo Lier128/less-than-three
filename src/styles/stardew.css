@@ -737,4 +737,199 @@ body {
   color: #361a10;
 }
 
+/* ===== v4.7 左上角已持有海克斯徽章条与悬停详情浮卡 ===== */
+.hud-augment-tray {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.hud-aug-badge {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: #2b1710;
+  border: 2px solid #8ba4b8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: help;
+  pointer-events: auto;
+  box-shadow: 0 2px 5px rgba(15, 8, 4, 0.45);
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.hud-aug-badge:hover {
+  transform: translateY(-2px) scale(1.08);
+  box-shadow: 0 4px 10px rgba(255, 209, 102, 0.45);
+}
+
+.hud-aug-badge.tier-silver {
+  border-color: #b4c8d8;
+  background: linear-gradient(180deg, #32404e 0%, #1f2833 100%);
+}
+
+.hud-aug-badge.tier-gold {
+  border-color: #f0b74f;
+  background: linear-gradient(180deg, #4f2f16 0%, #2e190c 100%);
+}
+
+.hud-aug-badge.tier-prismatic {
+  border-color: #ff77aa;
+  background: linear-gradient(135deg, #4b1d3d 0%, #281b44 55%, #4d2a1b 100%);
+  box-shadow: 0 0 8px rgba(255, 119, 170, 0.45);
+}
+
+.hud-aug-badge img {
+  image-rendering: pixelated;
+  display: block;
+}
+
+.hud-aug-pip {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  min-width: 13px;
+  height: 12px;
+  padding: 0 2px;
+  border-radius: 3px;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 12px;
+  text-align: center;
+  border: 1px solid #2b160e;
+}
+
+.hud-aug-pip.tier-silver {
+  background: #d8e5f0;
+  color: #243442;
+}
+
+.hud-aug-pip.tier-gold {
+  background: #ffd166;
+  color: #3a1c11;
+}
+
+.hud-aug-pip.tier-prismatic {
+  background: linear-gradient(90deg, #ff5d8f 0%, #ffd166 100%);
+  color: #2e0f1c;
+}
+
+.augment-hover-tooltip {
+  position: absolute;
+  top: 128px;
+  left: 12px;
+  width: 312px;
+  padding: 10px 12px;
+  z-index: 40;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.aug-tip-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.aug-tip-icon {
+  image-rendering: pixelated;
+  background: rgba(58, 28, 17, 0.14);
+  border: 1.5px solid #965b2c;
+  border-radius: 6px;
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+.aug-tip-title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aug-tip-name {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #3a1c11;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aug-tip-tier {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.aug-tip-tier.tier-silver {
+  background: #dce8f2;
+  color: #2c4154;
+  border: 1px solid #8ea7bc;
+}
+
+.aug-tip-tier.tier-gold {
+  background: #ffe3a3;
+  color: #7a420d;
+  border: 1px solid #c98628;
+}
+
+.aug-tip-tier.tier-prismatic {
+  background: linear-gradient(90deg, #ffd4e5 0%, #fff0c2 100%);
+  color: #9e1f55;
+  border: 1px solid #d44d84;
+}
+
+.aug-tip-sub {
+  font-size: 11px;
+  font-weight: 800;
+  color: #6b3f20;
+}
+
+.aug-tip-trigger {
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #7d411c;
+  background: rgba(181, 115, 56, 0.16);
+  border-radius: 4px;
+  padding: 2px 7px;
+  align-self: flex-start;
+}
+
+.aug-tip-body {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #3e1f14;
+  font-weight: 700;
+}
+
+.aug-tip-body b {
+  color: #b52432;
+}
+
+.aug-tip-perk {
+  font-size: 11px;
+  font-weight: 800;
+  color: #8c2f1b;
+}
+
+.aug-tip-next {
+  font-size: 10.5px;
+  color: #5c371c;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(140, 82, 40, 0.45);
+  line-height: 1.38;
+}
+
+.aug-tip-next.max {
+  color: #9e1f55;
+  font-weight: 900;
+}
+
+
 

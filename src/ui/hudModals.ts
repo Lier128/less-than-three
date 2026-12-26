@@ -1,8 +1,13 @@
 import {
+  AUGMENT_TIER_META,
   DUO_RESONANCE_MAP,
+  SYNERGY_TAG_LABEL,
   WEAPON_FORMS,
   WEAPON_FORM_MAP,
   WEAVE_RELIC_MAP,
+  computeCardLiveSynergyHint,
+  getAugmentUpgradeCost,
+  getNextAugmentTier,
 } from '../data/buildTree';
 import {
   COMPANION_MAP,
@@ -18,7 +23,7 @@ export function pxImg(key: string, size = 24): string {
   return `<img class="px-icon" src="${getPixelIconUrl(key, 3)}" width="${size}" height="${size}" alt="${key}" />`;
 }
 
-export type DraftTabId = 'relics' | 'gift' | 'workshop';
+export type DraftTabId = 'gift' | 'workshop';
 
 function mask(world: GameWorld, text: string): string {
   return maskTextWithLovePreserved(text, world.hasSenseActive('pen'));
@@ -63,12 +68,128 @@ export function buildDraftPreviewRibbonContent(
     </div>`;
 }
 
+/**
+ * 第 1 幕：海克斯三选一全屏抽卡仪式（按夜数固定 白银 → 鎏金 → 棱彩 节奏 + 单卡独立重随 + 4 段极简可读布局）
+ */
+function buildHexAugmentCeremonyHtml(world: GameWorld): string {
+  const tier = world.draftTier;
+  const tMeta = AUGMENT_TIER_META[tier];
+
+  const duoBarHtml =
+    world.activeDuos.length > 0
+      ? world.activeDuos
+          .map(
+            (id) =>
+              `<span class="hex-duo-chip" title="${DUO_RESONANCE_MAP[id].desc}">★ ${DUO_RESONANCE_MAP[id].name}</span>`
+          )
+          .join('')
+      : `<span class="hex-duo-hint">凑齐 火+彩墨 / 冰+雷 / 火+冰 / 画布+回响 自动觉醒双元素共鸣</span>`;
+
+  const cardsHtml = world.draftRelicChoices
+    .map((rId, idx) => {
+      const def = WEAVE_RELIC_MAP[rId];
+      const spec = def.tiers[tier];
+      const liveSyn = computeCardLiveSynergyHint(rId, world.knots, world.relics);
+      const isRerolled = !!world.draftCardRerolled[idx];
+      const canReroll = !isRerolled && world.driedFlowers >= 1;
+      const isWeaponMod = !!def.weaponOnly;
+
+      const tagsHtml = def.tags
+        .map((t) => {
+          const info = SYNERGY_TAG_LABEL[t];
+          return `<span class="hex-el-tag" style="--tag-col:${info.color};">${info.name}</span>`;
+        })
+        .join('');
+
+      return `
+        <div class="hex-card-col" style="--deal-delay:${idx * 75}ms;">
+          <button
+            type="button"
+            class="hex-card tier-${tier} ${isWeaponMod ? 'weapon-mod' : ''}"
+            data-relic-id="${def.id}"
+            style="background-image:url('${tMeta.frameImg}');"
+          >
+            <div class="hex-card-top">
+              <span class="hex-slot-pill ${isWeaponMod ? 'weapon' : ''}">${tMeta.label} · ${def.slotLabel}</span>
+              <div class="hex-tag-row">${tagsHtml}</div>
+            </div>
+
+            <div class="hex-emblem-block">
+              <div class="hex-emblem-ring tier-${tier}">
+                <img class="hex-emblem-img" src="${def.iconImg}" width="66" height="66" alt="${def.name}" />
+                <span class="hex-rank-pip tier-${tier}">${tMeta.roman}</span>
+              </div>
+              <div class="hex-card-name">${def.name}</div>
+            </div>
+
+            <div class="hex-effect-box">
+              <div class="hex-trigger-pill">触发 · ${def.triggerLabel}</div>
+              <div class="hex-headline">${spec.headline}</div>
+              ${spec.extraNote ? `<div class="hex-tier-perk tier-${tier}">✦ ${spec.extraNote}</div>` : ''}
+            </div>
+
+            <div class="hex-syn-footer ${liveSyn.kind}">
+              ${liveSyn.text}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            class="hex-reroll-btn ${isRerolled ? 'used' : ''}"
+            data-reroll-slot="${idx}"
+            ${canReroll ? '' : 'disabled'}
+          >
+            ${
+              isRerolled
+                ? '✓ 本卡已重随'
+                : world.driedFlowers < 1
+                ? `${pxImg('flower', 13)} 干花不足 (×1)`
+                : `${pxImg('flower', 13)} 重随此卡 (×1)`
+            }
+          </button>
+        </div>`;
+    })
+    .join('');
+
+  return `
+    <div class="hex-draft-backdrop tier-${tier}">
+      <div class="hex-ceremony-shell">
+        <div class="hex-ceremony-header">
+          <div class="hex-ceremony-title-group">
+            <div class="hex-ceremony-kicker">
+              <span class="hex-night-pill">第 ${world.wave} 夜破晓 · 固定阶位</span>
+              <span class="hex-tier-pill tier-${tier}">${tMeta.label} ${tMeta.roman}</span>
+            </div>
+            <h2 class="hex-ceremony-title">${tMeta.ceremonyTitle}</h2>
+            <div class="hex-ceremony-sub">${tMeta.ceremonySub}</div>
+          </div>
+          <div class="hex-ceremony-wallet">
+            <div class="hex-wallet-purse">
+              ${pxImg('flower', 18)}
+              <span>干花 <b>×${world.driedFlowers}</b></span>
+            </div>
+            <div class="hex-wallet-note">破晓保底 +1 已入账</div>
+          </div>
+        </div>
+
+        <div class="hex-cards-stage">
+          ${cardsHtml}
+        </div>
+
+        <div class="hex-ceremony-footer">
+          <div class="hex-duo-strip">${duoBarHtml}</div>
+          <span class="hex-step-hint">挑选 1 张卡片编入海克斯，随后进入篝火赠礼与补给</span>
+        </div>
+      </div>
+    </div>`;
+}
+
 export function buildModalHtml(
   world: GameWorld,
   draftTab: DraftTabId,
   hoveredKeepsake: KeepsakeId | null
 ): string {
-  // 1. 主标题页：开局 3 选 1「纯红毛线武器形态」（Hades 底盘范式）
+  // 1. 主标题页：开局 3 选 1「纯红毛线武器形态」
   if (world.phase === 'title') {
     const selectedForm = WEAPON_FORM_MAP[world.weapon];
     const weaponCardsHtml = WEAPON_FORMS.map((wf) => {
@@ -88,7 +209,7 @@ export function buildModalHtml(
         <div class="banana-modal banana-title-modal" style="background-image:url('./assets/ui/modal_title_frame.png');">
           <div class="title-header-block">
             <h1 class="logo-title">Less Than Three <span class="logo-heart">&lt;3</span></h1>
-            <div class="title-subtitle">《小于三》 · 选择你的红毛线武器形态，在通关中自由拼装流派</div>
+            <div class="title-subtitle">《小于三》 · 选择你的红毛线武器形态，在通关中自由拼装海克斯流派</div>
           </div>
 
           <div class="weapon-picker-grid">
@@ -107,7 +228,12 @@ export function buildModalHtml(
       </div>`;
   }
 
-  // 2. 林间篝火整备弹窗：3 短页签（编织改件 3选1 | 赠出信物 | 干花工坊）
+  // 2A. 整备第 1 幕：全屏海克斯三选一抽卡仪式
+  if (world.phase === 'draft' && world.draftStep === 'augment' && world.draftRelicPicksLeft > 0) {
+    return buildHexAugmentCeremonyHtml(world);
+  }
+
+  // 2B. 整备第 2 幕：林间篝火围炉夜话（精简 2 页签：赠出信物 | 干花补给）
   if (world.phase === 'draft' && world.currentDraftCompanion) {
     const comp = COMPANION_MAP[world.currentDraftCompanion];
     const intactList = KEEPSAKES.filter((k) => world.bodyKeepsakes.has(k.id));
@@ -127,140 +253,113 @@ export function buildModalHtml(
       })
       .join('');
 
-    // 步骤 ①：编织改件 3 选 1（随机散件涌现流派，支持 1 朵干花重抽！）
-    const duoChipsHtml =
-      world.activeDuos.length > 0
-        ? world.activeDuos
-            .map(
-              (id) =>
-                `<span class="duo-badge-chip" title="${DUO_RESONANCE_MAP[id].desc}">★ ${DUO_RESONANCE_MAP[id].name}</span>`
-            )
-            .join('')
-        : `<span class="relic-duo-hint">凑齐 火+彩墨 / 冰+雷 / 火+冰 / 画布+回响 自动觉醒隐藏双元素共鸣</span>`;
+    const bought = world.workshopBoughtThisNight;
+    const expandCost = world.getHeartExpandCost();
+    const canHeal = !bought && world.driedFlowers >= 2 && world.hearts < world.maxHearts;
+    const canExpand = !bought && world.driedFlowers >= expandCost && world.maxHearts < 5;
 
-    const canReroll = world.driedFlowers >= 1 && world.draftRelicPicksLeft > 0;
-    const relicCardsHtml =
-      world.draftRelicPicksLeft <= 0
-        ? `<div class="relic-done-banner">
-             <b>✓ 本夜编织改件已收入囊中</b>（已持有 ${world.relics.size} 枚改件）<br/>
-             <span>请切至「赠出信物」与旅人交换感官，或在「干花工坊」用 2 朵干花再开启一次 3 选 1！</span>
-           </div>`
-        : world.draftRelicChoices
+    const ownedRelicsArr = Array.from(world.relics);
+    const augmentAscendRows =
+      ownedRelicsArr.length === 0
+        ? `<div class="workshop-muted">尚未装配海克斯天赋</div>`
+        : ownedRelicsArr
             .map((rId) => {
-              const r = WEAVE_RELIC_MAP[rId];
-              const isWeaponHammer = !!r.weaponOnly;
+              const def = WEAVE_RELIC_MAP[rId];
+              const curTier = world.getRelicTier(rId) ?? 'silver';
+              const curMeta = AUGMENT_TIER_META[curTier];
+              const nextTier = getNextAugmentTier(curTier);
+              const cost = getAugmentUpgradeCost(curTier);
+              const nextMeta = nextTier ? AUGMENT_TIER_META[nextTier] : null;
+              const ok = !bought && nextTier !== null && cost !== null && world.driedFlowers >= cost;
+              const previewText = nextTier
+                ? def.tiers[nextTier].extraNote ?? def.tiers[nextTier].headline.replace(/<[^>]+>/g, '')
+                : '已臻最高棱彩阶位';
+
               return `
-                <button type="button" class="relic-choice-card ${isWeaponHammer ? 'hammer' : ''}" data-relic-id="${r.id}">
-                  <div class="relic-card-head">
-                    <span class="relic-card-title">${pxImg(r.icon, 20)} ${r.name}</span>
-                    <span class="relic-card-badge ${isWeaponHammer ? 'hammer' : ''}">${r.badge}</span>
+                <div class="ascend-row tier-${curTier}">
+                  <img class="ascend-icon" src="${def.iconImg}" width="32" height="32" alt="${def.name}" />
+                  <div class="ascend-meta">
+                    <div class="ascend-head">
+                      <b>${def.name}</b>
+                      <span class="ascend-tier-tag tier-${curTier}">${curMeta.label}${nextMeta ? ` ➔ ${nextMeta.label}` : ' MAX'}</span>
+                    </div>
+                    <div class="ascend-preview">${previewText}</div>
                   </div>
-                  <div class="relic-card-desc">${r.desc}</div>
-                  <div class="relic-card-syn">${r.synergyHint}</div>
-                </button>`;
-            })
-            .join('');
-
-    const relicsBodyHtml = `
-      <div class="relic-toolbar">
-        <div class="relic-toolbar-left">
-          <span class="relic-pick-counter">本夜可选改件 <b>×${world.draftRelicPicksLeft}</b></span>
-          ${duoChipsHtml}
-        </div>
-        <button type="button" class="oak-btn sm" id="btn-reroll-relics" ${canReroll ? '' : 'disabled'}>
-          ${pxImg('flower', 13)} 重抽 3 选 1 (×1)
-        </button>
-      </div>
-      <div class="relic-choice-grid">${relicCardsHtml}</div>`;
-
-    const canHeal = world.driedFlowers >= 1 && world.hearts < world.maxHearts;
-    const canExtraRelic = world.driedFlowers >= 2 && world.relics.size < 12;
-    const canExpand = world.driedFlowers >= 3 && world.maxHearts < 5;
-
-    const knotUpgradeBtns =
-      world.knots.length === 0
-        ? `<span class="workshop-muted">暂未救出同行伙伴</span>`
-        : world.knots
-            .map((k, idx) => {
-              const c = COMPANION_MAP[k.companionId];
-              const maxed = k.stars >= 3;
-              const ok = !maxed && world.driedFlowers >= 2;
-              return `
-                <button type="button" class="workshop-knot-chip" data-upgrade-knot="${idx}" ${
-                  ok ? '' : 'disabled'
-                }>
-                  ${pxImg(c.icon, 14)}
-                  <span>${c.name}</span>
-                  <span class="chip-stars">${maxed ? 'MAX' : `${k.stars}★→${k.stars + 1}★`}</span>
-                </button>`;
+                  <button
+                    type="button"
+                    class="oak-btn sm ${ok ? 'primary' : ''}"
+                    data-upgrade-relic="${rId}"
+                    ${ok ? '' : 'disabled'}
+                  >
+                    ${
+                      !nextTier
+                        ? '已满阶'
+                        : bought
+                        ? '本夜已购'
+                        : world.driedFlowers < (cost ?? 99)
+                        ? `需 ×${cost}`
+                        : `淬炼 ×${cost}`
+                    }
+                  </button>
+                </div>`;
             })
             .join('');
 
     const workshopHtml = `
-      <div class="workshop-banner">
+      <div class="workshop-banner ${bought ? 'spent' : ''}">
         <span class="workshop-balance">${pxImg('flower', 18)} 持有冬日干花 <b>×${world.driedFlowers}</b></span>
-        <span class="workshop-source">击杀精英 +1 · 小Boss +3 · 高温救人 +1（工坊消费不占用本夜主选）</span>
+        <span class="workshop-source">${
+          bought
+            ? '✓ 本夜补给限额已用完（剩余干花留待下夜海克斯单卡重随）'
+            : '破晓 +1 · 衔花精英 +1/夜 · 小Boss +2 · 高温救人 +1（每夜限购 1 项补给）'
+        }</span>
       </div>
-      <div class="workshop-grid">
-        <div class="workshop-item">
-          <div class="workshop-item-head">
-            <span>${pxImg('cocoa', 18)} 热可可暖身</span>
-            <span class="price-pill">${pxImg('flower', 12)} ×1</span>
+      <div class="workshop-two-col">
+        <div class="workshop-left-col">
+          <div class="workshop-item">
+            <div class="workshop-item-head">
+              <span>${pxImg('cocoa', 18)} 热可可暖身</span>
+              <span class="price-pill">${pxImg('flower', 12)} ×2</span>
+            </div>
+            <div class="workshop-item-desc">立即回复 +1 颗心灯（当前 ${world.hearts}/${world.maxHearts}）</div>
+            <button type="button" class="oak-btn sm secondary" id="btn-ws-heal" ${canHeal ? '' : 'disabled'}>
+              ${bought ? '本夜已购补给' : world.hearts >= world.maxHearts ? '心灯已满' : world.driedFlowers < 2 ? '还差 ' + (2 - world.driedFlowers) + ' 朵' : '饮用回血 (+1)'}
+            </button>
           </div>
-          <div class="workshop-item-desc">立即回复 +1 颗心灯（当前 ${world.hearts}/${world.maxHearts}）</div>
-          <button type="button" class="oak-btn sm secondary" id="btn-ws-heal" ${canHeal ? '' : 'disabled'}>
-            ${world.hearts >= world.maxHearts ? '心灯已满' : world.driedFlowers < 1 ? '干花不足' : '饮用回血 (+1)'}
-          </button>
+
+          <div class="workshop-item">
+            <div class="workshop-item-head">
+              <span>${pxImg('heart', 18)} 暖春心灯扩容</span>
+              <span class="price-pill">${pxImg('flower', 12)} ×${expandCost}</span>
+            </div>
+            <div class="workshop-item-desc">永久生命上限 +1 并回满（上限 5 颗 · 价格递增 4→6）</div>
+            <button type="button" class="oak-btn sm primary" id="btn-ws-expand" ${canExpand ? '' : 'disabled'}>
+              ${bought ? '本夜已购补给' : world.maxHearts >= 5 ? '已达上限 5 颗' : world.driedFlowers < expandCost ? '还差 ' + (expandCost - world.driedFlowers) + ' 朵' : `永久扩容 (×${expandCost})`}
+            </button>
+          </div>
         </div>
 
-        <div class="workshop-item">
+        <div class="workshop-ascend-panel">
           <div class="workshop-item-head">
-            <span>${pxImg('spool', 18)} 织机淬炼 · 改件再选</span>
-            <span class="price-pill">${pxImg('flower', 12)} ×2</span>
+            <span>${pxImg('flower', 17)} 天赋淬炼升阶（银 ➔ 金 ×3 · 金 ➔ 棱彩 ×5）</span>
           </div>
-          <div class="workshop-item-desc">本夜立刻额外获得 +1 次编织改件 3 选 1（自由拼装加速成型！）</div>
-          <button type="button" class="oak-btn sm" id="btn-ws-extra-relic" ${canExtraRelic ? '' : 'disabled'}>
-            ${world.relics.size >= 12 ? '改件已集齐' : world.driedFlowers < 2 ? '还差 ' + (2 - world.driedFlowers) + ' 朵' : '追加 1 次 3 选 1'}
-          </button>
-        </div>
-
-        <div class="workshop-item">
-          <div class="workshop-item-head">
-            <span>${pxImg('heart', 18)} 暖春心灯扩容</span>
-            <span class="price-pill">${pxImg('flower', 12)} ×3</span>
-          </div>
-          <div class="workshop-item-desc">永久最大生命上限 +1 并回满该格（上限 5 颗）</div>
-          <button type="button" class="oak-btn sm primary" id="btn-ws-expand" ${canExpand ? '' : 'disabled'}>
-            ${world.maxHearts >= 5 ? '已达上限 5 颗' : world.driedFlowers < 3 ? '还差 ' + (3 - world.driedFlowers) + ' 朵' : '永久扩容 (+1 上限)'}
-          </button>
-        </div>
-
-        <div class="workshop-item">
-          <div class="workshop-item-head">
-            <span>${pxImg('flower', 18)} 伙伴干花升星</span>
-            <span class="price-pill">${pxImg('flower', 12)} ×2</span>
-          </div>
-          <div class="workshop-knot-list">${knotUpgradeBtns}</div>
+          <div class="ascend-list">${augmentAscendRows}</div>
         </div>
       </div>`;
 
-    let bodyHtml = '';
-    if (draftTab === 'relics') {
-      bodyHtml = relicsBodyHtml;
-    } else if (draftTab === 'gift') {
-      bodyHtml = `
+    const bodyHtml =
+      draftTab === 'gift'
+        ? `
         <div class="draft-memory-ribbon" id="draft-memory-ribbon">
           ${buildDraftPreviewRibbonContent(world, hoveredKeepsake)}
         </div>
         <div class="awaken-grid">
           ${
             giftCardsHtml ||
-            '<div class="empty-gift-note">全部 8 件信物均已赠出！可在「编织改件」或「干花工坊」强化后直接出发。</div>'
+            '<div class="empty-gift-note">全部 8 件信物均已赠出！可在「干花补给」淬炼天赋后直接出发。</div>'
           }
-        </div>`;
-    } else {
-      bodyHtml = workshopHtml;
-    }
+        </div>`
+        : workshopHtml;
 
     return `
       <div class="modal-backdrop light-veil">
@@ -272,12 +371,9 @@ export function buildModalHtml(
               <div class="campfire-quote">“${mask(world, comp.quoteSaved)}”</div>
             </div>
             <div class="draft-tabs">
-              <button type="button" class="draft-tab-btn ${draftTab === 'relics' ? 'active' : ''}" id="tab-draft-relics">
-                编织改件${world.draftRelicPicksLeft > 0 ? ` (${world.draftRelicPicksLeft})` : ' ✓'}
-              </button>
               <button type="button" class="draft-tab-btn ${draftTab === 'gift' ? 'active' : ''}" id="tab-draft-gift">赠出信物</button>
               <button type="button" class="draft-tab-btn ${draftTab === 'workshop' ? 'active' : ''}" id="tab-draft-workshop">
-                ${pxImg('flower', 13)} 干花工坊 (${world.driedFlowers})
+                ${pxImg('flower', 13)} 干花补给 (${world.driedFlowers})
               </button>
             </div>
           </div>
@@ -285,7 +381,7 @@ export function buildModalHtml(
           <div class="campfire-body">${bodyHtml}</div>
 
           <div class="campfire-footer">
-            <span class="campfire-hint">已装配 ${world.relics.size} 枚改件 · 点击左上角护符可调序 · 选完改件后赠出信物或直接出发</span>
+            <span class="campfire-hint">已装配 ${world.relics.size} 枚海克斯（悬停左上徽章查看详情） · 点击左上角护符可调序</span>
             <button type="button" class="oak-btn sm secondary" id="btn-leave-campfire">
               整装出发 ➔ 第 ${world.wave + 1} 夜
             </button>
@@ -358,7 +454,7 @@ export function buildModalHtml(
             </div>
             <div class="stat-tile">
               <div class="stat-tile-val">${win ? `${world.giftedHistory.length} 件` : `${world.relics.size} 枚`}</div>
-              <div class="stat-tile-lbl">${win ? '倾心赠出' : '编织改件'}</div>
+              <div class="stat-tile-lbl">${win ? '倾心赠出' : '海克斯天赋'}</div>
             </div>
             <div class="stat-tile">
               <div class="stat-tile-val">${world.maxSingleLoopDamage.toLocaleString()}</div>
@@ -374,7 +470,7 @@ export function buildModalHtml(
             ${
               win
                 ? `<b>破晓手记：</b>${buildPersonalMemorySentence(world)}`
-                : '<b>检修手记：</b>绕柱/顺风/借火命中敌人可触发限时【织绒护盾】抵挡掉血；过关优先搭配【编织改件】与感官赠礼激发双元素共鸣！'
+                : '<b>检修手记：</b>绕柱/顺风/借火命中敌人可触发限时【织绒护盾】抵挡掉血；破晓善用干花单卡重随追出双元素共鸣，或在篝火将核心天赋淬炼升阶！'
             }
           </div>
 

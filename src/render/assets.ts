@@ -130,4 +130,31 @@ export async function preloadAllAssets(): Promise<void> {
       sprites[key] = await loadImg(url);
     })
   );
+
+  // 预热海克斯三阶定制卡框与 16 枚天赋像素图标（不阻塞主界面首帧，开牌零闪烁）
+  const warmUiUrls = [
+    './assets/ui/card_silver_frame.png',
+    './assets/ui/card_gold_frame.png',
+    './assets/ui/card_prismatic_frame.png',
+    './assets/augments/ember_thread.png',
+    './assets/augments/prism_canvas.png',
+    './assets/augments/volt_spool.png',
+    './assets/augments/echo_knot.png',
+    './assets/augments/clockwork_stars.png',
+    './assets/augments/frost_braid.png',
+    './assets/augments/campfire_rekindle.png',
+    './assets/augments/swift_shuttle.png',
+    './assets/augments/thorn_weave.png',
+    './assets/augments/harmonic_tether.png',
+    './assets/augments/shepherd_cord.png',
+    './assets/augments/pillar_compass.png',
+    './assets/augments/spring_coil_fist.png',
+    './assets/augments/wall_breaker_slam.png',
+    './assets/augments/five_needle_loom.png',
+    './assets/augments/barbed_recall.png',
+  ];
+  for (const url of warmUiUrls) {
+    const img = new Image();
+    img.src = url;
+  }
 }

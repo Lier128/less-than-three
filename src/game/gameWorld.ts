@@ -1,10 +1,16 @@
 import { sound } from '../audio/soundEngine';
 import {
+  AUGMENT_TIER_META,
   DUO_RESONANCE_MAP,
   WEAPON_FORM_MAP,
   WEAVE_RELIC_MAP,
   computeActiveDuoResonances,
-  rollCampfireRelicChoices,
+  getAugmentRank,
+  getAugmentUpgradeCost,
+  getDraftTierForWave,
+  getNextAugmentTier,
+  rollHexAugmentChoices,
+  rollSingleReplacementAugment,
 } from '../data/buildTree';
 import { COMPANIONS, KEEPSAKE_MAP } from '../data/roguelikeData';
 import {
@@ -17,6 +23,7 @@ import {
 import { detectSelfLoop, dist } from '../math/loopGeometry';
 import { getPlayerSpoolAnchor } from '../render/topDownSprites';
 import {
+  AugmentTier,
   BossFrostWave,
   BoundKnot,
   CampfireProp,
@@ -124,12 +131,20 @@ export class GameWorld {
   public waveDuration = 46;
   public tutorialStep: TutorialStep = 0;
 
-  // v4.6 Hades 式红毛线三武器底盘 + 局内编织改件 + 隐藏双元素共鸣 + 地形限时护盾
+  // v4.7 海克斯三阶抽卡仪式 + 红毛线三武器底盘 + 隐藏双元素共鸣 + 防崩坏干花经济
   public weapon: WeaponFormId = 'loop_scarf';
   public relics: Set<WeaveRelicId> = new Set();
+  public relicTiers: Map<WeaveRelicId, AugmentTier> = new Map();
   public activeDuos: DuoResonanceId[] = [];
+  public draftStep: 'augment' | 'campfire' = 'augment';
+  public draftTier: AugmentTier = 'silver';
   public draftRelicChoices: WeaveRelicId[] = [];
+  public draftCardRerolled: boolean[] = [false, false, false];
+  public draftSeenInNight: Set<WeaveRelicId> = new Set();
   public draftRelicPicksLeft = 0;
+  public workshopBoughtThisNight = false;
+  public heartExpandCount = 0;
+  public flowerEliteSpawnedInWave = false;
 
   public yarnShieldTimer = 0;
   public yarnShieldCd = 0;
@@ -312,7 +327,11 @@ export class GameWorld {
   }
 
   public get fistChargeMaxHold(): number {
-    return this.relics.has('spring_coil_fist') ? 0.45 : 0.62;
+    const springRank = this.getRelicRank('spring_coil_fist');
+    if (springRank >= 3) return 0.36;
+    if (springRank === 2) return 0.4;
+    if (springRank === 1) return 0.45;
+    return 0.62;
   }
 
   public get fistChargeRatio(): number {
@@ -374,20 +393,36 @@ export class GameWorld {
     this.activeDuos = next;
   }
 
+  public getRelicTier(id: WeaveRelicId): AugmentTier | null {
+    const t = this.relicTiers.get(id);
+    if (t) return t;
+    return this.relics.has(id) ? 'silver' : null;
+  }
+
+  public getRelicRank(id: WeaveRelicId): 0 | 1 | 2 | 3 {
+    const t = this.getRelicTier(id);
+    return t ? getAugmentRank(t) : 0;
+  }
+
+  public addRelic(id: WeaveRelicId, tier: AugmentTier = 'silver'): void {
+    this.relics.add(id);
+    this.relicTiers.set(id, tier);
+  }
+
   public selectWeaveRelic(id: WeaveRelicId): boolean {
     if (this.draftRelicPicksLeft <= 0 || this.relics.has(id)) return false;
-    this.relics.add(id);
+    this.addRelic(id, this.draftTier);
     this.draftRelicPicksLeft = Math.max(0, this.draftRelicPicksLeft - 1);
     const def = WEAVE_RELIC_MAP[id];
+    const tMeta = AUGMENT_TIER_META[this.draftTier];
     this.pushSystemLog(
-      `[WEAVE] 编入新改件：【${def.name}】(${def.badge})`,
+      `[HEX] 编入${tMeta.label}海克斯：【${def.name}】(${def.slotLabel})`,
       `> ${def.synergyHint}`,
       'boot'
     );
     this.recomputeDuos();
-    if (this.draftRelicPicksLeft > 0) {
-      this.draftRelicChoices = rollCampfireRelicChoices(this.weapon, this.relics, 3);
-    } else {
+    if (this.draftRelicPicksLeft <= 0) {
+      this.draftStep = 'campfire';
       this.draftRelicChoices = this.draftRelicChoices.filter((c) => c !== id);
     }
     sound.playRescueChime();
@@ -395,28 +430,32 @@ export class GameWorld {
     return true;
   }
 
-  public rerollCampfireRelics(): boolean {
-    if (this.driedFlowers < 1 || this.draftRelicPicksLeft <= 0) return false;
-    this.driedFlowers -= 1;
-    this.draftRelicChoices = rollCampfireRelicChoices(this.weapon, this.relics, 3);
-    sound.playGraze();
-    this.onHudDirty?.();
-    return true;
-  }
-
-  public spendFlowerExtraRelic(): boolean {
-    if (this.driedFlowers < 2) return false;
-    const nextChoices = rollCampfireRelicChoices(this.weapon, this.relics, 3);
-    if (nextChoices.length === 0) return false;
-    this.driedFlowers -= 2;
-    this.draftRelicPicksLeft += 1;
-    this.draftRelicChoices = nextChoices;
-    this.pushSystemLog(
-      '[WORKSHOP] 干花淬炼织机：本夜额外解锁 +1 次编织改件拾取！',
-      '> 请切换「编织改件」页签挑选你的新构筑部件。',
-      'boot'
+  /**
+   * 海克斯单卡独立重随：仅消耗 1 朵干花替换指定槽位卡片，且每张卡本夜限重随 1 次
+   */
+  public rerollDraftCard(slotIdx: number): boolean {
+    if (
+      this.draftRelicPicksLeft <= 0 ||
+      this.driedFlowers < 1 ||
+      slotIdx < 0 ||
+      slotIdx >= this.draftRelicChoices.length ||
+      this.draftCardRerolled[slotIdx]
+    ) {
+      return false;
+    }
+    const replacement = rollSingleReplacementAugment(
+      this.weapon,
+      this.relics,
+      this.draftRelicChoices,
+      this.draftSeenInNight,
+      this.draftTier
     );
-    sound.playRescueChime();
+    if (!replacement) return false;
+    this.driedFlowers -= 1;
+    this.draftRelicChoices[slotIdx] = replacement;
+    this.draftCardRerolled[slotIdx] = true;
+    this.draftSeenInNight.add(replacement);
+    sound.playGraze();
     this.onHudDirty?.();
     return true;
   }
@@ -430,11 +469,15 @@ export class GameWorld {
     if (this.phase === 'finale_p3_heart') return 880;
     const emptyCount = 8 - this.bodyKeepsakes.size;
     const diaryBonus = this.knots.some((k) => k.keepsakeId === 'diary') ? 120 : 0;
+    const shepherdRank = this.getRelicRank('shepherd_cord');
+    const shepherdLen = shepherdRank >= 3 ? 120 : shepherdRank === 2 ? 75 : 0;
     const cappedKillLen = Math.min(MAX_KILL_LENGTH_BONUS, this.killLengthBonus);
     const comboExtend = this.comboTimer > 0 ? Math.min(110, this.comboCount * 28) : 0;
     return Math.max(
       270,
-      Math.round(385 + emptyCount * 68 + diaryBonus + cappedKillLen + comboExtend + this.tempLengthBonus)
+      Math.round(
+        385 + emptyCount * 68 + diaryBonus + shepherdLen + cappedKillLen + comboExtend + this.tempLengthBonus
+      )
     );
   }
 
@@ -477,38 +520,66 @@ export class GameWorld {
     return true;
   }
 
+  public getHeartExpandCost(): number {
+    return this.heartExpandCount === 0 ? 4 : 6;
+  }
+
   public spendFlowerHeal(): boolean {
-    if (this.driedFlowers < 1 || this.hearts >= this.maxHearts) return false;
-    this.driedFlowers -= 1;
+    if (this.workshopBoughtThisNight || this.driedFlowers < 2 || this.hearts >= this.maxHearts) {
+      return false;
+    }
+    this.driedFlowers -= 2;
     this.hearts = Math.min(this.maxHearts, this.hearts + 1);
+    this.workshopBoughtThisNight = true;
     sound.playRescueChime();
     this.onHudDirty?.();
     return true;
   }
 
-  public spendFlowerUpgradeKnot(knotIdx: number): boolean {
-    const target = this.knots[knotIdx];
-    if (!target || target.stars >= 3 || this.driedFlowers < 2) return false;
-    this.driedFlowers -= 2;
-    target.stars = Math.min(3, target.stars + 1);
-    target.pulseTimer = 0.8;
+  /**
+   * 篝火天赋淬炼升阶（替代无感伙伴升星）：白银→鎏金 3 朵，鎏金→棱彩 5 朵，每夜限购 1 项补给
+   */
+  public spendFlowerUpgradeRelic(id: WeaveRelicId): boolean {
+    if (this.workshopBoughtThisNight) return false;
+    const curTier = this.getRelicTier(id);
+    if (!curTier) return false;
+    const nextTier = getNextAugmentTier(curTier);
+    const cost = getAugmentUpgradeCost(curTier);
+    if (!nextTier || cost === null || this.driedFlowers < cost) return false;
+
+    this.driedFlowers -= cost;
+    this.relicTiers.set(id, nextTier);
+    this.workshopBoughtThisNight = true;
+    const def = WEAVE_RELIC_MAP[id];
+    const nextMeta = AUGMENT_TIER_META[nextTier];
+    this.pushSystemLog(
+      `[FORGE] 干花淬炼升阶：【${def.name}】晋升至 ${nextMeta.label}！`,
+      `> ${def.tiers[nextTier].extraNote ?? def.synergyHint}`,
+      'love'
+    );
     sound.playRescueChime();
     this.onHudDirty?.();
     return true;
   }
 
   public spendFlowerExpandHeart(): boolean {
-    if (this.driedFlowers < 3 || this.maxHearts >= 5) return false;
-    this.driedFlowers -= 3;
+    const cost = this.getHeartExpandCost();
+    if (this.workshopBoughtThisNight || this.driedFlowers < cost || this.maxHearts >= 5) {
+      return false;
+    }
+    this.driedFlowers -= cost;
+    this.heartExpandCount += 1;
     this.maxHearts = Math.min(5, this.maxHearts + 1);
     this.hearts = Math.min(this.maxHearts, this.hearts + 1);
+    this.workshopBoughtThisNight = true;
     sound.playRescueChime();
     this.onHudDirty?.();
     return true;
   }
 
   public getCurrentSpeedMultiplier(): number {
-    const swiftBonus = this.relics.has('swift_shuttle') ? 0.16 : 0;
+    const swiftRank = this.getRelicRank('swift_shuttle');
+    const swiftBonus = swiftRank === 3 ? 0.3 : swiftRank === 2 ? 0.22 : swiftRank === 1 ? 0.15 : 0;
     const loopFlowBonus =
       this.weapon === 'loop_scarf' && this.loopFlowTimer > 0
         ? this.loopFlowTimer > 1.8
@@ -527,9 +598,17 @@ export class GameWorld {
     this.hearts = 3;
     this.maxHearts = 3;
     this.relics = new Set();
+    this.relicTiers = new Map();
     this.activeDuos = [];
+    this.draftStep = 'augment';
+    this.draftTier = 'silver';
     this.draftRelicChoices = [];
+    this.draftCardRerolled = [false, false, false];
+    this.draftSeenInNight = new Set();
     this.draftRelicPicksLeft = 0;
+    this.workshopBoughtThisNight = false;
+    this.heartExpandCount = 0;
+    this.flowerEliteSpawnedInWave = false;
     this.yarnShieldTimer = 0;
     this.yarnShieldCd = 0;
     this.weaveSlideCd = 0;
@@ -642,6 +721,7 @@ export class GameWorld {
     this.chargeRamHitIds.clear();
     this.villagerSpawnedInWave = 0;
     this.miniBossSpawnedInWave = false;
+    this.flowerEliteSpawnedInWave = false;
     this.spawnAccum = 0;
 
     if (this.isFinale) {
@@ -782,7 +862,7 @@ export class GameWorld {
           this.fistAttackCd = 0.25;
           resolveTautFistJab(this);
         } else {
-          this.fistAttackCd = 0.56;
+          this.fistAttackCd = this.getRelicRank('spring_coil_fist') >= 3 ? 0.4 : 0.56;
           resolveTautFistHeavySlam(this, Math.max(0.25, ratio), false);
         }
       }
@@ -834,8 +914,9 @@ export class GameWorld {
     }
 
     const hasPostman = this.knots.some((k) => k.companionId === 'postman');
-    const swiftMult = this.relics.has('swift_shuttle') ? 0.72 : 1.0;
-    this.dashTimer = 0.28;
+    const swiftRank = this.getRelicRank('swift_shuttle');
+    const swiftMult = swiftRank === 3 ? 0.55 : swiftRank === 2 ? 0.65 : swiftRank === 1 ? 0.75 : 1.0;
+    this.dashTimer = swiftRank >= 2 ? 0.38 : 0.28;
     this.dashCd = (hasPostman ? 0.72 : 1.08) * swiftMult;
 
     sound.playDash();
@@ -896,7 +977,8 @@ export class GameWorld {
     this.playerAngle = this.chargeAimAngle;
 
     const hasPostman = this.knots.some((k) => k.companionId === 'postman');
-    const swiftMult = this.relics.has('swift_shuttle') ? 0.72 : 1.0;
+    const swiftRank = this.getRelicRank('swift_shuttle');
+    const swiftMult = swiftRank === 3 ? 0.55 : swiftRank === 2 ? 0.65 : swiftRank === 1 ? 0.75 : 1.0;
     const duration = 0.42 + p * 0.34;
     this.chargeDashPower = p;
     this.chargeDashDuration = duration;
@@ -1241,7 +1323,8 @@ export class GameWorld {
         (z) => (nowMs - z.createdAt) / 1000 < 3.0 && dist(this.player, z.centroid) < 125
       );
       if (inFreshWarmZone) {
-        speed *= this.relics.has('shepherd_cord') ? 1.22 : 1.14;
+        const shepRank = this.getRelicRank('shepherd_cord');
+        speed *= shepRank >= 2 ? 1.28 : shepRank === 1 ? 1.2 : 1.14;
       }
     }
 
@@ -1365,36 +1448,42 @@ export class GameWorld {
     if (this.yarnShieldTimer > 0) {
       this.yarnShieldTimer = 0;
       this.invulnTimer = 0.65;
-      const hasThorn = this.relics.has('thorn_weave');
+      const thornRank = this.getRelicRank('thorn_weave');
+      const shockR = thornRank >= 3 ? 245 : thornRank === 2 ? 220 : 185;
+      const thornDmg = thornRank >= 3 ? 165 : thornRank === 2 ? 115 : 75;
+      const thornPierce = thornRank >= 3 ? 2 : 1;
       pushShockwave(this, {
         x: this.player.x,
         y: this.player.y,
         radius: 18,
-        maxRadius: 185,
-        color: hasThorn ? '#90be6d' : '#ffd166',
-        life: 0.36,
-        maxLife: 0.36,
+        maxRadius: shockR,
+        color: thornRank >= 3 ? '#ff9f1c' : thornRank > 0 ? '#90be6d' : '#ffd166',
+        life: 0.38,
+        maxLife: 0.38,
       });
       for (const foe of this.enemies) {
         const dx = foe.x - this.player.x;
         const dy = foe.y - this.player.y;
         const d = Math.hypot(dx, dy) || 1;
-        if (d < 185) {
-          foe.vx += (dx / d) * 320;
-          foe.vy += (dy / d) * 320;
-          if (hasThorn && foe.hp > 0) {
-            applyDamageToEnemy(this, foe, 75, { armorPierce: 1, tag: 'impact' });
+        if (d < shockR) {
+          foe.vx += (dx / d) * 340;
+          foe.vy += (dy / d) * 340;
+          if (thornRank > 0 && foe.hp > 0) {
+            if (thornRank >= 2) foe.frozenTimer = Math.max(foe.frozenTimer, 1.2);
+            if (thornRank >= 3) applyBurn(foe, 3.2, 24);
+            applyDamageToEnemy(this, foe, thornDmg, { armorPierce: thornPierce, tag: 'impact' });
+            if (thornRank >= 3 && foe.hp > 0) addSparkStacks(this, foe, 2, 58);
           }
         }
       }
       sound.playRescueChime();
-      spawnParticles(this, this.player.x, this.player.y, '#ffd166', 14, 185, 4.8);
+      spawnParticles(this, this.player.x, this.player.y, '#ffd166', 16, 195, 4.8);
       this.shakeMag = Math.max(this.shakeMag, 4.5);
       addPopup(
         this,
         this.player.x,
         this.player.y - 28,
-        hasThorn ? '荆棘织盾反震！' : '织绒护盾抵挡！',
+        thornRank >= 3 ? '棱彩荆棘雷火反震！' : thornRank > 0 ? '荆棘织盾反震！' : '织绒护盾抵挡！',
         '#ffd166',
         1.14
       );
@@ -1540,7 +1629,16 @@ export class GameWorld {
       if (tg.timer <= 0) {
         const cfg = getWaveBalanceConfig(this.wave);
         spawnParticles(this, tg.x, tg.y, tg.kind === 'scissor_crab' ? '#ff4d6d' : '#caf0f8', 7, 120, 4);
-        this.enemies.push(createEnemyFromSpec(tg.id, tg.kind, tg.x, tg.y, cfg.hpScale, cfg.speedScale));
+        const enemy = createEnemyFromSpec(tg.id, tg.kind, tg.x, tg.y, cfg.hpScale, cfg.speedScale);
+        // 防崩坏干花经济（Spec 007）：每夜（第 2 夜起）仅首只精英携带金色干花印记，杜绝顺风刷怪泛滥！
+        const isEliteKind =
+          tg.kind === 'scissor_crab' || tg.kind === 'frost_rhino' || tg.kind === 'frost_priest';
+        if (this.wave >= 2 && !this.isFinale && isEliteKind && !this.flowerEliteSpawnedInWave) {
+          enemy.carriesFlower = true;
+          this.flowerEliteSpawnedInWave = true;
+          addPopup(this, tg.x, tg.y - 24, '✦ 衔花精英现身 (+1 干花)', '#ffd166', 0.98);
+        }
+        this.enemies.push(enemy);
       } else active.push(tg);
     }
     this.spawnTelegraphs = active;
@@ -1593,19 +1691,23 @@ export class GameWorld {
     this.projectiles = this.projectiles.filter((p) => p.life > 0);
 
     const now = performance.now();
-    const fireRadius = this.relics.has('campfire_rekindle') ? 175 : 135;
+    const rekindleRank = this.getRelicRank('campfire_rekindle');
+    const fireRadius = rekindleRank >= 3 ? 235 : rekindleRank === 2 ? 200 : rekindleRank === 1 ? 165 : 135;
+    const fireDps = rekindleRank >= 3 ? 52 : rekindleRank === 2 ? 46 : 34;
+    const prismRank = this.getRelicRank('prism_canvas');
+    const paintRadius = prismRank >= 3 ? 165 : prismRank === 2 ? 150 : 135;
     const hasNeonDuo = this.activeDuos.includes('neon_blaze');
     for (const z of this.paintedZones) {
       const elapsed = (now - z.createdAt) / 1000;
       z.alpha = Math.max(0, 1 - elapsed / z.duration);
       if (z.isFireZone || hasNeonDuo) {
         for (const e of this.enemies) {
-          if (e.hp > 0 && dist(e, z.centroid) < fireRadius) applyBurn(e, 1.5, 34);
+          if (e.hp > 0 && dist(e, z.centroid) < fireRadius) applyBurn(e, 1.5, fireDps);
         }
       }
-      if (this.relics.has('prism_canvas')) {
+      if (prismRank > 0) {
         for (const e of this.enemies) {
-          if (e.hp > 0 && dist(e, z.centroid) < 135) e.paintMarked = true;
+          if (e.hp > 0 && dist(e, z.centroid) < paintRadius) e.paintMarked = true;
         }
       }
       // 织环专属暖区安全域：踩入 3s 内新圈的敌人略微减速
@@ -1728,13 +1830,26 @@ export class GameWorld {
       if (this.phase === 'finale_p1') {
         this.enterFinalePhase2();
       } else {
+        // 破晓通关保底入账 +1 干花（稳定低波动经济，彻底替代精英无限刷花）
+        this.driedFlowers += 1;
         if (this.rescuedQueue.length === 0) {
           const pool = COMPANIONS.map((c) => c.id);
           this.rescuedQueue.push(pool[this.wave % pool.length]);
         }
         this.currentDraftCompanion = this.rescuedQueue.shift() ?? 'match_girl';
-        this.draftRelicChoices = rollCampfireRelicChoices(this.weapon, this.relics, 3);
+        this.draftTier = getDraftTierForWave(this.wave, this.quickJudgeMode);
+        this.draftRelicChoices = rollHexAugmentChoices(
+          this.weapon,
+          this.relics,
+          this.draftTier,
+          this.knots,
+          3
+        );
         this.draftRelicPicksLeft = this.draftRelicChoices.length > 0 ? 1 : 0;
+        this.draftCardRerolled = this.draftRelicChoices.map(() => false);
+        this.draftSeenInNight = new Set(this.draftRelicChoices);
+        this.draftStep = this.draftRelicPicksLeft > 0 ? 'augment' : 'campfire';
+        this.workshopBoughtThisNight = false;
         this.phase = 'draft';
         this.hoverPreviewKeepsake = null;
         this.onHudDirty?.();

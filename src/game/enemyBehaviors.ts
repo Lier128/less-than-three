@@ -424,8 +424,9 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       e.burnTimer = Math.max(0, e.burnTimer - dt);
       e.hp -= e.burnDps * dt;
       if (e.armorShells > 0) {
+        const meltThreshold = host.getRelicRank('ember_thread') >= 2 ? 0.65 : 1.25;
         e.burnArmorAccum += dt;
-        if (e.burnArmorAccum >= 1.25) {
+        if (e.burnArmorAccum >= meltThreshold) {
           e.burnArmorAccum = 0;
           e.armorShells--;
           spawnParticles(host, e.x, e.y, '#ff9f1c', 8, 140, 4);
@@ -710,16 +711,17 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       host.herWarmth = Math.max(15, host.herWarmth - 15 * dt);
     }
 
-    // 极速滑梭改件：轻跃冲刺穿怪叠电弧与底伤！
+    // 极速滑梭改件：轻跃冲刺穿怪叠 1/2/3 层电弧与底伤，棱彩穿怪直接劈雷并碎冰丝墙！
+    const swiftRank = host.getRelicRank('swift_shuttle');
     if (
       host.dashTimer > 0 &&
-      host.relics.has('swift_shuttle') &&
+      swiftRank > 0 &&
       e.grazeCd <= 0 &&
       dist(e, host.player) < e.radius + 22
     ) {
       e.grazeCd = 0.45;
-      host.grazeBonusChips += 12;
-      addSparkStacks(host, e, 1, 48);
+      host.grazeBonusChips += swiftRank >= 3 ? 24 : swiftRank === 2 ? 20 : 12;
+      addSparkStacks(host, e, swiftRank >= 3 ? 3 : swiftRank === 2 ? 2 : 1, 52);
       spawnParticles(host, e.x, e.y, '#00f5d4', 5, 130, 3.5);
     }
 

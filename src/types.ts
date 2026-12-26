@@ -137,16 +137,31 @@ export interface WeaponFormDef {
   strengthNote: string;
 }
 
+export type AugmentTier = 'silver' | 'gold' | 'prismatic';
+
+export type AugmentSlotKind = 'loop' | 'dash' | 'shield' | 'burst' | 'weapon';
+
+export interface AugmentTierSpec {
+  headline: string;
+  extraNote?: string;
+}
+
 export interface WeaveRelicDef {
   id: WeaveRelicId;
   name: string;
   badge: string;
+  slotKind: AugmentSlotKind;
+  slotLabel: string;
+  triggerLabel: string;
   icon: string;
+  iconImg: string;
   accentColor: string;
   weaponOnly?: WeaponFormId;
+  baseTier: AugmentTier;
   tags: SynergyTag[];
   desc: string;
   synergyHint: string;
+  tiers: Record<AugmentTier, AugmentTierSpec>;
 }
 
 export interface DuoResonanceDef {
@@ -266,6 +281,8 @@ export interface Enemy {
   animPhase: number;
   stepDustTimer: number;
   lungeTelegraph?: number;
+  /** 衔花精英标记：每夜至多 1 只精英携带干花光环，击败掉落 +1 干花（杜绝无限刷花） */
+  carriesFlower?: boolean;
 }
 
 export interface IceCrackHazard {
@@ -380,6 +397,8 @@ export interface DelayedEchoBurst {
   color: string;
   isFire: boolean;
   applyPaint: boolean;
+  armorPierce?: number;
+  pullStrength?: number;
 }
 
 export interface SystemLogEntry {

@@ -7,7 +7,7 @@
 - **不要**在 Canvas 护符或 DOM HUD 中使用系统默认 Emoji；**改为**调用 `src/render/pixelIcons.ts` 的 `getPixelIconCanvas()` / `getPixelIconUrl()` 渲染统一 `12×12` 16-bit 像素图标。
 - **不要**把主角、常规怪物、冰封居民或篝火退回无动作的静态单帧平移贴纸或粗糙矢量圆，也不要对左右对称的纯俯视朝下怪（如 `frost_rhino` / `tailor_spider`）仅做 `scale(-1, 1)` 水平翻转，且不要让红毛线直接从主角身体中心拉出；**改为**通过 `src/render/topDownSprites.ts` 驱动 3×2 多朝向行走帧精灵表（正面/侧面/背面 × 2 帧）或 `facingAngle` 360° 平滑实转向 + 步态雪尘，并始终以 `getPlayerSpoolAnchor()` 作为背部毛线轴出线锚点。
 - **不要**在冬日蜜糖橡木手绘世界观中混入赛博蓝黑 CMD 终端框、压在屋顶上的大块黑虚线空占位框、Canvas 硬直角黑底荧光条或系统文字心形 `♥♡`；**改为**统一使用暖羊皮纸/黄铜发条打字纸带、黄铜红线小扣点、圆角暖木胶囊标签 `drawWoodPillTag()` 及 `pixelIcons.ts` 像素心（`heart` / `heart_empty`）。
-- **不要**将 `driedFlowers` 干花图标复用于底部已赠出信物空槽，也不要让干花只累加不扣除；**改为**已赠槽使用专属红线同心结 `knot_seal`，干花通过 `FlyingFlower` 掉落飞行入账并在篝火【干花工坊】严格校验扣费。
+- **不要**将 `driedFlowers` 干花图标复用于底部已赠出信物空槽，也不要让干花只累加不扣除，更不要让常规精英 100% 无上限掉花或允许在篝火以平价无限加抽天赋/无限制购买补给（顺风局会买空全游戏并抹平构筑差异）；**改为**已赠槽使用专属红线同心结 `knot_seal`，干花通过破晓保底 `+1` + 每夜至多 1 只「衔花精英（`carriesFlower`）」`+1` + 小 Boss `+2` + 高温救人 `+1` 严格控量，消费聚焦于海克斯单卡重随（`1` 朵/卡，每卡限 1 次）与篝火每夜限购 1 项补给（回血 `2` / 天赋淬炼升阶 `3→5` / 扩容 `4→6`）。
 - **不要**把小 Boss 顶部血条放在 `y < 88`（会与左上同行护符牌横向碰撞）或在 `draft` 阶段继续绘制 Canvas 首波新手引导条，也不要用 `transition: width` 做进度条动画；**改为**将 Boss 血条置于 `y = 94`、引导条仅限 `phase === 'playing'`、进度条统一用 `transform: scaleX(...)` GPU 合成动画。
 - **不要**在 `src/math/loopGeometry.ts` 中调用遗留的 `segmentsIntersect()`；**改为**调用已修复的 `segmentIntersectionExact()`，并保留 `detectSelfLoop()` 的最小周长/面积防抖阈值避免原地抖动误成圈。
 - **不要**让常规怪物无预警贴脸刷新；**改为**经 `GameWorld.queueEnemySpawn()` 生成 `1.25s` 破冰预警圈（`SpawnTelegraph`，尽量距玩家 `> 135px`）倒计时结束后再调用 `materializeEnemy()`。
