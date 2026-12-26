@@ -19,7 +19,9 @@
   - [已完成] **v5.4 「红线织法」命名重塑、6 大双色织鸣与「知音专精 × 跨界染色」双轨信物羁绊（Spec 014 `Verified`）**：全仓去「海克斯」化统一为白银/鎏金/棱彩【织法】与 6 大【双色织鸣】（强制双独立来源防单卡自亮，补齐【雪崩引力】【碎冰重锤】【极光连爆】），取消知音白送干花霸权，实装 8 组知音专精、跨界载体染色/`[E]` 瞬发旅人连携、全 8 件信物星级缩放与篝火三维角标预览。
   - [已完成] **v5.5 清除突兀短红绳、三武器高辨识度像素样式升级与篝火弹窗排版精修（Spec 015 `Verified`）**：彻底移除角色身后多余僵直短红绳与重叠假发条；新增三把武器专属 16-bit 像素精灵（缠红线黄铜机械重拳套、黄铜红玉织梭长针、鎏金织梭挂坠）并实装前后纵深分层渲染，同步重构篝火赠礼木框留白与精简文案。
   - [已完成] **v5.6 全屏沉浸式冬夜开局标题界面与定制美术重塑（Spec 016 `Verified`）**：Nano Banana 新生无字 16:9 冬夜像素主视觉图与透明像素标题徽标、活态冬夜飘雪/灯塔/提灯呼吸光晕标题画布，以及「主屏 → 行前整装三武器 → 旅途手记」全键鼠无弹窗开局体验。
-  - [下一步] 全线特性已合入 `main`，实机体验 v5.6 成品并准备黑客松打包发布。
+  - [已完成] **v5.7 清怪破晓传送门、GPU 级渲染/顿帧性能优化与全 Boss 攻防博弈重构（Spec 017 `Verified`）**：告别倒计时切关改为有限怪群全歼开启破晓传送门入下关；根治 `willReadFrequently` CPU 软画布回传与每帧汉字粗描边/全屏渐变/CSS 模糊卡顿；重调 1→5 夜曲线与绷弦红拳手感和防无限控死韧性，为全 5 大 Boss 实装正面格挡反击/绕背弱点/黄金拼招/弹反核心球与终局嵌冰巨拳博弈。
+  - [已完成] **v5.8 全三武器（织环 / 绷弦 / 飞梭）与全图 Boss/精英双向攻防博弈体系（Spec 018 `Verified`）**：补齐织环【完美织闪反切】与真实主角方位/防小圈一键扒 Boss 全甲、飞梭【正面盾弹针 + 绕背插针背后扯线破防 + 棱彩五针绊网弹反 + 反远距放风筝压迫】、绷弦【炽弦刚拳精准满蓄窗】及全图 5 大精英怪三武器统一方向/拼招/断线博弈。
+  - [下一步] 全线特性已合入并验证通过（53/53 单测 + `tsc && vite build`），实机验收 v5.8 全三武器攻防博弈手感。
 
 ## 核心文档导航
 | 文档 | 用途 | 何时阅读 |
@@ -47,6 +49,8 @@
 | 014 | [014-weave-arts-and-dual-track-keepsake-synergy.md](./specs/014-weave-arts-and-dual-track-keepsake-synergy.md) | `Verified` | v5.4 红线织法命名重塑、6 大双色织鸣与「知音专精 × 跨界染色」双轨信物羁绊 |
 | 015 | [015-weapon-visuals-and-scarf-cleanup.md](./specs/015-weapon-visuals-and-scarf-cleanup.md) | `Verified` | v5.5 清除突兀短红绳、定制三武器高清像素精灵并升级绷弦巨拳/飞梭悬针/织环绕梭 3D 分层演出 |
 | 016 | [016-opening-title-screen.md](./specs/016-opening-title-screen.md) | `Verified` | v5.6 全屏活态冬夜开局标题界面、Nano Banana 无字主视觉/像素徽标与三视图行前整备 |
+| 017 | [017-portal-progression-perf-and-boss-duels.md](./specs/017-portal-progression-perf-and-boss-duels.md) | `Verified` | v5.7 清怪开启破晓传送门、GPU 级渲染性能优化与全 5 大 Boss 攻防博弈重构 |
+| 018 | [018-all-weapons-duel-counterplay.md](./specs/018-all-weapons-duel-counterplay.md) | `Verified` | v5.8 全三武器（织环/绷弦/飞梭）专属攻防绝技与全图 5 大精英三武器统一方向/拼招博弈 |
 
 ## 外部参考文档（仓库既有）
 - [docs/GDD_V3_RED_SCARF_LOOP_ROGUELIKE.md](../GDD_V3_RED_SCARF_LOOP_ROGUELIKE.md)：v3.0 玩法总案（含部分未落地设想，现状以代码与 Spec 为准）。

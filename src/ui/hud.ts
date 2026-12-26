@@ -105,7 +105,7 @@ export class HudController {
       w.phase === 'finale_p2_knot' || w.phase === 'finale_p3_heart'
         ? `${w.finaleP2Sub}|${w.finaleP3Sub}|${w.finaleReturnSpeaker?.name ?? ''}`
         : '';
-    return `${w.phase}|${w.wave}|${w.stage.id}|${w.hearts}/${w.maxHearts}|${w.driedFlowers}|${w.weapon}|${w.overtimeBossLock ? 1 : 0}|${this.selectedKnotForSwap ?? -1}|${w.hasSenseActive('pen') ? 1 : 0}|${w.hasSenseActive('watch') ? 1 : 0}|${w.nightMemoryBanner?.text ?? ''}|${knotsSig}|${ksSig}|${relSig}|${duoSig}|${draftSig}|${finSig}`;
+    return `${w.phase}|${w.wave}|${w.stage.id}|${w.hearts}/${w.maxHearts}|${w.driedFlowers}|${w.weapon}|${w.stagePortal.active ? 1 : 0}|${w.overtimeBossLock ? 1 : 0}|${this.selectedKnotForSwap ?? -1}|${w.hasSenseActive('pen') ? 1 : 0}|${w.hasSenseActive('watch') ? 1 : 0}|${w.nightMemoryBanner?.text ?? ''}|${knotsSig}|${ksSig}|${relSig}|${duoSig}|${draftSig}|${finSig}`;
   }
 
   private onWorldHudDirty(): void {
@@ -171,17 +171,22 @@ export class HudController {
           w.finaleBoss.phase === 2 ? `二阶段暴走 · 圣像 ${pct}%` : `击破永冬圣像 · ${pct}%`
         );
         isOvertime = w.finaleBoss.phase === 2;
-      } else if (w.overtimeBossLock) {
-        txt = this.maskText('极夜加时 · 击败巨兽');
-        isOvertime = true;
-      } else if (!w.hasSenseActive('watch')) {
-        // 卸载 [5] 金色怀表：真实失去时间流逝读秒感！
-        txt = this.maskText('距破晓 ??s');
+      } else if (w.stagePortal.active) {
+        txt = this.maskText('★ 全歼 · 步入传送门');
+        isOvertime = false;
       } else {
-        txt = this.maskText(`距破晓 ${Math.max(0, Math.ceil(w.waveTimer))}s`);
+        const rem = w.getRemainingEnemiesCount();
+        const bossOnField = w.enemies.some((e) => e.isMiniBoss && e.hp > 0);
+        if (!w.hasSenseActive('watch')) {
+          txt = this.maskText(bossOnField ? '守关巨兽 · 剩 ??' : '剩余寒影 ??');
+        } else {
+          txt = this.maskText(bossOnField ? `守关巨兽 · 剩 ${rem}` : `剩余寒影 ${rem}`);
+        }
+        isOvertime = bossOnField;
       }
       if (c.timerEl.textContent !== txt) c.timerEl.textContent = txt;
       c.timerEl.classList.toggle('overtime', isOvertime);
+      c.timerEl.classList.toggle('portal-ready', w.stagePortal.active);
     }
 
     if (c.progressFill) {
@@ -190,9 +195,7 @@ export class HudController {
           ? 1
           : w.phase === 'finale_p2_knot'
           ? 0.94
-          : w.phase === 'finale_p1'
-          ? Math.min(1, Math.max(0, 1 - w.bossHp / Math.max(1, w.bossMaxHp)))
-          : Math.min(1, Math.max(0, 1 - w.waveTimer / Math.max(1, w.waveDuration)));
+          : w.getStageClearRatio();
       const nextTransform = `scaleX(${ratio.toFixed(3)})`;
       if (c.progressFill.style.transform !== nextTransform) {
         c.progressFill.style.transform = nextTransform;
@@ -435,7 +438,9 @@ export class HudController {
     const dawnRatio =
       w.phase === 'finale_p3_heart'
         ? 1
-        : Math.min(1, Math.max(0, 1 - w.waveTimer / Math.max(1, w.waveDuration)));
+        : w.phase === 'finale_p2_knot'
+        ? 0.94
+        : w.getStageClearRatio();
     const hasBossMarker = !w.isFinale && !!w.stage.miniBossKind;
     const stageStars = '★'.repeat(w.stage.difficultyStars);
     const liveWeaponMetric =
@@ -534,21 +539,21 @@ export class HudController {
           <span class="stage-tag-chip" title="${w.stage.mechanicHint}">${this.maskText(w.stage.summitDistanceLabel)}</span>
         </div>
         <div class="clock-main-line">
-          <span class="clock-timer ${w.overtimeBossLock ? 'overtime' : ''}" id="clock-timer-val">${
+          <span class="clock-timer ${w.stagePortal.active ? 'portal-ready' : w.enemies.some((e) => e.isMiniBoss && e.hp > 0) ? 'overtime' : ''}" id="clock-timer-val">${
             this.maskText(
-              w.overtimeBossLock
-                ? '极夜加时 · 击败巨兽'
+              w.stagePortal.active
+                ? '★ 全歼 · 步入传送门'
                 : !w.hasSenseActive('watch')
-                ? '距破晓 ??s'
-                : `距破晓 ${Math.ceil(w.waveTimer)}s`
+                ? '剩余寒影 ??'
+                : `剩余寒影 ${w.getRemainingEnemiesCount()}`
             )
           }</span>
           <span class="clock-sub" id="clock-sub-val">${this.maskText(`驱散 ${w.totalKills}`)}</span>
         </div>
-        <div class="dawn-progress-row" title="破晓进度${hasBossMarker ? '（琥珀刻度为小 Boss 登场节点）' : ''}">
+        <div class="dawn-progress-row" title="本图清剿进度 · 全歼寒影后开启破晓传送门${hasBossMarker ? '（琥珀刻度为守关小 Boss 节点）' : ''}">
           <div class="dawn-progress-track">
             <div class="dawn-progress-fill" id="dawn-progress-fill" style="transform:scaleX(${dawnRatio.toFixed(3)});"></div>
-            ${hasBossMarker ? '<span class="dawn-boss-tick" style="left:35%;"></span>' : ''}
+            ${hasBossMarker ? '<span class="dawn-boss-tick" style="left:42%;"></span>' : ''}
           </div>
           <span class="stage-diff-stars" title="当夜险境等级">${stageStars}</span>
         </div>

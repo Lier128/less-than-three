@@ -295,7 +295,7 @@ export class ScarfRenderer {
       totalLen = this.cachedTotalLen;
     } else {
       const rawPts = [...world.trail, spoolAnchor];
-      const built = buildRibbonSamples(rawPts, maxLen, 6.8, ribbonHalfH, true);
+      const built = buildRibbonSamples(rawPts, maxLen, 9.0, ribbonHalfH, true);
       samples = built.samples;
       totalLen = built.totalLen;
       this.cachedSamplesKey = key;

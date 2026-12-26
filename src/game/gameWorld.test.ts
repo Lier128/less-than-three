@@ -5,11 +5,35 @@ import { maskTextWithLovePreserved } from '../data/roguelikeData';
 import { getWalkSheetFacing } from '../render/topDownSprites';
 import { buildModalHtml } from '../ui/hudModals';
 import { createEnemyFromSpec, spawnMiniBoss } from './enemyBehaviors';
-import { enterFinaleUninstallRitual } from './finaleDirector';
+import { enterFinaleUninstallRitual, updateFinalePhase1Boss } from './finaleDirector';
 import { GameWorld } from './gameWorld';
 import { applyDamageToEnemy, resolveClosedLoop } from './loopResolver';
 import { castLightningSpecial } from './playerSkills';
-import { fireShuttleNeedle, recallShuttleNeedles } from './weaponActions';
+import {
+  fireShuttleNeedle,
+  recallShuttleNeedles,
+  resolveTautFistHeavySlam,
+  resolveTautFistJab,
+  triggerLoopWeaveSlide,
+  updateShuttleNeedles,
+} from './weaponActions';
+
+/** 辅助函数：清光当前地图全部预算、预警、在场敌人与守关小 Boss，待传送门开启后滑入传送门进入整备 */
+function clearStageAndEnterPortal(world: GameWorld): void {
+  world.remainingSpawns = 0;
+  world.spawnTelegraphs = [];
+  world.hazards.wave1EliteSpawned = true;
+  world.enemies = [];
+  world.update(0.04); // 若有守关小 Boss 会在此帧生成
+  world.enemies = []; // 击杀守关小 Boss
+  world.update(0.04); // 全歼 → 开启破晓传送门！
+  expect(world.stagePortal.active).toBe(true);
+  // 等待传送门展开并滑入传送门
+  for (let i = 0; i < 12; i++) world.update(0.04);
+  world.player.x = world.stagePortal.x;
+  world.player.y = world.stagePortal.y;
+  world.update(0.04);
+}
 
 describe('v4.0 Multi-stage arenas, limited tactical campfire, and balanced Wave 1', () => {
   it('loads distinct stages across waves with terrain pillars, wind zones, and mini-boss configs', () => {
@@ -346,9 +370,7 @@ describe('v4.7 Weapon Forms Rework (Spec 007): Weave-Slide Loop, Charge-Cone Fis
   it('emerges builds via 3-choice campfire relics + Hidden Duo Resonances and caps endgame burst inflation', () => {
     const world = new GameWorld();
     world.startNewRun(false, 'loop_scarf');
-    world.waveTimer = 0.01;
-    world.enemies = [];
-    world.update(0.04);
+    clearStageAndEnterPortal(world);
 
     expect(world.phase).toBe('draft');
     expect(world.draftRelicChoices.length).toBe(3);
@@ -535,12 +557,9 @@ describe('v4.7 Hex Augment Fixed Cadence, Per-Card Reroll, Bounded Flower Econom
     const world = new GameWorld();
     world.startNewRun(false, 'loop_scarf');
 
-    // 标准 5 夜：第 1 夜破晓 → 白银；第 2 夜 → 鎏金；第 3 夜 → 棱彩；第 4 夜 → 棱彩
+    // 标准 5 夜：第 1 夜清怪进门 → 白银；第 2 夜 → 鎏金；第 3 夜 → 棱彩；第 4 夜 → 棱彩
     const finishWave = () => {
-      world.waveTimer = 0.01;
-      world.update(0.04); // 若有守门小 Boss 先在此帧登场
-      world.enemies = []; // 模拟击杀场上全部敌人与守门小 Boss
-      world.update(0.04);
+      clearStageAndEnterPortal(world);
     };
 
     const flowersBefore = world.driedFlowers;
@@ -585,18 +604,13 @@ describe('v4.7 Hex Augment Fixed Cadence, Per-Card Reroll, Bounded Flower Econom
       world.draftRelicChoices.some((id) => id === 'shepherd_cord' || id === 'pillar_compass')
     ).toBe(true);
 
-    // 3 夜速览模式：第 1 夜破晓直接鎏金，第 2 夜破晓直接棱彩
+    // 3 夜速览模式：第 1 夜清怪进门直接鎏金，第 2 夜清怪进门直接棱彩
     const quickWorld = new GameWorld();
     quickWorld.startNewRun(true, 'taut_fist');
-    quickWorld.enemies = [];
-    quickWorld.waveTimer = 0.01;
-    quickWorld.update(0.04);
+    clearStageAndEnterPortal(quickWorld);
     expect(quickWorld.draftTier).toBe('gold');
     quickWorld.beginWave(2);
-    quickWorld.waveTimer = 0.01;
-    quickWorld.update(0.04);
-    quickWorld.enemies = [];
-    quickWorld.update(0.04);
+    clearStageAndEnterPortal(quickWorld);
     expect(quickWorld.draftTier).toBe('prismatic');
   });
 
@@ -737,17 +751,27 @@ describe('v4.7 Hex Augment Fixed Cadence, Per-Card Reroll, Bounded Flower Econom
     world.update(0.04);
     expect(world.iceSilkWalls.length).toBe(0);
 
-    // 守门小 Boss 极夜加时拦截：倒计时归零时不放行，击杀后立即进入篝火！
+    // 守门小 Boss 与清怪传送门：即使倒计时归零、小 Boss 存活时绝不开门；全歼清场后开启传送门，滑入方可进入整备！
+    world.remainingSpawns = 0;
+    world.spawnTelegraphs = [];
+    world.enemies = [];
     spawnMiniBoss(world, 'tailor_spider');
-    world.waveTimer = 0.02;
+    world.waveTimer = 0.01;
     world.update(0.04);
     expect(world.phase).toBe('playing');
-    expect(world.overtimeBossLock).toBe(true);
+    expect(world.stagePortal.active).toBe(false);
 
     for (const e of world.enemies) {
-      if (e.isMiniBoss) e.hp = 0;
+      e.hp = 0;
     }
-    world.enemies = world.enemies.filter((e) => e.hp > 0);
+    world.enemies = [];
+    world.update(0.04);
+    // 全歼后开启破晓传送门，等待主角滑入
+    expect(world.phase).toBe('playing');
+    expect(world.stagePortal.active).toBe(true);
+    for (let i = 0; i < 12; i++) world.update(0.04);
+    world.player.x = world.stagePortal.x;
+    world.player.y = world.stagePortal.y;
     world.update(0.04);
     expect(world.phase).toBe('draft');
   });
@@ -771,9 +795,7 @@ describe('v5.1 Love Theme Depth, Soulmate Gifting Ceremony, Sensory Signatures &
   it('rewards soulmate keepsake gifting with +1 star, +1 dried flower, immediate sustain/shield, and in-place gift ceremony', () => {
     const world = new GameWorld();
     world.startNewRun(false);
-    world.waveTimer = 0.01;
-    world.enemies = [];
-    world.update(0.04);
+    clearStageAndEnterPortal(world);
     expect(world.phase).toBe('draft');
 
     // 进入篝火阶段并模拟与卖火柴女孩（最渴望 lantern）围炉夜话
@@ -1156,9 +1178,7 @@ describe('v5.4 Weave Arts Naming, 6 Bipartite Duo Resonances & Soulmate vs Cross
 
     const world = new GameWorld();
     world.startNewRun(false);
-    world.waveTimer = 0.01;
-    world.enemies = [];
-    world.update(0.04);
+    clearStageAndEnterPortal(world);
     const draftHtml = buildModalHtml(world, 'gift', null);
     expect(draftHtml).toContain('织法');
     expect(draftHtml).not.toContain('海克斯');
@@ -1251,5 +1271,577 @@ describe('v5.4 Weave Arts Naming, 6 Bipartite Duo Resonances & Soulmate vs Cross
     const len1Star = wSoul.getMaxScarfLength();
     wSoul.knots.find((k) => k.keepsakeId === 'diary')!.stars = 3;
     expect(wSoul.getMaxScarfLength() - len1Star).toBe(70);
+  });
+});
+
+describe('v5.7 Kill-All-Enemies Portal Progression, Boss Poise, Duel Stances, Deflection & Finale Embedded Hand (Spec 017)', () => {
+  it('never ends a map via countdown; opens a safe-distance portal only after killing all enemies, pauses villager cold decay, and transitions on entry', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'taut_fist');
+    expect(world.stage.id).toBe('village');
+    expect(world.getRemainingEnemiesCount()).toBeGreaterThan(0);
+
+    // 倒计时归零但仍有怪物时：绝不切关、绝不开传送门！
+    world.waveTimer = 0.01;
+    world.update(0.04);
+    expect(world.phase).toBe('playing');
+    expect(world.stagePortal.active).toBe(false);
+
+    // 清空所有预算、预警与在场怪（含分裂出的小雪球）→ 立即开启安全距离传送门！
+    world.remainingSpawns = 0;
+    world.spawnTelegraphs = [];
+    world.hazards.wave1EliteSpawned = true;
+    world.enemies = [];
+    world.update(0.04);
+
+    expect(world.stagePortal.active).toBe(true);
+    expect(world.stagePortal.targetLabel).toContain('冰封松林驿站');
+    expect(Math.hypot(world.stagePortal.x - world.player.x, world.stagePortal.y - world.player.y)).toBeGreaterThanOrEqual(150);
+
+    // 传送门开启后，让主角原地悬停等待，验证未获救旅人不再失温
+    world.mousePos = { x: world.player.x, y: world.player.y };
+    const v = world.villagers[0];
+    v.warmth = 60;
+    const beforeWarmth = v.warmth;
+    for (let i = 0; i < 15; i++) world.update(0.05);
+    expect(world.phase).toBe('playing');
+    expect(v.warmth).toBeGreaterThanOrEqual(beforeWarmth);
+
+    // 滑入传送门 → 切入整备阶段并发放通关干花，完成整备后进入第二张地图！
+    const fl0 = world.driedFlowers;
+    world.player.x = world.stagePortal.x;
+    world.player.y = world.stagePortal.y;
+    world.update(0.04);
+    expect(world.phase).toBe('draft');
+    expect(world.driedFlowers).toBe(fl0 + 1);
+    world.beginWave(world.wave + 1);
+    expect(world.stage.id).toBe('pine_forest');
+  });
+
+  it('enforces Mini-Boss poise (capped generic stun + CC immunity + watch freeze CD + no full-freeze) to stop brainless Taut-Fist stunlocks', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'taut_fist');
+    world.beginWave(2);
+    world.giftKeepsakeToCompanion('sculptor', 'watch');
+    spawnMiniBoss(world, 'fire_eater_yeti');
+    const yeti = world.enemies.find((e) => e.kind === 'fire_eater_yeti')!;
+    yeti.duelStance = 'none';
+    yeti.duelCooldown = 10;
+
+    // 1. 满蓄重拳轰向紧贴右墙的吞火兽：非博弈普通眩晕被韧性限制至 <= 0.75s 并进入 4.5s 控制免疫！
+    world.player = { x: 1030, y: 360 };
+    yeti.x = 1142;
+    yeti.y = 360;
+    world.mousePos = { x: 1165, y: 360 };
+    resolveTautFistHeavySlam(world, 1.0, false);
+    expect(yeti.stunTimer ?? 0).toBeGreaterThan(0);
+    expect(yeti.stunTimer ?? 0).toBeLessThanOrEqual(0.75);
+    expect(yeti.ccImmuneTimer ?? 0).toBeGreaterThan(3.5);
+    expect(world.watchFreezeCd).toBeGreaterThan(3.5); // 金色怀表全屏凝时进入内置 4.2s 冷却！
+
+    // 在控制免疫期间再次贴墙轰击：绝不再被重复眩晕控死！
+    yeti.stunTimer = 0;
+    world.player = { x: 1030, y: 360 };
+    yeti.x = 1142;
+    resolveTautFistHeavySlam(world, 1.0, false);
+    expect(yeti.stunTimer ?? 0).toBe(0);
+
+    // 2. Boss 即使带有 frozenTimer 也不会被冻僵静止（仍保持 55% 迟缓移动）！
+    yeti.stunTimer = 0;
+    yeti.frozenTimer = 0.8;
+    const beforeX = yeti.x;
+    const beforeY = yeti.y;
+    world.player = { x: 500, y: 360 };
+    world.campfires = [];
+    world.hitstopTimer = 0;
+    for (let i = 0; i < 6; i++) world.update(0.04);
+    expect(Math.hypot(yeti.x - beforeX, yeti.y - beforeY)).toBeGreaterThan(2);
+  });
+
+  it('implements Boss Duel Stances (front guard counter vs rear flank stagger, rear weakpoint crit, clash interrupt) and deflectable Boss orbs across weapons', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'taut_fist');
+    world.beginWave(4);
+    spawnMiniBoss(world, 'tailor_spider');
+    const spider = world.enemies.find((e) => e.kind === 'tailor_spider')!;
+    spider.x = 640;
+    spider.y = 360;
+    spider.duelStance = 'guard_counter';
+    spider.duelStanceTimer = 2.5;
+    spider.duelFacingLock = 0; // 面朝正右 (+X)
+    spider.armorShells = 3;
+
+    // 1. 正面硬打蛛王双剪架招：伤害大幅减免、不破甲且触发反震推退！
+    world.player = { x: 720, y: 360 }; // 位于蛛王正前方！
+    world.invulnTimer = 2.0;
+    const frontDmg = applyDamageToEnemy(world, spider, 100, {
+      armorPierce: 1,
+      tag: 'impact',
+      sourcePos: world.player,
+      isHeavyDuelHit: true,
+    });
+    expect(frontDmg).toBeLessThan(20);
+    expect(spider.armorShells).toBe(3); // 正面格挡完全防住破甲！
+    expect(world.player.x).toBeGreaterThan(750); // 被反震推开！
+
+    // 2. 绕背攻击蛛王后腹：立刻击碎架势触发破防硬直并粉碎 2 层甲！
+    world.player = { x: 540, y: 360 }; // 位于蛛王正后方！
+    applyDamageToEnemy(world, spider, 100, {
+      armorPierce: 1,
+      tag: 'impact',
+      sourcePos: world.player,
+      isHeavyDuelHit: true,
+    });
+    expect(spider.duelStance).toBe('staggered');
+    expect(spider.armorShells).toBe(1);
+    expect(spider.vulnerableTimer).toBeGreaterThan(3.0);
+
+    // 3. 绷弦快拳弹反 Boss 核心球 -> 高速飞回砸中 Boss 再次触发破防瘫痪！
+    spider.duelStance = 'none';
+    spider.armorShells = 3;
+    spider.stunTimer = 0;
+    world.player = { x: 480, y: 360 };
+    world.mousePos = { x: 640, y: 360 };
+    world.enemyProjectiles = [
+      {
+        x: 530,
+        y: 360,
+        vx: -230,
+        vy: 0,
+        radius: 16,
+        color: '#ff5d8f',
+        life: 3.0,
+        fromBoss: true,
+        deflectable: true,
+        ownerId: spider.id,
+        deflectDamage: 260,
+        deflectLabel: '反缚蛛王！',
+      },
+    ];
+    resolveTautFistJab(world);
+    expect(world.enemyProjectiles[0].reflected).toBe(true);
+    expect(world.enemyProjectiles[0].vx).toBeGreaterThan(500);
+
+    // 推进若干帧让弹反球飞回砸中蛛王
+    world.hitstopTimer = 0;
+    for (let i = 0; i < 12; i++) world.update(0.03);
+    expect(spider.duelStance).toBe('staggered');
+    expect(spider.armorShells).toBe(1);
+  });
+
+  it('adds Finale P1 Embedded Giant Hand Slam duel that transfers direct hits and shatters Boss armor for all weapons', () => {
+    const world = new GameWorld();
+    world.startNewRun(true, 'taut_fist');
+    world.beginWave(world.maxWaves + 1);
+    expect(world.phase).toBe('finale_p1');
+    const startHp = world.bossHp;
+    expect(world.finaleBoss.armorShells).toBe(3);
+
+    // 触发巨拳砸地嵌冰动作并推进过 1.0s 预警落地
+    world.finaleBoss.action = 'idle';
+    world.finaleBoss.actionTimer = 0.01;
+    world.finaleBoss.patternIndex = 1; // PHASE1_PATTERN[1] === 'hand_slam'
+    world.player = { x: 520, y: 360 };
+    world.invulnTimer = 2.0;
+    updateFinalePhase1Boss(world, 0.04);
+    expect(world.finaleBoss.action).toBe('hand_slam');
+    expect(world.finaleBoss.embeddedHand).not.toBeNull();
+
+    // 推进至砸地嵌入冰面态
+    for (let i = 0; i < 24; i++) updateFinalePhase1Boss(world, 0.05);
+    const hand = world.finaleBoss.embeddedHand!;
+    expect(hand.telegraphTimer).toBe(0);
+    expect(hand.embeddedTimer).toBeGreaterThan(1.5);
+
+    // 用绷弦重拳轰碎嵌冰巨拳 -> 传导伤害并直接剥落 1 层永冬冰甲！
+    world.player = { x: hand.x - 55, y: hand.y };
+    world.mousePos = { x: hand.x + 20, y: hand.y };
+    world.hitEmbeddedFinaleHand(hand, 60, 260);
+    expect(hand.shattered).toBe(true);
+    expect(world.bossHp).toBeLessThan(startHp - 180);
+    expect(world.finaleBoss.armorShells).toBe(2);
+  });
+});
+
+describe('v5.8 All-Weapon Counterplay (Loop Scarf / Shuttle Needle / Taut Fist) & 5 Stage Elites (Spec 018)', () => {
+  it('enforces Loop Scarf Boss armor-pierce cap, true player-facing guard/flank checks, and Perfect Weave-Dodge counter-cut', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    world.beginWave(5);
+    world.hazards.lanterns = []; // 移除信标，避免触发第5夜地形【逆温崩核】清甲，纯粹检验小圈对 Boss 的非博弈破甲上限
+    spawnMiniBoss(world, 'avalanche_warden');
+    const warden = world.enemies.find((e) => e.kind === 'avalanche_warden')!;
+    warden.x = 640;
+    warden.y = 360;
+    warden.duelStance = 'none';
+    warden.duelCooldown = 10;
+    warden.armorShells = 4;
+
+    const smallLoopAroundWarden = {
+      polygon: [
+        { x: 580, y: 310 },
+        { x: 700, y: 310 },
+        { x: 700, y: 410 },
+        { x: 580, y: 410 },
+      ],
+      intersection: { x: 580, y: 310 },
+      cutIndex: 0,
+      area: 12000, // 极小紧圈（普通怪 3 层破甲），但对守关小 Boss 非博弈单圈至多破 1 层甲！
+      perimeter: 440,
+      centroid: { x: 640, y: 360 },
+    };
+
+    // 1. 非博弈紧圈不可一键扒光 Boss 4 层冰甲（单圈受限 <= 1 层）
+    world.player = { x: 710, y: 360 };
+    resolveClosedLoop(world, smallLoopAroundWarden, false);
+    expect(warden.armorShells).toBe(3);
+
+    // 2. Boss 开启正面格挡架势 (面朝右 +X)：主角站在正面强行合环 -> 被格挡不破甲且震断拖尾红线！
+    warden.duelStance = 'guard_counter';
+    warden.duelStanceTimer = 2.5;
+    warden.duelFacingLock = 0;
+    warden.armorShells = 3;
+    world.player = { x: 720, y: 360 };
+    world.invulnTimer = 2.0;
+    world.trail = Array.from({ length: 14 }, (_, i) => ({ x: 700 + i * 2, y: 360 }));
+    resolveClosedLoop(world, smallLoopAroundWarden, false);
+    expect(warden.duelStance).toBe('guard_counter');
+    expect(warden.armorShells).toBe(3);
+    expect(world.trail.length).toBeLessThanOrEqual(4);
+
+    // 3. 主角绕到 Boss 背后 (-X) 合环 -> 直接触发绕背破防硬直并碎 2 甲！
+    world.player = { x: 540, y: 360 };
+    resolveClosedLoop(world, smallLoopAroundWarden, false);
+    expect(warden.duelStance).toBe('staggered');
+    expect(warden.armorShells).toBe(1);
+
+    // 4. 贴近弹幕发动织步滑闪触发【完美织闪】 -> 站在 Boss 正面也能无视格挡直接反切破架势！
+    warden.duelStance = 'guard_counter';
+    warden.duelStanceTimer = 2.5;
+    warden.duelFacingLock = 0;
+    warden.armorShells = 3;
+    warden.stunTimer = 0;
+    world.player = { x: 725, y: 360 };
+    world.mousePos = { x: 760, y: 310 };
+    world.weaveSlideCd = 0;
+    world.trail = [];
+    world.enemyProjectiles = [
+      {
+        x: 755,
+        y: 360,
+        vx: -180,
+        vy: 0,
+        radius: 9,
+        color: '#90e0ef',
+        life: 2.0,
+      },
+    ];
+    triggerLoopWeaveSlide(world);
+    expect(world.perfectWeaveTimer).toBeGreaterThan(2.0);
+
+    // 仍处于 Boss 正前方直接合环：消耗完美织闪无视格挡，立刻反切破架势！
+    world.player = { x: 725, y: 360 };
+    resolveClosedLoop(world, smallLoopAroundWarden, false);
+    expect(world.perfectWeaveTimer).toBe(0);
+    expect(warden.duelStance).toBe('staggered');
+    expect(warden.armorShells).toBe(1);
+  });
+
+  it('implements Shuttle Needle front-shield ricochet, behind-Boss needle recall flank stagger, prismatic tripwire orb deflection, and anti-kite Boss acceleration', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'shuttle_needle');
+    world.beginWave(4);
+    spawnMiniBoss(world, 'tailor_spider');
+    const spider = world.enemies.find((e) => e.kind === 'tailor_spider')!;
+    spider.x = 640;
+    spider.y = 360;
+    spider.duelStance = 'guard_counter';
+    spider.duelStanceTimer = 3.0;
+    spider.duelFacingLock = 0; // 面朝正右 (+X)
+    spider.armorShells = 3;
+
+    // 1. 正面射针撞上蛛王双剪架招：针尖清脆弹开至旁侧冰面，不可钉入 Boss，也不触发破甲！
+    world.player = { x: 780, y: 360 };
+    world.mousePos = { x: 640, y: 360 };
+    world.tetheredNeedles = [];
+    expect(fireShuttleNeedle(world)).toBe(true);
+    for (let i = 0; i < 12; i++) updateShuttleNeedles(world, 0.02);
+    expect(world.tetheredNeedles.length).toBe(1);
+    expect(world.tetheredNeedles[0].state).toBe('pinned');
+    expect(world.tetheredNeedles[0].pinnedEnemyId).toBeNull();
+    expect(spider.armorShells).toBe(3);
+
+    // 2. 几何博弈：哪怕主角人在蛛王前方 (+X)，只要把针插在蛛王身后的冰面 (-X) 再右键猛扯收线，
+    //    红线自背后向前割穿蛛王后腹 -> 直接触发【绕背破防】硬直并碎 2 甲！
+    world.tetheredNeedles = [
+      {
+        id: 9901,
+        x: 540, // 位于蛛王 (640, 360) 正后方！
+        y: 360,
+        vx: 0,
+        vy: 0,
+        state: 'pinned',
+        pinnedEnemyId: null,
+        pinnedVillagerId: null,
+        pinnedOffsetX: 0,
+        pinnedOffsetY: 0,
+        distTraveled: 220,
+        maxDist: 495,
+        hitEnemyIds: [],
+        life: 8,
+      },
+    ];
+    expect(recallShuttleNeedles(world, false)).toBe(true);
+    expect(spider.duelStance).toBe('staggered');
+    expect(spider.armorShells).toBe(1);
+
+    // 3. 棱彩【五针织网】绊索遇到可弹反 Boss 核心球时：绝不误删，而是直接绷网弹反回击！
+    world.relics.add('five_needle_loom');
+    world.relicTiers.set('five_needle_loom', 'prismatic');
+    world.tetheredNeedles = [
+      {
+        id: 9902,
+        x: 520,
+        y: 280,
+        vx: 0,
+        vy: 0,
+        state: 'pinned',
+        pinnedEnemyId: null,
+        pinnedVillagerId: null,
+        pinnedOffsetX: 0,
+        pinnedOffsetY: 0,
+        distTraveled: 100,
+        maxDist: 580,
+        hitEnemyIds: [],
+        life: 8,
+      },
+      {
+        id: 9903,
+        x: 520,
+        y: 440,
+        vx: 0,
+        vy: 0,
+        state: 'pinned',
+        pinnedEnemyId: null,
+        pinnedVillagerId: null,
+        pinnedOffsetX: 0,
+        pinnedOffsetY: 0,
+        distTraveled: 100,
+        maxDist: 580,
+        hitEnemyIds: [],
+        life: 8,
+      },
+    ];
+    world.enemyProjectiles = [
+      {
+        x: 520,
+        y: 360,
+        vx: -240,
+        vy: 0,
+        radius: 16,
+        color: '#ff5d8f',
+        life: 3.0,
+        fromBoss: true,
+        deflectable: true,
+        ownerId: spider.id,
+        deflectDamage: 260,
+      },
+    ];
+    updateShuttleNeedles(world, 0.02);
+    expect(world.enemyProjectiles.length).toBe(1);
+    expect(world.enemyProjectiles[0].reflected).toBe(true);
+
+    // 4. 反远距放风筝压迫：距离 Boss > 360px 时，duelCooldown 衰减明显快于近距
+    spider.duelStance = 'none';
+    spider.stunTimer = 0;
+    spider.x = 300;
+    spider.y = 360;
+    spider.duelCooldown = 5.0;
+    world.player = { x: 450, y: 360 }; // 近距 150px
+    world.enemies = [spider];
+    world.enemyProjectiles = [];
+    world.hitstopTimer = 0;
+    world.update(0.05);
+    const closeDrop = 5.0 - (spider.duelCooldown ?? 0);
+
+    spider.duelCooldown = 5.0;
+    world.player = { x: 860, y: 360 }; // 远距 560px > 360px
+    world.update(0.05);
+    const kiteDrop = 5.0 - (spider.duelCooldown ?? 0);
+    expect(kiteDrop).toBeGreaterThan(closeDrop * 1.3);
+  });
+
+  it('rewards Taut Fist sweet-spot full-charge release (炽弦刚拳) and lets charging scissor_crab interrupt greedy fist charging', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'taut_fist');
+    world.enemies = [createEnemyFromSpec(9910, 'slime', 790, 360, 1, 1)];
+    world.player = { x: 640, y: 360 };
+    world.mousePos = { x: 642, y: 360 }; // 悬停原地蓄力，不撞进史莱姆打断蓄力！
+
+    // 1. 蓄力刚满进入 0.34s 精准窗立刻松手 -> 触发【炽弦刚拳】获得 0.18s 突进霸体与专属标签！
+    world.handlePrimaryMouseDown();
+    for (let i = 0; i < 12; i++) {
+      world.update(0.05);
+      if (world.fistSweetSpotTimer > 0) break;
+    }
+    expect(world.fistSweetSpotTimer).toBeGreaterThan(0);
+    world.enemies[0].x = world.player.x + 80;
+    world.enemies[0].y = world.player.y;
+    world.mousePos = { x: world.player.x + 120, y: world.player.y };
+    world.handlePrimaryMouseUp();
+    expect(world.dashTimer).toBeGreaterThanOrEqual(0.17);
+    expect(world.popups.some((p) => (p.subLabel ?? '').includes('炽弦刚拳'))).toBe(true);
+
+    // 2. 满蓄后继续死按超过黄金窗 -> 精准窗自然过期，回落普通 0.09s 突进
+    world.fistAttackCd = 0;
+    world.dashTimer = 0;
+    world.popups = [];
+    world.enemies = [createEnemyFromSpec(9911, 'slime', 830, 360, 1, 1)];
+    world.player = { x: 640, y: 360 };
+    world.mousePos = { x: 642, y: 360 };
+    world.handlePrimaryMouseDown();
+    for (let i = 0; i < 24; i++) world.update(0.05); // 1.2s >> 0.54s + 0.34s
+    expect(world.fistSweetSpotTimer).toBe(0);
+    world.enemies[0].x = world.player.x + 80;
+    world.enemies[0].y = world.player.y;
+    world.mousePos = { x: world.player.x + 120, y: world.player.y };
+    world.handlePrimaryMouseUp();
+    expect(world.dashTimer).toBeLessThan(0.12);
+
+    // 3. 剪刀蟹高速冲锋撞上正在拉弦蓄力的主角 -> 打断蓄力！
+    world.fistAttackCd = 0;
+    world.dashTimer = 0;
+    world.invulnTimer = 2.0;
+    const crab = createEnemyFromSpec(9912, 'scissor_crab', 660, 360, 1, 1);
+    crab.chargeTimer = -0.05; // 正在高速前冲！
+    crab.chargeDirX = -1;
+    crab.chargeDirY = 0;
+    world.enemies = [crab];
+    world.player = { x: 640, y: 360 };
+    world.handlePrimaryMouseDown();
+    expect(world.isChargingFist).toBe(true);
+    world.hitstopTimer = 0;
+    world.update(0.03);
+    expect(world.isChargingFist).toBe(false);
+    expect(world.popups.some((p) => p.label.includes('剪钳打断蓄力'))).toBe(true);
+  });
+
+  it('unifies directional & clash counterplay across all 5 stage elites (turtle, golem, rhino, crab, mirror_husk) for all 3 weapons', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'taut_fist');
+    world.beginWave(3);
+
+    // 1. 折射冰镜龟：正面减伤 0.38×，绕背任意攻击立刻翻壳 3.6s！
+    const turtle = createEnemyFromSpec(9920, 'glacier_turtle', 640, 360, 1, 1);
+    turtle.facingAngle = 0; // 面朝右
+    turtle.armorShells = 0;
+    world.enemies = [turtle];
+    const turtleFront = applyDamageToEnemy(world, turtle, 100, {
+      tag: 'impact',
+      sourcePos: { x: 720, y: 360 },
+    });
+    expect(turtleFront).toBeLessThan(45);
+    expect(turtle.flippedTimer ?? 0).toBe(0);
+
+    applyDamageToEnemy(world, turtle, 60, {
+      tag: 'impact',
+      sourcePos: { x: 540, y: 360 }, // 背后！
+    });
+    expect(turtle.flippedTimer ?? 0).toBeGreaterThanOrEqual(3.5);
+
+    // 2. 报时铜傀：正面厚盾减伤，绕背打击触发 1.5× 暴击并额外碎甲！
+    const golem = createEnemyFromSpec(9921, 'pendulum_golem', 640, 360, 1, 1);
+    golem.facingAngle = 0;
+    golem.armorShells = 2;
+    world.enemies = [golem];
+    const golemFront = applyDamageToEnemy(world, golem, 100, {
+      armorPierce: 0,
+      tag: 'impact',
+      sourcePos: { x: 720, y: 360 },
+    });
+    expect(golemFront).toBeLessThan(35);
+    expect(golem.armorShells).toBe(2);
+
+    applyDamageToEnemy(world, golem, 100, {
+      armorPierce: 1,
+      tag: 'impact',
+      sourcePos: { x: 540, y: 360 }, // 绕背！
+    });
+    expect(golem.armorShells).toBe(0); // 基础 1 + 绕背额外 1 = 2 层盾瞬间崩碎！
+
+    // 3. 霜壳战犀：冲锋蓄力期 (lungeTelegraph > 0.35) 被重击迎面截停 -> 眩晕 1.8s + 破甲！
+    const rhino = createEnemyFromSpec(9922, 'frost_rhino', 640, 360, 1, 1);
+    rhino.lungeTelegraph = 0.65;
+    rhino.armorShells = 2;
+    world.enemies = [rhino];
+    applyDamageToEnemy(world, rhino, 80, {
+      armorPierce: 1,
+      tag: 'impact',
+      isHeavyDuelHit: true,
+      sourcePos: { x: 700, y: 360 },
+    });
+    expect(rhino.stunTimer ?? 0).toBeGreaterThanOrEqual(1.7);
+    expect(rhino.armorShells).toBe(0);
+
+    // 4. 拟态残响机兵 UNIT-089：绷弦重拳与飞梭扯线均可截断其冰蓝残线触发过载瘫痪！
+    world.beginWave(5);
+    const husk = createEnemyFromSpec(9923, 'mirror_husk', 720, 360, 1, 1);
+    world.enemies = [husk];
+    world.hazards.frostPatches.push({
+      id: 9924,
+      x: 660,
+      y: 340,
+      x2: 660,
+      y2: 380,
+      radius: 12,
+      life: 2.5,
+      maxLife: 2.5,
+      kind: 'mirror_wire',
+      ownerId: husk.id,
+    });
+    world.player = { x: 600, y: 360 };
+    world.mousePos = { x: 700, y: 360 };
+    resolveTautFistHeavySlam(world, 1.0, false);
+    expect(husk.stunTimer ?? 0).toBeGreaterThanOrEqual(2.4);
+
+    // 再测飞梭扯线截断 mirror_wire
+    const husk2 = createEnemyFromSpec(9925, 'mirror_husk', 720, 360, 1, 1);
+    world.weapon = 'shuttle_needle';
+    world.enemies = [husk2];
+    world.hazards.frostPatches = [
+      {
+        id: 9926,
+        x: 650,
+        y: 340,
+        x2: 650,
+        y2: 380,
+        radius: 12,
+        life: 2.5,
+        maxLife: 2.5,
+        kind: 'mirror_wire',
+        ownerId: husk2.id,
+      },
+    ];
+    world.player = { x: 580, y: 360 };
+    world.tetheredNeedles = [
+      {
+        id: 9927,
+        x: 710,
+        y: 360,
+        vx: 0,
+        vy: 0,
+        state: 'pinned',
+        pinnedEnemyId: null,
+        pinnedVillagerId: null,
+        pinnedOffsetX: 0,
+        pinnedOffsetY: 0,
+        distTraveled: 130,
+        maxDist: 495,
+        hitEnemyIds: [],
+        life: 8,
+      },
+    ];
+    recallShuttleNeedles(world, false);
+    expect(husk2.stunTimer ?? 0).toBeGreaterThanOrEqual(2.4);
   });
 });

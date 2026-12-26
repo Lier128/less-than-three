@@ -209,9 +209,9 @@ describe('v5.0 Stage Ecology & Distinct 6-Stage Progression', () => {
     const warden = world.enemies.find((e) => e.kind === 'avalanche_warden')!;
     warden.x = ledge.x;
     warden.y = ledge.y + 130;
-    expect(warden.armorShells).toBe(3);
+    expect(warden.armorShells).toBe(4);
 
-    // 绷弦红拳重拳轰击山壁悬雪岩檐 -> 触发雪崩滚落轰碎巨像全部 3 层冰甲！
+    // 绷弦红拳重拳轰击山壁悬雪岩檐 -> 触发雪崩滚落轰碎巨像全部 4 层冰甲！
     world.player = { x: ledge.x, y: ledge.y + 45 };
     world.mousePos = { x: ledge.x, y: ledge.y };
     resolveTautFistHeavySlam(world, 1.0, false);

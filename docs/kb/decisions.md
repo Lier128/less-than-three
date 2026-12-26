@@ -2,6 +2,24 @@
 
 > 按时间倒序记录关键架构、玩法与工程取舍，明确“选了什么、排除了什么、为何如此”。
 
+## 2026-12-27 | v5.8 全三武器（织环 / 绷弦 / 飞梭）与全图 Boss/精英双向攻防博弈体系（Spec 018）
+- **背景**：Spec 017 重塑了绷弦红拳的 Boss 韧性与架势博弈后，对称审计发现其余两把武器存在逃课与博弈缺口：① 织环围巾结算原以圈心 `centroid` 判攻向导致前后盾随机失真，且普通小圈默认 `2~3` 层破甲可一秒扒光 Boss 全甲；② 飞梭织针可远距直插格挡 Boss 正面并靠 `barbed_recall` 绕过 `applyDamageToEnemy` 硬剥冰甲，棱彩五针绊网会误蒸可弹反核心球，且远距风筝时 Boss 缺乏提速压迫；③ 冰镜龟/铜傀/战犀/剪蟹/`UNIT-089` 五大精英怪的攻防交互未在全部三把武器间拉齐。
+- **决定**：
+  1. **织环·冰舞围巾**：合环攻向改为严格取合环瞬间 `world.player` 方位（正面撞 `guard_counter` 格挡反震并震断拖尾红线），非博弈常规单次攻击对 `isMiniBoss` 破甲封顶 `<= 1`（常规重甲怪保持 `2~3` 破甲爽感）；新增专属绝技【完美织闪 (`perfectWeaveTimer`, 2.8s)】——临身滑闪/轻跃擦过弹幕/冲锋/Boss/震波触发金红电光环，下一圈无视正面格挡直接反切破架势；
+  2. **飞梭·牵线织针**：正面命中盾架势 Boss 或正面冰镜龟/铜傀盾墙时清脆弹开至旁侧冰面不钉入也不白嫖拔针破甲；新增几何绝技【绕背插针 · 背后扯线】——右键收线按受击目标背后针群均点（`targetSourcePosMap`）判攻向，把针插到 Boss 背后再扯线即可触发绕背破防硬直；棱彩五针绊网改为绷网弹反 `deflectable` 核心球；主角距 Boss `> 360px` 放风筝时 Boss 招式与架势冷却加速 `1.45×`；
+  3. **绷弦·缠臂红拳 & 全图 5 大精英统一**：满蓄后 `0.34s` 黄金窗松手触发【炽弦刚拳】（`0.18s` 霸体突进 + `1.16×` 增伤 + 白金光环视觉提示）；剪刀蟹冲锋撞中蓄力主角可打断蓄力、反之重击其前摇触发崩刃破钳；冰镜龟/铜傀升级真实前后方向盾；战犀蓄力冲锋可被重击迎面截停；新增 `severMirrorWiresAt()` 让绷弦重拳与飞梭扯线均可截断 `UNIT-089` 冰蓝残线触发过载瘫痪。
+- **排除方案**：单纯按武器整体削弱织环/飞梭基础伤害（会让清杂变拖沓且无操作正反馈）；放任飞梭靠 `barbed_recall` 直接手改 `e.armorShells` 绕开盾判定。
+- **影响范围**：`src/game/{gameWorld,loopResolver,weaponActions,enemyBehaviors,gameWorld.test}.ts`、`src/render/stageAndVfxRenderer.ts`、`docs/kb/*`。
+
+## 2026-12-26 | v5.7 清怪开启破晓传送门、GPU 级渲染/顿帧性能优化与全 Boss 攻防博弈重构（Spec 017）
+- **背景**：实机游玩暴露三项核心痛点：① 地图按倒计时强制切关，无法完整享受清剿节奏且容易熬时间跳关；② 战斗中明显发卡（根因审计确认：`spriteCache.ts` 返回带 `willReadFrequently: true` 的 CPU 软画布导致每次受击闪白/冰冻/素描/残影均触发 CPU→GPU 每帧上传，`drawJuicyPopups`/`drawWoodPillTag` 每帧对旋转缩放汉字执行 `strokeText`/`measureText`，暴风雪/P2 仍在每帧分配全屏 `createRadialGradient`，`titleScreen.css` 使用 `backdrop-filter: blur(8px)`，且中后期每 0.7s 重拳连续触发 48ms 顿帧形成假卡顿）；③ 绷弦红拳第 1 关起手低伤慢蓄偏吃力，而进入中后期后靠高频击飞撞墙 `2.2s` 眩晕与金色怀表每拳 `2.0s` 全屏冰冻直接无限控死全部 Boss 导致“后面随便打”。
+- **决定**：
+  1. **清怪出传送门推进**：在 `stageRosters.ts` 为常规 5 关引入有限 `totalSpawnBudget`，取消 `waveTimer <= 0` 切关；清光全部预算、预警、在场怪与守关小 Boss 后，于距主角 `>= 150px` 安全处展开「破晓传送门」（同时冻结旅人失温并清空残余危险弹幕），主角滑入传送门再进整备前往下张地图；HUD 右上角升级为实时剩余寒影计数与清剿进度条；
+  2. **彻底根治渲染与顿帧卡顿**：`spriteCache.ts` 改为单张 `cpuScratchCanvas` 处理后拷贝至 GPU 加速离屏画布缓存并扩充 `MAX_GLOW_STAMPS = 160`；为跳字 `drawJuicyPopups` 与木牌 `drawWoodPillTag` 实装离屏位图 LRU 缓存；全屏暴风雪/P2 霜幕/薄冰冰窟切换预渲染覆层与印章；冰刀划痕 4 档合批、多边形画布抽稀至 `<= 24` 点、VFX 原地数组压缩、移除 `backdrop-filter` 与动画 `drop-shadow`，并为 `hitstopTimer` 增加 `0.32s` 防抖冷却；
+  3. **难度曲线校准与全 5 大 Boss 专属博弈**：适度柔化第 1 夜雪镇（`0.88×`）并提振绷弦红拳基础手感（快拳 `28`、蓄力 `0.54s`、`0.52×` 蓄力移速）；为全部守门小 Boss 实装击退韧性（`0.24×`）、`4.5s` 控制免疫、`0.55×` 冰缓替代定身与 `4.2s` 怀表全屏凝时冷却并上调中后期 Boss 血量；为全 5 大 Boss 实装全三武器兼容的正面格挡反震（`guard_counter`）、背后发条弱点（`back_exposed`）、黄金拼招窗（`clash_ready`）、可弹反核心球/巨岩/丝球（`deflectable`）及终局圣像「巨拳砸地嵌冰破绽（`embeddedHand`）」。
+- **排除方案**：单纯粗暴削弱绷弦红拳全阶段伤害（会让第 1 关更难受）；仅靠提高怪物血量堆砌后期难度而不解决无限控死与缺少 Boss 交互博弈的问题。
+- **影响范围**：`src/types.ts`、`src/data/stageRosters.ts`、`src/game/{gameWorld,loopResolver,weaponActions,enemyBehaviors,v5EnemyBehaviors,finaleDirector,stageHazards,playerSkills,gameWorld.test,stageEcology.test}.ts`、`src/render/{spriteCache,vfxRenderer,topDownSprites,scarfRenderer,stageEcologyRenderer,stageAndVfxRenderer,bossRenderer,canvasRenderer}.ts`、`src/ui/hud.ts`、`src/styles/{stardew,titleScreen}.css`、`docs/kb/*`。
+
 ## 2026-12-26 | v5.6 全屏沉浸式冬夜开局标题界面与定制 Nano Banana 美术（`feat/ui-title-screen` / Spec 016）
 - **背景**：此前游戏启动时 `CanvasRenderer` 直接渲染第一夜雪镇战斗场景与站场实体，上覆半透明黑遮罩弹出 `684×522` 木框并强塞标题、3 张缩窄武器卡与按钮，观感像“进游戏后弹出的模态框”；仓库既有概念图 `docs/assets/scene01_title_screen.jpg` 虽有冬夜像素氛围，但硬烤了不可点击的英文菜单（含浏览器中无效的 `EXIT`），无法直接复用。
 - **决定**：

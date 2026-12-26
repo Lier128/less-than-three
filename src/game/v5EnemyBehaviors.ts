@@ -51,19 +51,19 @@ export function getV5EnemyBaseSpec(kind: EnemyKind): {
       return { hp: 132, speed: 96, radius: 19, armor: 1 };
     case 'abyssal_ice_eel':
       return {
-        hp: 1080,
-        speed: 98,
+        hp: 1550,
+        speed: 100,
         radius: 34,
-        armor: 2,
+        armor: 3,
         isMiniBoss: true,
         bossName: '裂湖寒螭 · 冰下巨鳗',
       };
     case 'avalanche_warden':
       return {
-        hp: 1340,
-        speed: 82,
+        hp: 2350,
+        speed: 84,
         radius: 36,
-        armor: 3,
+        armor: 4,
         isMiniBoss: true,
         bossName: '永冬雪崩巨像 · 绝岭守关者',
       };
@@ -448,8 +448,12 @@ export function updateV5EnemyAI(
 
       if (e.submergeTimer <= 0) {
         e.submerged = false;
-        e.submergeTimer = 5.0;
+        e.submergeTimer = 5.2;
         e.emergePos = null;
+        // 破冰现身瞬启 1.15s 【黄金拼招窗口 (clash_ready)】——迎面重拳/织步瞬斩/扯线可直接截停破 2 甲！
+        e.duelStance = 'clash_ready';
+        e.duelStanceTimer = 1.15;
+        e.duelFacingLock = Math.atan2(dy, dx);
         sound.playSnapBreak(false);
         host.shakeMag = Math.max(host.shakeMag, 7.5);
         pushShockwave(host, {
@@ -457,20 +461,23 @@ export function updateV5EnemyAI(
           y: e.y,
           radius: 20,
           maxRadius: 175,
-          color: '#72efdd',
+          color: '#ffd166',
           life: 0.44,
           maxLife: 0.44,
         });
+        addPopup(host, e.x, e.y - 44, '⚡ 寒螭现身拼招窗 · 重击截停破甲！', '#ffd166', 1.2);
         // 破冰点如果就在燃烧篝火旁：直接触发「炙水蒸螭」破甲虚弱！
         const nearFire = host.campfires.find((c) => !c.extinguished && c.usesLeft > 0 && dist(c, e) < 115);
         if (nearFire) {
           e.armorShells = Math.max(0, e.armorShells - 1);
           e.vulnerableTimer = Math.max(e.vulnerableTimer, 4.0);
           e.stunTimer = 2.0;
+          e.duelStance = 'staggered';
+          e.duelStanceTimer = 2.4;
           applyDamageToEnemy(host, e, 160, { bypassArmor: true, tag: 'burn' });
           addPopup(host, e.x, e.y - 36, '炙火破冰！寒螭烫伤破甲！', '#ff9f1c', 1.28);
         }
-        // 顺手炸塌脚下薄冰并射出 8 发尾鞭冰晶！
+        // 顺手炸塌脚下薄冰并射出 8 发尾鞭冰晶 + 1 枚可弹反【寒渊灵珠】！
         for (const tz of hz.thinIceZones) {
           if (tz.collapsedTimer <= 0 && dist(tz, e) < tz.radius + 36) {
             collapseThinIce(host, tz);
@@ -490,15 +497,42 @@ export function updateV5EnemyAI(
             fromBoss: true,
           });
         }
+        const pearlAng = Math.atan2(dy, dx);
+        if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
+          host.enemyProjectiles.push({
+            x: e.x + Math.cos(pearlAng) * 34,
+            y: e.y + Math.sin(pearlAng) * 34,
+            vx: Math.cos(pearlAng) * 245,
+            vy: Math.sin(pearlAng) * 245,
+            radius: 16,
+            color: '#48cae4',
+            life: 3.3,
+            fromBoss: true,
+            deflectable: true,
+            ownerId: e.id,
+            deflectDamage: 255,
+            deflectLabel: '★ 反轰寒渊灵珠 · 寒螭破防！',
+          });
+        }
       }
     } else {
-      // 现身游弋态：蛇形摆尾追击，持续 5.0s 后再次潜冰
+      // 现身游弋态：蛇形摆尾追击，中段可短暂立起【逆鳞架势 (guard_counter)】，5.2s 后再次潜冰
+      if ((e.duelCooldown ?? 0) <= 0 && (!e.duelStance || e.duelStance === 'none') && e.submergeTimer > 1.8) {
+        e.duelCooldown = 5.5;
+        e.duelStance = 'guard_counter';
+        e.duelStanceTimer = 1.9;
+        e.duelFacingLock = Math.atan2(dy, dx);
+        addPopup(host, e.x, e.y - 40, '⚠ 逆鳞寒甲 · 绕背或弹反灵珠！', '#72efdd', 1.12);
+      }
       const waveOff = Math.sin(e.animPhase * 1.4) * 58;
-      e.x += ((dx / d) * e.speed * 0.92 + (-dy / d) * waveOff) * dt + e.vx * dt;
-      e.y += ((dy / d) * e.speed * 0.92 + (dx / d) * waveOff) * dt + e.vy * dt;
+      const moveMult = e.duelStance === 'clash_ready' ? 1.35 : e.duelStance === 'guard_counter' ? 0.45 : 0.92;
+      e.x += ((dx / d) * e.speed * moveMult + (-dy / d) * waveOff) * dt + e.vx * dt;
+      e.y += ((dy / d) * e.speed * moveMult + (dx / d) * waveOff) * dt + e.vy * dt;
       if (e.submergeTimer <= 0) {
         e.submerged = true;
         e.submergeTimer = 3.2;
+        e.duelStance = 'none';
+        e.duelStanceTimer = 0;
         spawnParticles(host, e.x, e.y, '#48cae4', 16, 175, 5);
       }
     }
@@ -548,26 +582,34 @@ export function updateV5EnemyAI(
       return { handled: true, desiredFacing };
     }
 
-    // 常规压迫移动（优先逼近最亮的暖能信标塔或玩家）
+    // 常规压迫移动（优先逼近最亮的暖能信标塔或玩家；重盾架势期间锁定朝向，引导玩家绕背暴击黄铜发条核！）
     const litBeacon = hz.lanterns.find((l) => l.kind === 'heat_beacon' && l.litTimer > 0);
     const tgt: Vec2 = litBeacon && dist(e, litBeacon) < 260 ? litBeacon : baseTarget;
     const tx = tgt.x - e.x;
     const ty = tgt.y - e.y;
     const td = Math.hypot(tx, ty) || 1;
-    e.x += (tx / td) * e.speed * dt + e.vx * dt;
-    e.y += (ty / td) * e.speed * dt + e.vy * dt;
-    desiredFacing = Math.atan2(ty, tx);
+    const shieldSlow = e.duelStance === 'back_exposed' ? 0.34 : 1.0;
+    e.x += (tx / td) * e.speed * shieldSlow * dt + e.vx * dt;
+    e.y += (ty / td) * e.speed * shieldSlow * dt + e.vy * dt;
+    desiredFacing = e.duelFacingLock ?? Math.atan2(ty, tx);
 
     e.skillTimer -= dt;
     if (e.skillTimer <= 0) {
-      e.skillTimer = 4.5;
-      if (Math.random() < 0.45) {
-        // 施放【风核吸聚】
+      e.skillTimer = 4.3;
+      const roll = Math.random();
+      if (roll < 0.34) {
+        // 博弈 1：【风核吸聚 (clash_ready)】——黄金拼招打断破 2 甲！
         e.suctionTimer = 2.2;
+        e.duelStance = 'clash_ready';
+        e.duelStanceTimer = 2.2;
+        e.duelFacingLock = Math.atan2(dy, dx);
         sound.playFrostShrinkTick();
-        addPopup(host, e.x, e.y - 40, '巨像启动风核吸聚 · 快圈/重拳可打断！', '#72efdd', 1.18);
-      } else {
-        // 施放【冰棱裂地斩】：沿玩家方向排布 4 枚延迟爆裂冰棱！
+        addPopup(host, e.x, e.y - 42, '⚡ 风核吸聚 · 重拳/快圈拼招打断！', '#ffd166', 1.2);
+      } else if (roll < 0.68) {
+        // 博弈 2：【冰棱裂地斩 + 正面重盾 / 背后发条弱点 (back_exposed)】——正面减伤 65%，诱锁朝向后绕背暴击发条核！
+        e.duelStance = 'back_exposed';
+        e.duelStanceTimer = 2.8;
+        e.duelFacingLock = Math.atan2(dy, dx);
         const b = getStageBounds(host.stage);
         for (let step = 1; step <= 4; step++) {
           if (hz.delayedBombs.length >= 16) hz.delayedBombs.shift();
@@ -583,7 +625,28 @@ export function updateV5EnemyAI(
             kind: 'frost_fissure',
           });
         }
-        addPopup(host, e.x, e.y - 38, '冰棱裂地斩！', '#90e0ef', 1.12);
+        addPopup(host, e.x, e.y - 42, '冰棱裂地 · 绕背击碎黄铜发条核！', '#ffd166', 1.18);
+      } else {
+        // 博弈 3：【绝岭崩岩弹反】——投掷巨型可弹反寒霜巨岩，拳/圈/针均可拍回轰碎胸甲！
+        const ba = Math.atan2(dy, dx);
+        if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
+          host.enemyProjectiles.push({
+            x: e.x + Math.cos(ba) * 38,
+            y: e.y + Math.sin(ba) * 38,
+            vx: Math.cos(ba) * 235,
+            vy: Math.sin(ba) * 235,
+            radius: 19,
+            color: '#90e0ef',
+            life: 3.4,
+            fromBoss: true,
+            deflectable: true,
+            ownerId: e.id,
+            deflectDamage: 295,
+            deflectLabel: '★ 逆轰绝岭崩岩 · 胸甲碎裂！',
+          });
+          sound.playChargeImpact();
+          addPopup(host, e.x, e.y - 42, '绝岭崩岩！快弹反轰回巨像胸口！', '#ffd166', 1.2);
+        }
       }
     }
 

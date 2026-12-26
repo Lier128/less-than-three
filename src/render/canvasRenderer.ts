@@ -21,6 +21,7 @@ import {
   drawCombatVfxLayer,
   drawFinaleInteractiveLayer,
   drawMiniBossBar,
+  drawStagePortal,
   drawStageTerrainAndHazards,
   resolveStageArenaImages,
 } from './stageAndVfxRenderer';
@@ -121,6 +122,7 @@ export class CanvasRenderer {
     }
 
     this.drawCampfiresAndVillagers(world, timeSec);
+    drawStagePortal(ctx, world, timeSec);
     this.drawBraidedWoolScarfAndPlaques(world, timeSec, !hasLight || world.relics.has('ember_thread'));
 
     const foeTarget = world.isFinale ? world.herPos : world.player;
@@ -172,17 +174,32 @@ export class CanvasRenderer {
   }
 
   private drawSkateTracks(world: GameWorld): void {
+    const tracks = world.skateTracks;
+    if (tracks.length === 0) return;
     const ctx = this.ctx;
     ctx.save();
     ctx.lineWidth = 1.5;
-    for (const st of world.skateTracks) {
-      ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(0.4, st.life * 0.35)})`;
+    // 按 4 档透明度合批绘制（最多 4 次 stroke 替代 72 次逐段描边！）
+    const alphas = [0.09, 0.18, 0.27, 0.36];
+    for (let b = 0; b < 4; b++) {
+      const lo = b * 0.25;
+      const hi = b === 3 ? 9 : (b + 1) * 0.25;
+      let any = false;
       ctx.beginPath();
-      ctx.moveTo(st.x1 - 3, st.y1);
-      ctx.lineTo(st.x2 - 3, st.y2);
-      ctx.moveTo(st.x1 + 3, st.y1);
-      ctx.lineTo(st.x2 + 3, st.y2);
-      ctx.stroke();
+      for (let i = 0; i < tracks.length; i++) {
+        const st = tracks[i];
+        if (st.life >= lo && st.life < hi) {
+          ctx.moveTo(st.x1 - 3, st.y1);
+          ctx.lineTo(st.x2 - 3, st.y2);
+          ctx.moveTo(st.x1 + 3, st.y1);
+          ctx.lineTo(st.x2 + 3, st.y2);
+          any = true;
+        }
+      }
+      if (any) {
+        ctx.strokeStyle = `rgba(255, 255, 255, ${alphas[b]})`;
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
@@ -222,6 +239,9 @@ export class CanvasRenderer {
     punchLight(640, 26, 175, 0.65);
     for (const v of world.villagers) {
       if (!v.saved && !v.frozenLost) punchLight(v.x, v.y, 92, 0.78);
+    }
+    if (world.stagePortal.active) {
+      punchLight(world.stagePortal.x, world.stagePortal.y, 195, 0.96);
     }
     if (world.isFinale) punchLight(world.herPos.x, world.herPos.y, 150, 0.95);
     for (const c of world.campfires) {
@@ -784,17 +804,17 @@ export class CanvasRenderer {
   private drawFinaleBossAndHer(world: GameWorld, timeSec: number, hasColor: boolean): void {
     const ctx = this.ctx;
 
-    // 终局 P2 寒潮降临：边缘渐进收拢的冷霜幕布，强化红围巾逐寸冻短的紧迫感
+    // 终局 P2 寒潮降临：1/4 分辨率预渲染覆层，零每帧全屏径向渐变分配
     if (world.phase === 'finale_p2_knot') {
       const frostRatio = Math.min(1, world.finaleShrinkElapsed / world.finaleShrinkDuration);
       const alpha = world.playerFrozenStatue ? 0.42 : 0.14 + frostRatio * 0.28;
-      const g = ctx.createRadialGradient(640, 375, 165, 640, 375, 700);
-      g.addColorStop(0, 'rgba(144, 224, 239, 0)');
-      g.addColorStop(1, `rgba(144, 224, 239, ${alpha})`);
-      ctx.save();
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, this.width, this.height);
-      ctx.restore();
+      const ov = getScreenOverlayCanvas('p2_frost');
+      if (ov) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(ov, 0, 0, this.width, this.height);
+        ctx.restore();
+      }
     }
 
     drawFinaleColossusBoss(ctx, world, timeSec, hasColor);
@@ -992,12 +1012,11 @@ export class CanvasRenderer {
     const orbY = robotPos.y - Math.sin(ease * Math.PI) * 72;
 
     ctx.save();
-    // 柔暗四周，突出中央递出信物的舞台焦点（但保留周围雪镇的真实暗夜/素描变化清晰可见！）
-    const vig = ctx.createRadialGradient(640, 350, 150, 640, 350, 680);
-    vig.addColorStop(0, 'rgba(14, 18, 30, 0.08)');
-    vig.addColorStop(1, 'rgba(14, 18, 30, 0.48)');
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, this.width, this.height);
+    // 柔暗四周，突出中央递出信物的舞台焦点（预渲染覆层，零每帧渐变）
+    const vigOv = getScreenOverlayCanvas('ceremony_vig');
+    if (vigOv) {
+      ctx.drawImage(vigOv, 0, 0, this.width, this.height);
+    }
 
     // 左侧 UNIT-143 俯身递出信物
     drawTopDownCourier(ctx, robotPos, { x: 1, y: 0 }, timeSec, false, false, false, false, 8 - world.bodyKeepsakes.size, 0, false, false);

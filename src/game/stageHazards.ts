@@ -28,6 +28,8 @@ export interface StageHazardHost extends LoopWorldContext {
   waveTimer: number;
   waveDuration: number;
   overtimeBossLock: boolean;
+  getStageClearRatio?: () => number;
+  stagePortal?: { active: boolean };
   herPos: Vec2;
   herWarmth: number;
   bossMaxHp: number;
@@ -690,7 +692,7 @@ export function updateStageHazards(host: StageHazardHost, dt: number): void {
     if (
       host.stage.id === 'village' &&
       !hz.villageDimTriggered &&
-      host.waveTimer <= host.waveDuration * 0.54
+      (host.getStageClearRatio ? host.getStageClearRatio() >= 0.38 : host.waveTimer <= host.waveDuration * 0.54)
     ) {
       hz.villageDimTriggered = true;
       if (hb.litTimer <= 0) {
@@ -830,8 +832,10 @@ export function updateStageHazards(host: StageHazardHost, dt: number): void {
   }
 
   const pend = hz.pendulum;
-  if (pend.active && host.phase === 'playing') {
-    const enterMidnight = host.overtimeBossLock || host.waveTimer <= 15;
+  if (pend.active && host.phase === 'playing' && !host.stagePortal?.active) {
+    const enterMidnight =
+      host.overtimeBossLock ||
+      (host.getStageClearRatio ? host.getStageClearRatio() >= 0.62 : host.waveTimer <= 15);
     if (enterMidnight && !pend.midnightMode) {
       pend.midnightMode = true;
       sound.playRescueChime();
@@ -910,7 +914,7 @@ export function updateStageHazards(host: StageHazardHost, dt: number): void {
   }
 
   // ── 5. 第 5 夜绝岭：暴风雪白化周期 + 悬雪岩檐与滚落雪崩 ──
-  if (host.stage.hasBlizzardCycle && host.phase === 'playing') {
+  if (host.stage.hasBlizzardCycle && host.phase === 'playing' && !host.stagePortal?.active) {
     const bz = hz.blizzard;
     if (bz.activeTimer > 0) {
       bz.activeTimer = Math.max(0, bz.activeTimer - dt);

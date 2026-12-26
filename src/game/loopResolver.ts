@@ -2,7 +2,7 @@ import { sound } from '../audio/soundEngine';
 import { WEAPON_FORM_MAP, collectActiveSynergyTags } from '../data/buildTree';
 import { CompanionDyeElement, getCompanionDyeColor, getCompanionDyeElement } from '../data/knotSynergy';
 import { COMPANION_MAP } from '../data/roguelikeData';
-import { ClosedLoopResult, dist, pointInPolygon } from '../math/loopGeometry';
+import { ClosedLoopResult, dist, distToSegment, normalizeAngleDiff, pointInPolygon } from '../math/loopGeometry';
 import { spawnImpactLines, spawnStyledParticles } from '../render/vfxRenderer';
 import {
   BoundKnot,
@@ -40,7 +40,7 @@ import {
 } from '../types';
 
 export const CAPS = {
-  PARTICLES: 160,
+  PARTICLES: 115,
   PROJECTILES: 56,
   ENEMY_PROJECTILES: 32,
   PAINTED_ZONES: 7,
@@ -77,6 +77,7 @@ export interface LoopWorldContext {
   weaveSlideDashTimer: number;
   weaveSlideAngle: number;
   loopFlowTimer: number;
+  perfectWeaveTimer?: number;
   shuttleFullPinFlash: number;
   fistPunchAnimTimer?: number;
   fistPunchDuration?: number;
@@ -117,6 +118,7 @@ export interface LoopWorldContext {
   dashTimer: number;
   dashCd: number;
   hitstopTimer: number;
+  watchFreezeCd?: number;
   shakeMag: number;
   totalDamageDealt: number;
   maxSingleLoopDamage: number;
@@ -144,8 +146,17 @@ export interface LoopWorldContext {
     rawDamage: number,
     opts?: { armorPierce?: number; bypassArmor?: boolean; sourceLabel?: string }
   ) => number;
+  hitEmbeddedFinaleHand?: (
+    center: Vec2,
+    radius: number,
+    rawDamage: number,
+    polygon?: Vec2[]
+  ) => number;
+  triggerHitstop?: (duration: number, force?: boolean) => void;
   triggerImpactFlash?: (color: string, duration?: number) => void;
   triggerPlayerRecoil?: (dx: number, dy: number, squash?: number) => void;
+  damagePlayerHeart?: () => void;
+  checkPerfectWeaveDodge?: () => boolean;
   onHudDirty: (() => void) | null;
   pushSystemLog: (codeLine: string, overrideLine?: string, tone?: SystemLogEntry['tone']) => void;
 }
@@ -191,7 +202,174 @@ export function pushLightningBolt(ctx: LoopWorldContext, bolt: LightningBoltVfx)
 export function pushPaintedZone(ctx: LoopWorldContext, zone: PaintedLoopZone): void {
   const maxZones = ctx.relics.has('prism_canvas') ? 7 : 5;
   while (ctx.paintedZones.length >= maxZones) ctx.paintedZones.shift();
+  // 抽稀超长轨迹多边形至 <= 24 顶点，显著降低 ctx.clip() 与描边渲染开销！
+  if (zone.polygon.length > 24) {
+    const stride = Math.ceil(zone.polygon.length / 22);
+    const simplified: Vec2[] = [];
+    for (let i = 0; i < zone.polygon.length; i += stride) {
+      simplified.push(zone.polygon[i]);
+    }
+    zone = { ...zone, polygon: simplified };
+  }
   ctx.paintedZones.push(zone);
+}
+
+/**
+ * Boss 韧性与防无限控死辅助（Spec 017）：
+ * - 普通怪完整吃眩晕；守门小 Boss 对非博弈通用眩晕具备韧性上限（0.75s）与 4.5s 控制免疫窗口，
+ *   只有打赢 Boss 专属博弈（弹反/绕背破防/拼招打断/地形反制）才触发高光长硬直！
+ */
+export function applyBossSafeStun(foe: Enemy, sec: number, fromDuel = false): boolean {
+  if (!foe.isMiniBoss || fromDuel) {
+    foe.stunTimer = Math.max(foe.stunTimer ?? 0, sec);
+    return true;
+  }
+  if ((foe.ccImmuneTimer ?? 0) > 0) return false;
+  foe.stunTimer = Math.max(foe.stunTimer ?? 0, Math.min(0.75, sec));
+  foe.ccImmuneTimer = 4.5;
+  return true;
+}
+
+export function applyBossSafeFreeze(foe: Enemy, sec: number): void {
+  if (!foe.isMiniBoss) {
+    foe.frozenTimer = Math.max(foe.frozenTimer, sec);
+  } else {
+    foe.frozenTimer = Math.max(foe.frozenTimer, Math.min(0.95, sec * 0.55));
+  }
+}
+
+/**
+ * 博弈胜出高光奖励：立刻打断 Boss 架势并粉碎 2 层冰甲、进入 3.2s 破防虚弱窗口！
+ */
+export function triggerBossDuelStagger(
+  world: LoopWorldContext,
+  foe: Enemy,
+  reasonLabel: string,
+  bonusDmg: number,
+  armorBreak = 2
+): number {
+  foe.duelStance = 'staggered';
+  foe.duelStanceTimer = 3.2;
+  foe.duelCooldown = 5.4;
+  foe.duelFacingLock = undefined;
+  foe.suctionTimer = 0;
+  foe.hookTarget = null;
+  foe.chargeTimer = Math.max(foe.chargeTimer, 2.8);
+  foe.stunTimer = Math.max(foe.stunTimer ?? 0, 2.5);
+  foe.vulnerableTimer = Math.max(foe.vulnerableTimer, 3.6);
+  if (armorBreak > 0 && foe.armorShells > 0) {
+    foe.armorShells = Math.max(0, foe.armorShells - armorBreak);
+  }
+  sound.playArmorShatter();
+  world.triggerHitstop?.(0.055, true);
+  world.triggerImpactFlash?.('#ffd166', 0.2);
+  world.shakeMag = Math.max(world.shakeMag, 9.5);
+  pushShockwave(world, {
+    x: foe.x,
+    y: foe.y,
+    radius: 20,
+    maxRadius: 195,
+    color: '#ffd166',
+    life: 0.42,
+    maxLife: 0.42,
+  });
+  spawnStyledParticles(world.particles, CAPS.PARTICLES, foe.x, foe.y, {
+    color: '#ffd166',
+    coreColor: '#ffffff',
+    count: 18,
+    speed: 260,
+    size: 6.2,
+    shape: 'star',
+  });
+  if (world.impactLines) {
+    spawnImpactLines(world.impactLines, foe.x, foe.y, '#ffd166', 12, 24, 84);
+  }
+  const dealt = applyDamageToEnemy(world, foe, Math.max(40, bonusDmg), {
+    bypassArmor: true,
+    skipDuelCheck: true,
+    tag: 'impact',
+  });
+  addPopup(world, foe.x, foe.y - 44, reasonLabel, '#ffd166', 1.32, `破甲瘫痪 -${dealt}`);
+  return dealt;
+}
+
+/**
+ * 全三武器兼容【Boss 核心球/巨岩/丝球 弹反系统】：
+ * 绷弦快拳/重拳、织环画圈/织步滑闪、飞梭射针/右键收线命中可弹反投射物即可高速拍回重创 Boss！
+ */
+export function deflectBossProjectilesAt(
+  world: LoopWorldContext,
+  opts: {
+    center: Vec2;
+    radius: number;
+    polygon?: Vec2[];
+    coneOrigin?: Vec2;
+    coneAngle?: number;
+    coneSpan?: number;
+  }
+): number {
+  let count = 0;
+  for (const ep of world.enemyProjectiles) {
+    if (!ep.deflectable || ep.reflected || ep.life <= 0) continue;
+    let hit = false;
+    if (opts.polygon && opts.polygon.length >= 3 && pointInPolygon(ep, opts.polygon)) {
+      hit = true;
+    } else if (opts.coneOrigin && opts.coneAngle !== undefined && opts.coneSpan !== undefined) {
+      const d = dist(ep, opts.coneOrigin);
+      if (d <= opts.radius + ep.radius + 18) {
+        const toAng = Math.atan2(ep.y - opts.coneOrigin.y, ep.x - opts.coneOrigin.x);
+        const diff = Math.abs(normalizeAngleDiff(toAng, opts.coneAngle));
+        if (diff <= opts.coneSpan * 0.62 || d <= 36) hit = true;
+      }
+    } else if (dist(ep, opts.center) <= opts.radius + ep.radius + 16) {
+      hit = true;
+    }
+
+    if (!hit) continue;
+    ep.reflected = true;
+    ep.life = 2.2;
+    ep.color = '#ffd166';
+    count++;
+
+    // 锁定原发射 Boss 或终局山顶圣像高速飞回！
+    const owner =
+      (ep.ownerId ? world.enemies.find((e) => e.id === ep.ownerId && e.hp > 0) : null) ??
+      world.enemies.find((e) => e.isMiniBoss && e.hp > 0);
+    const tx = owner ? owner.x : world.isFinale ? 640 : world.player.x + Math.cos(world.playerAngle) * 320;
+    const ty = owner ? owner.y : world.isFinale ? 198 : world.player.y + Math.sin(world.playerAngle) * 320;
+    const dx = tx - ep.x;
+    const dy = ty - ep.y;
+    const d = Math.hypot(dx, dy) || 1;
+    ep.vx = (dx / d) * 720;
+    ep.vy = (dy / d) * 720;
+
+    sound.playArmorShatter();
+    world.triggerHitstop?.(0.042, true);
+    world.triggerImpactFlash?.('#ffd166', 0.14);
+    world.shakeMag = Math.max(world.shakeMag, 6.5);
+    pushShockwave(world, {
+      x: ep.x,
+      y: ep.y,
+      radius: 10,
+      maxRadius: 88,
+      color: '#ffd166',
+      life: 0.28,
+      maxLife: 0.28,
+    });
+    spawnStyledParticles(world.particles, CAPS.PARTICLES, ep.x, ep.y, {
+      color: '#ffd166',
+      coreColor: '#ffffff',
+      count: 14,
+      speed: 240,
+      size: 5.5,
+      shape: 'spark',
+    });
+    if (world.impactLines) {
+      spawnImpactLines(world.impactLines, ep.x, ep.y, '#ffd166', 8, 14, 52);
+    }
+    addPopup(world, ep.x, ep.y - 26, '★ 完美弹反回击！', '#ffd166', 1.24);
+  }
+  return count;
 }
 
 /**
@@ -311,9 +489,9 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
         vx: Math.cos(ang) * 185,
         vy: Math.sin(ang) * 185,
         radius: 10,
-        hp: 24,
-        maxHp: 24,
-        speed: 112,
+        hp: 18,
+        maxHp: 18,
+        speed: 102,
         armorShells: 0,
         maxArmorShells: 0,
         frozenTimer: 0,
@@ -588,15 +766,55 @@ export function detonateNearbyPaintedZones(
   return count;
 }
 
+/**
+ * 全三武器兼容【拟态残线截断】：绷弦重拳或飞梭扯线划过 UNIT-089 冰蓝残线均可直接截断触发过载瘫痪！
+ */
+export function severMirrorWiresAt(
+  world: LoopWorldContext,
+  center: Vec2,
+  radius: number,
+  polygon?: Vec2[]
+): number {
+  const hz = world.hazards;
+  if (!hz || hz.frostPatches.length === 0) return 0;
+  let severed = 0;
+  for (const fp of hz.frostPatches) {
+    if (fp.kind !== 'mirror_wire' || fp.life <= 0 || fp.x2 === undefined || fp.y2 === undefined) {
+      continue;
+    }
+    const mid = { x: (fp.x + fp.x2) * 0.5, y: (fp.y + fp.y2) * 0.5 };
+    const hit =
+      (polygon && polygon.length >= 3 && pointInPolygon(mid, polygon)) ||
+      distToSegment(center, { x: fp.x, y: fp.y }, { x: fp.x2, y: fp.y2 }) <= radius;
+    if (!hit) continue;
+
+    fp.life = 0;
+    severed++;
+    const owner = world.enemies.find((e) => e.id === fp.ownerId && e.hp > 0);
+    if (owner) {
+      owner.stunTimer = Math.max(owner.stunTimer ?? 0, 2.5);
+      owner.vulnerableTimer = Math.max(owner.vulnerableTimer, 3.5);
+      addSparkStacks(world, owner, 3, 92);
+      addPopup(world, owner.x, owner.y - 26, '⚡ 截断拟态残线 · 过载瘫痪！', '#ffd166', 1.16);
+    }
+  }
+  return severed;
+}
+
 export interface DamageOpts {
   armorPierce?: number;
   bypassArmor?: boolean;
   tag?: 'burn' | 'paint' | 'chill' | 'spark' | 'impact' | 'loop';
   skipThermalSplash?: boolean;
+  sourcePos?: Vec2;
+  isHeavyDuelHit?: boolean;
+  skipDuelCheck?: boolean;
+  ignoreGuard?: boolean;
+  fromDuel?: boolean;
 }
 
 /**
- * 统一伤害、多段冰甲与【硬上限独立乘区 ≤ 1.50×】元素反应结算（杜绝数值崩坏）
+ * 统一伤害、多段冰甲、Boss 架势博弈与【硬上限独立乘区 ≤ 1.50×】元素反应结算（杜绝数值崩坏）
  */
 export function applyDamageToEnemy(
   world: LoopWorldContext,
@@ -607,23 +825,163 @@ export function applyDamageToEnemy(
   if (foe.hp <= 0) return 0;
   let dmg = rawDamage;
 
+  // v5.7 Boss × 主角攻防架势博弈结算（正面格挡反震 / 绕背破防 / 黄金拼招 / 背后发条弱点暴击）
+  if (
+    foe.isMiniBoss &&
+    !opts.skipDuelCheck &&
+    foe.duelStance &&
+    foe.duelStance !== 'none' &&
+    foe.duelStance !== 'staggered'
+  ) {
+    const src = opts.sourcePos ?? world.player;
+    const toAttacker = Math.atan2(src.y - foe.y, src.x - foe.x);
+    const bossFace = foe.duelFacingLock ?? foe.facingAngle;
+    const frontDot = Math.cos(normalizeAngleDiff(toAttacker, bossFace));
+
+    if (foe.duelStance === 'clash_ready') {
+      if (opts.isHeavyDuelHit || opts.tag === 'loop' || opts.tag === 'impact' || rawDamage >= 45) {
+        return triggerBossDuelStagger(
+          world,
+          foe,
+          '⚡ 完美拼招 · 破防硬直！',
+          Math.round(rawDamage * 0.9 + 95),
+          2
+        );
+      }
+    } else if (foe.duelStance === 'guard_counter') {
+      if (frontDot < -0.2 || opts.ignoreGuard) {
+        return triggerBossDuelStagger(
+          world,
+          foe,
+          opts.ignoreGuard ? '⚡ 织步反切 · 破架势！' : '★ 绕背破防 · 架势崩碎！',
+          Math.round(rawDamage * 0.9 + 95),
+          2
+        );
+      }
+      if (frontDot > 0.22 && !opts.bypassArmor && opts.tag !== 'burn') {
+        dmg *= 0.22;
+        opts = { ...opts, armorPierce: 0 };
+        // 织环正面强行贴脸合环撞上格挡架势：震退并震断拖尾红线（持免剪金丝则保护）
+        if (opts.tag === 'loop' && world.trail.length > 8 && (world.yarnBrokenTimer ?? 0) <= 0) {
+          world.trail = world.trail.slice(-4);
+        }
+        spawnStyledParticles(world.particles, CAPS.PARTICLES, foe.x + Math.cos(bossFace) * foe.radius, foe.y + Math.sin(bossFace) * foe.radius, {
+          color: '#ffccd5',
+          coreColor: '#ffffff',
+          count: 8,
+          speed: 190,
+          size: 4.8,
+          shape: 'spark',
+        });
+        addPopup(world, foe.x, foe.y - 36, '正面格挡！绕背或完美织闪破防！', '#ff758f', 1.06);
+        // 贴脸盲目硬打正面格挡：Boss 触发反震冲击波推开并威胁心灯！
+        if ((foe.duelCounterCd ?? 0) <= 0 && dist(world.player, foe) < 170) {
+          foe.duelCounterCd = 1.65;
+          pushShockwave(world, {
+            x: foe.x,
+            y: foe.y,
+            radius: 18,
+            maxRadius: 175,
+            color: '#ff4d6d',
+            life: 0.34,
+            maxLife: 0.34,
+          });
+          sound.playChargeImpact();
+          const pdx = world.player.x - foe.x;
+          const pdy = world.player.y - foe.y;
+          const pd = Math.hypot(pdx, pdy) || 1;
+          world.player.x += (pdx / pd) * 62;
+          world.player.y += (pdy / pd) * 62;
+          world.shakeMag = Math.max(world.shakeMag, 7);
+          if (world.invulnTimer <= 0 && world.dashTimer <= 0 && world.ghostSpeedTimer <= 0) {
+            world.damagePlayerHeart?.();
+          }
+        }
+      }
+    } else if (foe.duelStance === 'back_exposed') {
+      if (frontDot < -0.15 || opts.ignoreGuard) {
+        if (opts.isHeavyDuelHit || rawDamage >= 55) {
+          return triggerBossDuelStagger(
+            world,
+            foe,
+            opts.ignoreGuard ? '⚡ 织步反切 · 贯破发条核！' : '★ 背刺核心 · 崩甲暴击！',
+            Math.round(rawDamage * 1.35 + 80),
+            2
+          );
+        }
+        dmg *= 1.75;
+        opts = { ...opts, armorPierce: (opts.armorPierce ?? 1) + 1 };
+        addPopup(world, foe.x, foe.y - 34, '★ 背后弱点暴击！', '#ffd166', 1.14);
+      } else if (frontDot > 0.2 && !opts.bypassArmor && opts.tag !== 'burn') {
+        dmg *= 0.35;
+        opts = { ...opts, armorPierce: 0 };
+        addPopup(world, foe.x, foe.y - 34, '正面重盾减伤 · 绕背击核！', '#90e0ef', 1.02);
+      }
+    }
+  }
+
+  // v5.8 全图高阶精英三武器统一方向/拼招博弈（冰镜龟 / 报时铜傀 / 霜壳战犀 / 剪刀冰蟹）
+  if (!foe.isMiniBoss && !opts.skipDuelCheck) {
+    const src = opts.sourcePos ?? world.player;
+    const toAttacker = Math.atan2(src.y - foe.y, src.x - foe.x);
+    const frontDot = Math.cos(normalizeAngleDiff(toAttacker, foe.facingAngle));
+
+    if (foe.kind === 'glacier_turtle') {
+      if ((foe.flippedTimer ?? 0) > 0) {
+        dmg *= 1.85;
+      } else if (frontDot < -0.15 || opts.ignoreGuard) {
+        foe.flippedTimer = Math.max(foe.flippedTimer ?? 0, 3.6);
+        foe.vulnerableTimer = Math.max(foe.vulnerableTimer, 3.6);
+        dmg *= 1.45;
+        opts = { ...opts, armorPierce: (opts.armorPierce ?? 1) + 1 };
+        addPopup(world, foe.x, foe.y - 26, '★ 绕背掀翻冰镜龟！', '#ffd166', 1.08);
+      } else if (frontDot > 0.2 && !opts.bypassArmor && opts.tag !== 'burn') {
+        dmg *= 0.38;
+        opts = { ...opts, armorPierce: 0 };
+      }
+    } else if (foe.kind === 'pendulum_golem' && !foe.shieldBroken) {
+      if (frontDot < -0.15 || opts.ignoreGuard) {
+        dmg *= 1.5;
+        opts = { ...opts, armorPierce: (opts.armorPierce ?? 1) + 1 };
+        addPopup(world, foe.x, foe.y - 26, '★ 绕背击破发条背核！', '#ffd166', 1.06);
+      } else if (frontDot > 0.2 && !opts.bypassArmor) {
+        dmg *= 0.38;
+        opts = { ...opts, armorPierce: 0 };
+      }
+    } else if (
+      foe.kind === 'frost_rhino' &&
+      opts.isHeavyDuelHit &&
+      ((foe.lungeTelegraph ?? 0) > 0.35 || foe.chargeTimer <= 0)
+    ) {
+      foe.chargeTimer = 3.6;
+      foe.lungeTelegraph = 0;
+      foe.stunTimer = Math.max(foe.stunTimer ?? 0, 1.8);
+      foe.vulnerableTimer = Math.max(foe.vulnerableTimer, 3.0);
+      opts = { ...opts, armorPierce: (opts.armorPierce ?? 1) + 1 };
+      addPopup(world, foe.x, foe.y - 28, '⚡ 截停战犀冲锋 · 震碎冰甲！', '#ffd166', 1.12);
+    } else if (
+      foe.kind === 'scissor_crab' &&
+      opts.isHeavyDuelHit &&
+      foe.chargeTimer < 0.85 &&
+      foe.chargeTimer > -0.15
+    ) {
+      foe.chargeTimer = 3.0;
+      foe.stunTimer = Math.max(foe.stunTimer ?? 0, 1.5);
+      foe.vulnerableTimer = Math.max(foe.vulnerableTimer, 2.8);
+      dmg *= 1.35;
+      addPopup(world, foe.x, foe.y - 26, '⚡ 崩刃破钳！', '#ffd166', 1.08);
+    }
+  }
+
   if (foe.shieldedTimer > 0) {
     dmg *= 0.62;
   }
-  // v5.0 潜冰/钻雪/镜盾/翻壳/湿身 生态伤害交互（与防膨胀反应上限正交）
+  // v5.0 潜冰/钻雪/湿身 生态伤害交互（冰镜龟与铜傀已升级至上方方向感知盾博弈！）
   if (foe.submerged && !opts.bypassArmor) {
     dmg *= 0.28;
   }
   if (foe.burrowed && opts.tag !== 'impact' && opts.tag !== 'loop') {
     dmg *= 0.45;
-  }
-  if (foe.kind === 'glacier_turtle' && (foe.flippedTimer ?? 0) > 0) {
-    dmg *= 1.85;
-  } else if (foe.kind === 'glacier_turtle' && opts.tag !== 'loop' && opts.tag !== 'burn' && !opts.bypassArmor) {
-    dmg *= 0.55;
-  }
-  if (foe.kind === 'pendulum_golem' && !foe.shieldBroken && opts.tag !== 'loop' && !opts.bypassArmor) {
-    dmg *= 0.52;
   }
   // 冰湖冰窟湿身态：雷/冰命中触发强超导破甲！
   if ((foe.soakedTimer ?? 0) > 0 && (opts.tag === 'spark' || opts.tag === 'chill')) {
@@ -681,7 +1039,9 @@ export function applyDamageToEnemy(
 
   dmg *= Math.min(1.5, reactionMult);
 
-  const pierce = opts.armorPierce ?? 1;
+  const rawPierce = opts.armorPierce ?? 1;
+  // 防小圈/多共鸣单次直接扒光守门 Boss 全甲逃课博弈：非博弈常规攻击对 Boss 单次至多破 1 层甲！
+  const pierce = foe.isMiniBoss && !opts.fromDuel ? Math.min(1, rawPierce) : rawPierce;
   if (!opts.bypassArmor && foe.armorShells > 0) {
     if (pierce > 0) {
       const broken = Math.min(foe.armorShells, pierce);
@@ -996,6 +1356,9 @@ export interface SynergyBurstOpts {
   wallSlamCount?: number;
   recalledNeedleCount?: number;
   crossSlashCount?: number;
+  isSweetSpotSlam?: boolean;
+  /** 飞梭收线专属：记录每只受击目标的针群拉扯起源点（钉在 Boss 背后即可实现绕背扯线破防！） */
+  targetSourcePosMap?: Map<number, Vec2>;
 }
 
 /**
@@ -1124,7 +1487,9 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
   // 3) 绝岭连同亮信标塔一起包圈/轰击巨像 → 【逆温崩核】清空冰甲！
   for (const e of targets) {
     if (e.kind === 'abyssal_ice_eel' && !e.submerged && (isSlam || isRecall || perimeter > 280)) {
-      e.stunTimer = Math.max(e.stunTimer ?? 0, 3.8);
+      applyBossSafeStun(e, 3.4, true);
+      e.duelStance = 'staggered';
+      e.duelStanceTimer = 3.4;
       e.vulnerableTimer = Math.max(e.vulnerableTimer, 4.0);
       e.submergeTimer = Math.max(e.submergeTimer ?? 0, 4.5);
       armorPierce += 1;
@@ -1132,7 +1497,9 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     }
     if (e.kind === 'avalanche_warden' && (e.suctionTimer ?? 0) > 0) {
       e.suctionTimer = 0;
-      e.stunTimer = 2.4;
+      e.duelStance = 'staggered';
+      e.duelStanceTimer = 3.2;
+      applyBossSafeStun(e, 2.6, true);
       e.vulnerableTimer = Math.max(e.vulnerableTimer, 3.6);
       armorPierce += 2;
       addPopup(world, e.x, e.y - 40, '打断风核吸聚！巨像破甲！', '#ffd166', 1.28);
@@ -1200,6 +1567,19 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
   if (opts.wallSlamCount && opts.wallSlamCount > 0) {
     skillMult *= 1.26;
     bonusTagNote = '绷弦撞击处决';
+  }
+  if (opts.isSweetSpotSlam) {
+    skillMult *= 1.16;
+    bonusTagNote = bonusTagNote ? `${bonusTagNote}·炽弦刚拳` : '★ 炽弦刚拳';
+  }
+  // 织环专属【完美织闪反切】：消耗金红电光态，破甲 +1 且无视 Boss 正面格挡直接切碎架势！
+  let perfectWeaveConsumed = false;
+  if (isLoop && enemyCount > 0 && (world.perfectWeaveTimer ?? 0) > 0) {
+    world.perfectWeaveTimer = 0;
+    perfectWeaveConsumed = true;
+    armorPierce += 1;
+    skillMult *= 1.18;
+    bonusTagNote = '⚡ 完美织闪反切！';
   }
   if (opts.crossSlashCount && opts.crossSlashCount > 0) {
     skillMult *= 1.18;
@@ -1335,29 +1715,39 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
         });
         break;
       }
-      case 'watch':
-        if (world.timeFreezePulses) {
-          if (world.timeFreezePulses.length >= CAPS.TIME_FREEZE_PULSES) world.timeFreezePulses.shift();
-          world.timeFreezePulses.push({
+      case 'watch': {
+        const watchReady = (world.watchFreezeCd ?? 0) <= 0;
+        if (watchReady) {
+          world.watchFreezeCd = 4.2;
+          if (world.timeFreezePulses) {
+            if (world.timeFreezePulses.length >= CAPS.TIME_FREEZE_PULSES) world.timeFreezePulses.shift();
+            world.timeFreezePulses.push({
+              x: centroid.x,
+              y: centroid.y,
+              life: 0.72,
+              maxLife: 0.72,
+            });
+          }
+          pushShockwave(world, {
             x: centroid.x,
             y: centroid.y,
-            life: 0.72,
-            maxLife: 0.72,
+            radius: 20,
+            maxRadius: 460,
+            color: '#ffd166',
+            life: 0.48,
+            maxLife: 0.48,
           });
-        }
-        pushShockwave(world, {
-          x: centroid.x,
-          y: centroid.y,
-          radius: 20,
-          maxRadius: 460,
-          color: '#ffd166',
-          life: 0.48,
-          maxLife: 0.48,
-        });
-        for (const foe of world.enemies) {
-          foe.frozenTimer = Math.max(foe.frozenTimer, 1.35 * starBonus);
+          for (const foe of world.enemies) {
+            applyBossSafeFreeze(foe, 1.35 * starBonus);
+          }
+        } else {
+          // 内置 4.2s 凝时冷却期间：仅对范围内敌人轻度冰缓，杜绝崩拳每 0.7s 无限全屏定身！
+          for (const foe of targets) {
+            applyBossSafeFreeze(foe, 0.45);
+          }
         }
         break;
+      }
       case 'map':
         fireCrossStarBeam(world, centroid, Math.round(38 * starBonus * procCoeff), {
           dye: holderDye,
@@ -1412,7 +1802,7 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
         world.enemyProjectiles = world.enemyProjectiles.filter((ep) => dist(ep, centroid) > clearR);
         for (const e of world.enemies) {
           if (e.hp > 0 && dist(e, centroid) < freezeR) {
-            e.frozenTimer = Math.max(e.frozenTimer, 1.6 * starBonus);
+            applyBossSafeFreeze(e, 1.6 * starBonus);
           }
         }
         break;
@@ -1535,7 +1925,7 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     if (e.frozenTimer > 0 || hasSculptorSlow) hitChilledTarget = true;
     if (applyPaintToTargets) e.paintMarked = true;
     if (applyChillToTargets) {
-      e.frozenTimer = Math.max(e.frozenTimer, frostDur);
+      applyBossSafeFreeze(e, frostDur);
       hitChilledTarget = true;
     }
 
@@ -1552,9 +1942,15 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     }
 
     const beforeHp = e.hp;
+    const attackSourcePos = isRecall
+      ? opts.targetSourcePosMap?.get(e.id) ?? world.player
+      : world.player;
     applyDamageToEnemy(world, e, finalDamage + extraBurnDetonate, {
       armorPierce,
       tag,
+      sourcePos: attackSourcePos,
+      isHeavyDuelHit: isLoop || isSlam || isRecall,
+      ignoreGuard: perfectWeaveConsumed,
     });
 
     if (applySparkCount > 0 && e.hp > 0) {
@@ -1581,7 +1977,7 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
         foe.vx += (centroid.x - foe.x) * 2.1;
         foe.vy += (centroid.y - foe.y) * 2.1;
         if (d < 150) {
-          foe.stunTimer = Math.max(foe.stunTimer ?? 0, 0.85);
+          applyBossSafeStun(foe, 0.85, false);
         }
       }
     }
@@ -1624,23 +2020,31 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
 
   if (killCount > 0 && world.tutorialStep === 0) world.tutorialStep = 1;
 
-  // 终局防空圈白嫖：必须命中场上敌军传导伤害，或直接贴近山顶北侧永冬圣像核心投影域（y <= 255）才削减 Boss！
+  // 终局防空圈白嫖：支持轰碎战场上的【嵌冰巨拳】直接传导伤害破甲，或贴近北侧圣像域 / 命中敌军传导！
   if (world.isFinale) {
+    const handHit = world.hitEmbeddedFinaleHand?.(
+      centroid,
+      Math.max(76, Math.sqrt(Math.max(1000, area) / Math.PI)),
+      Math.round(finalDamage * 0.95),
+      polygon
+    ) ?? 0;
     const hitsNorthBossZone =
       centroid.y <= 255 || polygon.some((pt) => pt.y <= 235);
-    if (hitsNorthBossZone) {
-      const directHit = Math.min(220, Math.round(finalDamage * 0.42));
-      if (world.damageFinaleBoss) {
-        world.damageFinaleBoss(directHit, { armorPierce: isLoop || isSlam ? 1 : 0 });
-      } else {
-        world.bossHp = Math.max(0, world.bossHp - directHit);
-      }
-    } else if (enemyCount > 0) {
-      const conduitHit = Math.min(165, Math.round(finalDamage * 0.26 + enemyCount * 14));
-      if (world.damageFinaleBoss) {
-        world.damageFinaleBoss(conduitHit, { armorPierce: 0 });
-      } else {
-        world.bossHp = Math.max(0, world.bossHp - conduitHit);
+    if (handHit <= 0) {
+      if (hitsNorthBossZone) {
+        const directHit = Math.min(220, Math.round(finalDamage * 0.42));
+        if (world.damageFinaleBoss) {
+          world.damageFinaleBoss(directHit, { armorPierce: isLoop || isSlam ? 1 : 0 });
+        } else {
+          world.bossHp = Math.max(0, world.bossHp - directHit);
+        }
+      } else if (enemyCount > 0) {
+        const conduitHit = Math.min(165, Math.round(finalDamage * 0.26 + enemyCount * 14));
+        if (world.damageFinaleBoss) {
+          world.damageFinaleBoss(conduitHit, { armorPierce: 0 });
+        } else {
+          world.bossHp = Math.max(0, world.bossHp - conduitHit);
+        }
       }
     }
   }
@@ -1657,7 +2061,11 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
   });
 
   const isMega = finalDamage >= 200 || enemyCount >= 4 || campfireBoosted;
-  world.hitstopTimer = isMega ? 0.048 : 0.024;
+  if (world.triggerHitstop) {
+    if (isMega) world.triggerHitstop(0.036, false);
+  } else {
+    world.hitstopTimer = isMega ? 0.036 : 0.018;
+  }
   world.shakeMag = Math.min(13, 4.0 + enemyCount * 0.95 + (campfireBoosted ? 2.4 : 0));
   sound.playLoopSnap(
     world.knots.length,
@@ -1723,12 +2131,17 @@ export function resolveClosedLoop(
 ): number {
   const { polygon, centroid, area, perimeter } = loop;
 
-  // 1. 织环绕圈专属统治力：闭合瞬间蒸发圈内（及中心近距）全部敌方冰锥弹幕！
+  // 1. 织环绕圈专属统治力：先弹反圈内可弹反 Boss 核心球，再蒸发普通敌方冰锥弹幕！
+  const deflected = deflectBossProjectilesAt(world, {
+    polygon,
+    center: centroid,
+    radius: Math.max(72, Math.sqrt(Math.max(1000, area) / Math.PI)),
+  });
   const shepRank = world.getRelicRank('shepherd_cord');
   const clearR = shepRank >= 3 ? 200 : shepRank === 2 ? 150 : shepRank === 1 ? 115 : 65;
   const beforeBullets = world.enemyProjectiles.length;
   world.enemyProjectiles = world.enemyProjectiles.filter(
-    (ep) => !pointInPolygon(ep, polygon) && dist(ep, centroid) > clearR
+    (ep) => ep.reflected || (!pointInPolygon(ep, polygon) && dist(ep, centroid) > clearR)
   );
   const clearedBullets = beforeBullets - world.enemyProjectiles.length;
   if (clearedBullets > 0) {
@@ -1808,6 +2221,7 @@ export function resolveClosedLoop(
   if (
     trappedEnemies.length === 0 &&
     rescuedInThisLoop === 0 &&
+    deflected === 0 &&
     !campfireBoosted &&
     !triggeredTerrain &&
     !world.isFinale

@@ -55,6 +55,15 @@ function fillPixelCircle(
   ctx.fill();
 }
 
+interface WoodPillEntry {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+}
+
+const woodPillCache = new Map<string, WoodPillEntry>();
+const MAX_WOOD_PILL_CACHE = 56;
+
 export function drawWoodPillTag(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -64,6 +73,49 @@ export function drawWoodPillTag(
   borderColor = '#d99a52',
   font = 'bold 11px "Microsoft YaHei", sans-serif'
 ): void {
+  if (typeof document !== 'undefined') {
+    const key = `${text}|${textColor}|${borderColor}|${font}`;
+    let entry = woodPillCache.get(key);
+    if (!entry) {
+      if (woodPillCache.size >= MAX_WOOD_PILL_CACHE) {
+        const oldest = woodPillCache.keys().next().value;
+        if (oldest !== undefined) woodPillCache.delete(oldest);
+      }
+      const c = document.createElement('canvas');
+      const g = c.getContext('2d');
+      if (g) {
+        g.font = font;
+        const tw = g.measureText(text).width;
+        const pillW = Math.max(46, Math.ceil(tw) + 18);
+        const pillH = 20;
+        const pad = 2;
+        c.width = pillW + pad * 2;
+        c.height = pillH + pad * 2;
+        const g2 = c.getContext('2d');
+        if (g2) {
+          g2.font = font;
+          g2.fillStyle = 'rgba(48, 25, 16, 0.88)';
+          g2.beginPath();
+          g2.roundRect(pad, pad, pillW, pillH, 9);
+          g2.fill();
+          g2.strokeStyle = borderColor;
+          g2.lineWidth = 1.6;
+          g2.stroke();
+          g2.fillStyle = textColor;
+          g2.textAlign = 'center';
+          g2.textBaseline = 'middle';
+          g2.fillText(text, pad + pillW * 0.5, pad + pillH * 0.5 + 0.5);
+          entry = { canvas: c, w: c.width, h: c.height };
+          woodPillCache.set(key, entry);
+        }
+      }
+    }
+    if (entry) {
+      ctx.drawImage(entry.canvas, Math.round(cx - entry.w * 0.5), Math.round(cy - entry.h * 0.5));
+      return;
+    }
+  }
+
   ctx.save();
   ctx.font = font;
   const tw = ctx.measureText(text).width;

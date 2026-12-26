@@ -102,7 +102,70 @@ export function createInitialFinaleBossState(): FinaleBossState {
     leftHandY: 212,
     rightHandX: 762,
     rightHandY: 212,
+    embeddedHand: null,
   };
+}
+
+/**
+ * 终局山顶 Boss 博弈：玩家轰击砸地嵌入冰面的【悬浮巨拳】直接传导伤害，击碎即剥落 1 层永冬冰甲！
+ */
+export function hitFinaleEmbeddedHand(
+  host: FinaleHost,
+  center: Vec2,
+  radius: number,
+  rawDamage: number,
+  polygon?: Vec2[]
+): number {
+  const hand = host.finaleBoss.embeddedHand;
+  if (!hand || hand.telegraphTimer > 0 || hand.embeddedTimer <= 0 || hand.shattered) return 0;
+  const hit =
+    (polygon && polygon.length >= 3 && pointInPolygon(hand, polygon)) ||
+    dist(hand, center) <= radius + hand.radius + 14;
+  if (!hit) return 0;
+
+  const dmg = Math.max(20, Math.round(rawDamage));
+  hand.hp = Math.max(0, hand.hp - dmg);
+  hand.hitFlash = 0.16;
+  const dealt = applyDamageToFinaleBoss(host, Math.round(dmg * 0.85), {
+    armorPierce: 0,
+    sourceLabel: 'embedded_hand',
+  });
+  spawnStyledParticles(host.particles, CAPS.PARTICLES, hand.x, hand.y, {
+    color: '#ffd166',
+    coreColor: '#ffffff',
+    count: 12,
+    speed: 220,
+    size: 5.5,
+    shape: 'shard',
+  });
+  if (hand.hp <= 0) {
+    hand.shattered = true;
+    hand.embeddedTimer = 0;
+    const shatterBonus = applyDamageToFinaleBoss(host, 175, {
+      armorPierce: 1,
+      sourceLabel: 'hand_shatter',
+    });
+    sound.playArmorShatter();
+    host.triggerHitstop?.(0.055, true);
+    host.triggerImpactFlash?.('#ffd166', 0.2);
+    host.shakeMag = Math.max(host.shakeMag, 9.5);
+    pushShockwave(host, {
+      x: hand.x,
+      y: hand.y,
+      radius: 18,
+      maxRadius: 180,
+      color: '#ffd166',
+      life: 0.4,
+      maxLife: 0.4,
+    });
+    if (host.impactLines) {
+      spawnImpactLines(host.impactLines, hand.x, hand.y, '#ffd166', 12, 22, 82);
+    }
+    addPopup(host, hand.x, hand.y - 36, `★ 击碎嵌冰巨拳 · 传导破甲 -${shatterBonus}！`, '#ffd166', 1.32);
+    return dealt + shatterBonus;
+  }
+  addPopup(host, hand.x, hand.y - 26, `重创巨拳 -${dealt}`, '#ffd166', 1.06);
+  return dealt;
 }
 
 /**
@@ -245,20 +308,22 @@ export function applyDamageToFinaleBoss(
 
 const PHASE1_PATTERN: FinaleBossAction[] = [
   'frost_gale',
+  'hand_slam',
   'spiral_barrage',
   'meteor_slam',
-  'frost_gale',
+  'hand_slam',
   'shock_ring',
 ];
 
 const PHASE2_PATTERN: FinaleBossAction[] = [
   'beam_charge',
+  'hand_slam',
   'frost_gale',
-  'meteor_slam',
   'spiral_barrage',
+  'meteor_slam',
   'shock_ring',
+  'hand_slam',
   'beam_charge',
-  'frost_gale',
 ];
 
 function launchFrostGaleWave(host: FinaleHost, isPhase2: boolean): void {
@@ -299,6 +364,23 @@ function fireClockworkSpiralBurst(host: FinaleHost, count: number, spinOffset: n
     });
   }
   sound.playFrostShrinkTick();
+  // 伴随螺旋弹幕发射 1 枚发光可弹反【时序陨核球】供主角反拍破甲！
+  if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
+    const ca = Math.atan2(host.player.y - origin.y, host.player.x - origin.x);
+    host.enemyProjectiles.push({
+      x: origin.x + Math.cos(ca) * 44,
+      y: origin.y + Math.sin(ca) * 32,
+      vx: Math.cos(ca) * 225,
+      vy: Math.sin(ca) * 225,
+      radius: 17,
+      color: '#ffd166',
+      life: 3.6,
+      fromBoss: true,
+      deflectable: true,
+      deflectDamage: 255,
+      deflectLabel: '★ 时序逆转回击 · 破甲！',
+    });
+  }
   spawnStyledParticles(host.particles, CAPS.PARTICLES, origin.x, origin.y, {
     color: '#72efdd',
     count: 10,
@@ -426,6 +508,32 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
         boss.actionDuration = 1.35;
         boss.actionTimer = boss.actionDuration;
         spawnGlacialMeteorVolley(host, isP2 ? 4 : 3);
+      } else if (nextAct === 'hand_slam') {
+        // 博弈重招：巨拳砸落战场并嵌入冰面 2.6s，暴露可被所有武器直接击碎破甲的近身弱点！
+        boss.actionDuration = 3.55;
+        boss.actionTimer = boss.actionDuration;
+        const side: 'left' | 'right' = boss.patternIndex % 2 === 0 ? 'left' : 'right';
+        let tx = Math.max(280, Math.min(1000, host.player.x));
+        let ty = Math.max(280, Math.min(440, host.player.y));
+        if (dist({ x: tx, y: ty }, host.herPos) < 95) {
+          tx = tx < 640 ? 485 : 795;
+        }
+        boss.embeddedHand = {
+          side,
+          x: tx,
+          y: ty,
+          radius: 50,
+          telegraphTimer: 1.0,
+          maxTelegraph: 1.0,
+          embeddedTimer: 2.55,
+          maxEmbedded: 2.55,
+          hp: isP2 ? 280 : 220,
+          maxHp: isP2 ? 280 : 220,
+          shattered: false,
+          hitFlash: 0,
+        };
+        sound.playFrostShrinkTick();
+        addPopup(host, tx, ty - 44, '⚠ 巨拳砸落 · 躲开后趁嵌冰痛击破甲！', '#ffd166', 1.2);
       } else if (nextAct === 'shock_ring') {
         boss.actionDuration = isP2 ? 1.65 : 1.2;
         boss.actionTimer = boss.actionDuration;
@@ -532,6 +640,52 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
     boss.actionTimer = boss.actionDuration;
   }
 
+  // 3.5 更新【巨拳砸地嵌冰破绽】状态机
+  if (boss.embeddedHand) {
+    const eh = boss.embeddedHand;
+    if (eh.hitFlash > 0) eh.hitFlash = Math.max(0, eh.hitFlash - dt);
+    if (eh.telegraphTimer > 0) {
+      eh.telegraphTimer = Math.max(0, eh.telegraphTimer - dt);
+      if (eh.telegraphTimer <= 0) {
+        sound.playFireBurst();
+        host.shakeMag = Math.max(host.shakeMag, 9.5);
+        pushShockwave(host, {
+          x: eh.x,
+          y: eh.y,
+          radius: 16,
+          maxRadius: eh.radius + 46,
+          color: '#90e0ef',
+          life: 0.4,
+          maxLife: 0.4,
+        });
+        spawnStyledParticles(host.particles, CAPS.PARTICLES, eh.x, eh.y, {
+          color: '#caf0f8',
+          coreColor: '#ffffff',
+          count: 16,
+          speed: 230,
+          size: 6,
+          shape: 'shard',
+        });
+        if (
+          host.invulnTimer <= 0 &&
+          !host.isInvincibleDashing &&
+          host.ghostSpeedTimer <= 0 &&
+          dist(host.player, eh) < eh.radius + 8
+        ) {
+          host.damagePlayerHeart();
+        }
+        addPopup(host, eh.x, eh.y - 38, '★ 巨拳嵌冰暴露！快轰碎它破甲！', '#ffd166', 1.18);
+      }
+    } else if (!eh.shattered && eh.embeddedTimer > 0) {
+      eh.embeddedTimer = Math.max(0, eh.embeddedTimer - dt);
+      if (eh.embeddedTimer <= 0) {
+        boss.embeddedHand = null;
+      }
+    } else {
+      boss.embeddedHand = null;
+    }
+  }
+
   // 3. 独立左右悬浮冰钢巨拳目标位插值（丝滑关节运动感！）
   const prog = boss.actionDuration > 0 ? 1 - Math.max(0, boss.actionTimer / boss.actionDuration) : 0;
   let targetLX = 518;
@@ -560,6 +714,16 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
     targetLY = 224;
     targetRX = 684;
     targetRY = 224;
+  } else if (boss.action === 'hand_slam' && boss.embeddedHand) {
+    const eh = boss.embeddedHand;
+    const hoverOffset = eh.telegraphTimer > 0 ? -90 * (eh.telegraphTimer / Math.max(0.1, eh.maxTelegraph)) - 20 : 0;
+    if (eh.side === 'left') {
+      targetLX = eh.x;
+      targetLY = eh.y + hoverOffset;
+    } else {
+      targetRX = eh.x;
+      targetRY = eh.y + hoverOffset;
+    }
   } else if (boss.action === 'staggered') {
     targetLX = 502;
     targetLY = 248;
@@ -766,6 +930,7 @@ export function enterFinalePhase2Director(host: FinaleHost): void {
   host.phase = 'finale_p2_knot';
   host.bossFrostWaves = [];
   host.finaleBoss.beam = null;
+  host.finaleBoss.embeddedHand = null;
   host.finaleBoss.meteorWarns = [];
   host.finaleBoss.shockRings = [];
   host.enemies = [];

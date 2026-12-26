@@ -1,7 +1,7 @@
 import { getStageBounds } from '../data/stages';
 import { GameWorld } from '../game/gameWorld';
 import { getActiveLanternChains, isPlayerWarmSheltered } from '../game/stageHazards';
-import { drawGlowStamp } from './spriteCache';
+import { drawGlowStamp, getScreenOverlayCanvas, getThinIceHoleStamp } from './spriteCache';
 import { drawWoodPillTag } from './topDownSprites';
 
 /**
@@ -160,15 +160,16 @@ export function drawStageEcologyGroundLayer(
     ctx.save();
     ctx.translate(tz.x, tz.y);
     if (tz.collapsedTimer > 0) {
-      // 深邃寒渊冰窟（小怪坠入秒杀！）
-      const g = ctx.createRadialGradient(0, 0, 8, 0, 0, tz.radius);
-      g.addColorStop(0, '#071b2e');
-      g.addColorStop(0.72, '#0d3b66');
-      g.addColorStop(1, '#48cae4');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, tz.radius, 0, Math.PI * 2);
-      ctx.fill();
+      // 深邃寒渊冰窟（使用预渲染印章，零每帧径向渐变分配）
+      const holeStamp = getThinIceHoleStamp();
+      if (holeStamp) {
+        ctx.drawImage(holeStamp, -tz.radius, -tz.radius, tz.radius * 2, tz.radius * 2);
+      } else {
+        ctx.fillStyle = '#0d3b66';
+        ctx.beginPath();
+        ctx.arc(0, 0, tz.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // 锯齿破冰边沿
       ctx.strokeStyle = '#caf0f8';
@@ -513,16 +514,17 @@ export function drawStageEcologyOverlayLayer(
     ctx.restore();
   }
 
-  // 3. 第 5 夜绝岭：极夜白化暴风雪全屏斜风霜幕 + 暖流过载边框提示
+  // 3. 第 5 夜绝岭：极夜白化暴风雪全屏斜风霜幕 + 暖流过载边框提示（1/4 分辨率预渲染覆层，零全屏渐变！）
   if (hz.blizzard.intensity > 0.05) {
     const inten = hz.blizzard.intensity;
     ctx.save();
     const sheltered = isPlayerWarmSheltered(world);
-    const g = ctx.createRadialGradient(640, 360, 210, 640, 360, 740);
-    g.addColorStop(0, 'rgba(220, 240, 255, 0)');
-    g.addColorStop(1, sheltered ? `rgba(255, 209, 102, ${0.18 * inten})` : `rgba(210, 238, 255, ${0.42 * inten})`);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 1280, 720);
+    const ov = getScreenOverlayCanvas(sheltered ? 'blizzard_warm' : 'blizzard_cold');
+    if (ov) {
+      ctx.globalAlpha = inten;
+      ctx.drawImage(ov, 0, 0, 1280, 720);
+      ctx.globalAlpha = 1;
+    }
 
     // 高速斜刮雪丝
     ctx.strokeStyle = `rgba(255, 255, 255, ${0.52 * inten})`;

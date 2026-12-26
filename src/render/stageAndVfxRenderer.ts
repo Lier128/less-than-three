@@ -491,6 +491,34 @@ export function drawCombatVfxLayer(
     ctx.restore();
   }
 
+  // 0.82 【织环 · 完美织闪】金红电光反切态光环（提示玩家下一次合环可正面直切破 Boss 架势！）
+  if (
+    world.weapon === 'loop_scarf' &&
+    world.perfectWeaveTimer > 0 &&
+    !world.playerFrozenStatue &&
+    (world.phase === 'playing' || world.phase === 'finale_p1')
+  ) {
+    const pulse = 1 + Math.sin(timeSec * 16) * 0.1;
+    const r = 27 * pulse;
+    ctx.save();
+    ctx.translate(world.player.x, world.player.y);
+    drawGlowStamp(ctx, 0, 0, r * 1.45, 'rgba(255, 209, 102, 0.42)');
+    ctx.strokeStyle = '#ff4d6d';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, timeSec * 4.2, timeSec * 4.2 + Math.PI * 1.55);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 4, -timeSec * 5.0, -timeSec * 5.0 + Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   // 0.85 【织环 · 织步滑闪】实时闭环瞬斩预览：按玩家/鼠标/红线签名缓存结果，避免静止帧重复扫描几何！
   if (
     world.weapon === 'loop_scarf' &&
@@ -588,13 +616,27 @@ export function drawCombatVfxLayer(
   ) {
     const ratio = world.fistChargeRatio;
     const isFull = ratio >= 0.99;
+    const isSweetSpot = world.fistSweetSpotTimer > 0 && isFull;
     const ang = world.fistAimAngle;
     const arcSpan = Math.PI * 0.61;
     const previewR = 104 + Math.max(0.25, ratio) * 32;
 
     ctx.save();
     ctx.translate(world.player.x, world.player.y);
-    ctx.fillStyle = isFull ? 'rgba(255, 77, 109, 0.24)' : 'rgba(255, 132, 64, 0.14)';
+    if (isSweetSpot) {
+      const sp = 1 + Math.sin(timeSec * 28) * 0.14;
+      drawGlowStamp(ctx, 0, 0, 42 * sp, 'rgba(255, 249, 230, 0.68)');
+      ctx.strokeStyle = '#fff9e6';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26 * sp, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = isSweetSpot
+      ? 'rgba(255, 224, 120, 0.30)'
+      : isFull
+      ? 'rgba(255, 77, 109, 0.24)'
+      : 'rgba(255, 132, 64, 0.14)';
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.arc(0, 0, previewR, ang - arcSpan * 0.5, ang + arcSpan * 0.5);
@@ -817,6 +859,136 @@ export function drawCombatVfxLayer(
 }
 
 /**
+ * v5.7 清怪开启的【破晓传送门】渲染：
+ * 旋转黄铜星盘门环 + 暖金绯红红线漩涡 + 柔和升腾光柱 + 指向玩家的箭头引导，
+ * 即使卸载煤油灯/调色盘也在夜色中清晰瞩目！
+ */
+export function drawStagePortal(
+  ctx: CanvasRenderingContext2D,
+  world: GameWorld,
+  timeSec: number
+): void {
+  const portal = world.stagePortal;
+  if (!portal.active || world.phase !== 'playing') return;
+
+  const scale = Math.max(0.1, Math.min(1, portal.openAnim));
+  const eased = 1 - Math.pow(1 - scale, 3);
+  const r = portal.radius * eased;
+  const pulse = 1 + Math.sin(timeSec * 5.2) * 0.06;
+
+  ctx.save();
+  ctx.translate(portal.x, portal.y);
+
+  // 1. 外围暖金破晓柔光晕（使用缓存柔光印章，零每帧渐变分配）
+  drawGlowStamp(
+    ctx,
+    0,
+    0,
+    r * 2.5 * pulse,
+    'rgba(255, 224, 130, 0.72)',
+    'rgba(255, 93, 143, 0.28)',
+    eased
+  );
+
+  // 2. 地面柔和星光法阵基座
+  ctx.fillStyle = 'rgba(26, 16, 36, 0.74)';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3. 旋转双层星盘漩涡内核（暖金 + 绯红 + 破晓冰青）
+  ctx.save();
+  ctx.rotate(timeSec * 1.65);
+  for (let arm = 0; arm < 3; arm++) {
+    const baseA = (arm / 3) * Math.PI * 2;
+    ctx.strokeStyle = arm === 0 ? '#ffd166' : arm === 1 ? '#ff5d8f' : '#72efdd';
+    ctx.lineWidth = 4.2 * eased;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.62, baseA, baseA + 1.35);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.save();
+  ctx.rotate(-timeSec * 2.4);
+  for (let arm = 0; arm < 3; arm++) {
+    const baseA = (arm / 3) * Math.PI * 2;
+    ctx.strokeStyle = '#fff9e6';
+    ctx.lineWidth = 2.4 * eased;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.36, baseA, baseA + 1.1);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 4. 中心破晓白热核心 + 像素红心徽记
+  ctx.fillStyle = '#fffdf2';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.22 * pulse, 0, Math.PI * 2);
+  ctx.fill();
+  if (eased > 0.5) {
+    ctx.drawImage(getPixelIconCanvas('heart', 2), -8, -8, 16, 16);
+  }
+
+  // 5. 外围黄铜雕花发条门环（带 8 枚刻度齿）
+  ctx.save();
+  ctx.rotate(timeSec * 0.65);
+  ctx.strokeStyle = '#3e1f14';
+  ctx.lineWidth = 7.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#eca95d';
+  ctx.lineWidth = 3.6;
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffd166';
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * r, Math.sin(a) * r, 3.4 * eased, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 6. 上方门牌标签
+  if (eased > 0.4) {
+    const penActive = world.hasSenseActive('pen');
+    const tag = maskTextWithLovePreserved(`传送门 · ${portal.targetLabel}`, penActive);
+    drawWoodPillTag(ctx, 0, -r - 22, tag, '#fff5dc', '#ffd166', 'bold 12px "Microsoft YaHei", sans-serif');
+  }
+  ctx.restore();
+
+  // 7. 若主角距离传送门较远，在主角脚边画一枚轻盈暖金方向指引箭头！
+  const dx = portal.x - world.player.x;
+  const dy = portal.y - world.player.y;
+  const d = Math.hypot(dx, dy);
+  if (d > portal.radius + 78) {
+    const ang = Math.atan2(dy, dx);
+    const gx = world.player.x + Math.cos(ang) * 44;
+    const gy = world.player.y + Math.sin(ang) * 44;
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.rotate(ang);
+    ctx.fillStyle = '#ffd166';
+    ctx.strokeStyle = '#3e1f14';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(-5, -6);
+    ctx.lineTo(-2, 0);
+    ctx.lineTo(-5, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/**
  * 绘制小 Boss 顶部雕花橡木黄铜纹章血条（彻底替代扁平黑底条！）
  */
 export function drawMiniBossBar(ctx: CanvasRenderingContext2D, world: GameWorld): void {
@@ -881,18 +1053,12 @@ export function drawMiniBossBar(ctx: CanvasRenderingContext2D, world: GameWorld)
   ctx.fill();
 
   if (hpRatio > 0) {
-    const grad = ctx.createLinearGradient(x, y + 2, x, y + 14);
-    if (boss.vulnerableTimer > 0) {
-      grad.addColorStop(0, '#ffd166');
-      grad.addColorStop(1, '#f48c06');
-    } else {
-      grad.addColorStop(0, '#ff6b78');
-      grad.addColorStop(1, '#c92a38');
-    }
-    ctx.fillStyle = grad;
+    ctx.fillStyle = boss.vulnerableTimer > 0 ? '#f59e0b' : '#d63344';
     ctx.beginPath();
     ctx.roundRect(x + 1, y + 3, Math.max(6, (w - 2) * hpRatio), 10, 4);
     ctx.fill();
+    ctx.fillStyle = boss.vulnerableTimer > 0 ? '#ffe082' : '#ff7585';
+    ctx.fillRect(x + 3, y + 4, Math.max(2, (w - 6) * hpRatio), 3);
   }
   ctx.restore();
 }

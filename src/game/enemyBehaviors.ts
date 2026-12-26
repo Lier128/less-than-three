@@ -8,11 +8,14 @@ import {
   LoopWorldContext,
   addPopup,
   addSparkStacks,
+  applyBossSafeFreeze,
+  applyBossSafeStun,
   applyBurn,
   applyDamageToEnemy,
   emitKillThreadGrowth,
   pushShockwave,
   spawnParticles,
+  triggerBossDuelStagger,
 } from './loopResolver';
 import {
   checkEnemyBridgeFall,
@@ -49,6 +52,8 @@ export interface EnemyUpdateHost extends LoopWorldContext {
   iceSilkSlowTimer: number;
   iceSilkYarnStress: number;
   hazards: StageHazardState;
+  isChargingFist?: boolean;
+  cancelDashCharge?: () => void;
   damagePlayerHeart: () => void;
   handleYarnSnapped: (cutter: Enemy) => void;
 }
@@ -63,6 +68,7 @@ export interface WaveBalanceConfig {
   initialEnemies: number;
   spawnInterval: number;
   maxEnemies: number;
+  totalSpawnBudget: number;
   doubleSpawnChance: number;
   hpScale: number;
   speedScale: number;
@@ -166,8 +172,8 @@ export function createEnemyFromSpec(
         radius = 20;
         break;
       case 'mini_snowball':
-        baseHp = 28;
-        baseSpd = 138;
+        baseHp = 18;
+        baseSpd = 114;
         radius = 10;
         break;
       case 'icicle_caster': // E: 远程霜锥投射灵
@@ -176,16 +182,16 @@ export function createEnemyFromSpec(
         radius = 17;
         break;
       case 'fire_eater_yeti': // 小 Boss ②: 吞火霜兽
-        baseHp = 980;
-        baseSpd = 86;
+        baseHp = 1250;
+        baseSpd = 88;
         radius = 34;
         armor = 2;
         isMiniBoss = true;
         bossName = '吞火霜兽 · 寒潮雪人王';
         break;
       case 'tailor_spider': // 小 Boss ①: 永冬裁缝蛛王
-        baseHp = 1150;
-        baseSpd = 92;
+        baseHp = 1850;
+        baseSpd = 94;
         radius = 34;
         armor = 3;
         isMiniBoss = true;
@@ -227,6 +233,11 @@ export function createEnemyFromSpec(
     facingAngle: Math.PI / 2,
     animPhase: Math.random() * Math.PI * 2,
     stepDustTimer: 0.1 + Math.random() * 0.18,
+    duelStance: 'none',
+    duelStanceTimer: 0,
+    duelCooldown: isMiniBoss ? 2.6 : 0,
+    duelCounterCd: 0,
+    ccImmuneTimer: 0,
   };
 }
 
@@ -360,21 +371,67 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
   }
   host.iceSilkWalls = host.iceSilkWalls.filter((w) => w.life > 0);
 
-  // 2. 更新敌方冰锥弹幕（v5.0：同步受冰湖双向极风带与绝岭暴雪风力偏折！）
+  // 2. 更新敌方冰锥弹幕 & 已弹反的 Boss 核心球回击结算！
   for (const ep of host.enemyProjectiles) {
-    const ew = sampleWindVectorAt(host, ep);
-    ep.vx += ew.x * 165 * dt;
-    ep.vy += ew.y * 165 * dt;
+    if (!ep.reflected) {
+      const ew = sampleWindVectorAt(host, ep);
+      ep.vx += ew.x * 165 * dt;
+      ep.vy += ew.y * 165 * dt;
+    }
     ep.x += ep.vx * dt;
     ep.y += ep.vy * dt;
     ep.life -= dt;
 
-    // 撞到柱子碎裂
-    for (const p of host.stage.pillars) {
-      if (dist(ep, p) < p.radius + ep.radius) {
+    // 已弹反的 Boss 核心球：追踪回砸原 Boss 或山顶终局圣像！
+    if (ep.reflected) {
+      let landed = false;
+      for (const foe of host.enemies) {
+        if (foe.hp <= 0) continue;
+        if (dist(ep, foe) < foe.radius + ep.radius + 10) {
+          ep.life = 0;
+          landed = true;
+          if (foe.isMiniBoss) {
+            triggerBossDuelStagger(
+              host,
+              foe,
+              ep.deflectLabel ?? '★ 弹反破防 · 巨球回击！',
+              ep.deflectDamage ?? 240,
+              2
+            );
+          } else {
+            applyDamageToEnemy(host, foe, ep.deflectDamage ?? 160, { armorPierce: 2, tag: 'impact' });
+          }
+          break;
+        }
+      }
+      if (!landed && host.phase === 'finale_p1' && dist(ep, { x: 640, y: 198 }) < 92) {
         ep.life = 0;
-        spawnParticles(host, ep.x, ep.y, '#90e0ef', 5, 110, 3.5);
-        break;
+        const bossDmg = host.damageFinaleBoss
+          ? host.damageFinaleBoss(ep.deflectDamage ?? 250, { armorPierce: 1, sourceLabel: 'deflect' })
+          : 250;
+        host.herWarmth = Math.min(100, host.herWarmth + 12);
+        pushShockwave(host, {
+          x: 640,
+          y: 198,
+          radius: 18,
+          maxRadius: 190,
+          color: '#ffd166',
+          life: 0.42,
+          maxLife: 0.42,
+        });
+        addPopup(host, 640, 172, ep.deflectLabel ?? `★ 时序弹反圣像 -${bossDmg}！`, '#ffd166', 1.32);
+      }
+      continue;
+    }
+
+    // 撞到柱子碎裂（可弹反巨球不轻易被柱子吃掉，保留博弈体验）
+    if (!ep.deflectable) {
+      for (const p of host.stage.pillars) {
+        if (dist(ep, p) < p.radius + ep.radius) {
+          ep.life = 0;
+          spawnParticles(host, ep.x, ep.y, '#90e0ef', 5, 110, 3.5);
+          break;
+        }
       }
     }
     if (ep.life <= 0) continue;
@@ -403,6 +460,26 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
     if (e.grazeCd > 0) e.grazeCd -= dt;
     if (e.shieldedTimer > 0) e.shieldedTimer = Math.max(0, e.shieldedTimer - dt);
     if (e.vulnerableTimer > 0) e.vulnerableTimer = Math.max(0, e.vulnerableTimer - dt);
+    if ((e.ccImmuneTimer ?? 0) > 0) e.ccImmuneTimer = Math.max(0, (e.ccImmuneTimer ?? 0) - dt);
+    if ((e.duelCounterCd ?? 0) > 0) e.duelCounterCd = Math.max(0, (e.duelCounterCd ?? 0) - dt);
+    if ((e.duelCooldown ?? 0) > 0) e.duelCooldown = Math.max(0, (e.duelCooldown ?? 0) - dt);
+    // 反远距放风筝压迫（Spec 018）：主角持续在 360px 外远程风筝时，守门小 Boss 招式与架势节奏加速 1.45×！
+    if (
+      e.isMiniBoss &&
+      !e.submerged &&
+      e.duelStance !== 'staggered' &&
+      dist(e, host.player) > 360
+    ) {
+      if ((e.duelCooldown ?? 0) > 0) e.duelCooldown = Math.max(0, (e.duelCooldown ?? 0) - dt * 0.45);
+      if (e.skillTimer > 0) e.skillTimer = Math.max(0, e.skillTimer - dt * 0.45);
+    }
+    if ((e.duelStanceTimer ?? 0) > 0) {
+      e.duelStanceTimer = Math.max(0, (e.duelStanceTimer ?? 0) - dt);
+      if (e.duelStanceTimer <= 0) {
+        e.duelStance = 'none';
+        e.duelFacingLock = undefined;
+      }
+    }
     if ((e.soakedTimer ?? 0) > 0) e.soakedTimer = Math.max(0, (e.soakedTimer ?? 0) - dt);
     if ((e.stunTimer ?? 0) > 0) {
       e.stunTimer = Math.max(0, (e.stunTimer ?? 0) - dt);
@@ -438,18 +515,12 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       }
     }
 
+    // Boss 具备寒霜韧性：普通怪冰冻定身，守门小 Boss 仅受 55% 迟缓绝不被永久冻成木桩！
+    let actDt = dt;
     if (e.frozenTimer > 0) {
-      e.frozenTimer -= dt;
-      continue;
-    }
-    if ((e.stunTimer ?? 0) > 0) {
-      e.stunTimer = Math.max(0, (e.stunTimer ?? 0) - dt);
-      e.vx *= 0.85;
-      e.vy *= 0.85;
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
-      resolvePillarCollisions(e, e.radius, host.stage);
-      continue;
+      e.frozenTimer = Math.max(0, e.frozenTimer - dt);
+      if (!e.isMiniBoss) continue;
+      actDt = dt * 0.55;
     }
 
     const baseTarget = host.isFinale ? host.herPos : host.player;
@@ -461,7 +532,7 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
     let desiredFacing = Math.atan2(dy, dx);
 
     // 优先执行 v5.0 新增 9 类生态怪与 2 个全新小 Boss AI
-    const v5Res = updateV5EnemyAI(host, e, baseTarget, dx, dy, d, dt);
+    const v5Res = updateV5EnemyAI(host, e, baseTarget, dx, dy, d, actDt);
     if (v5Res.handled) {
       desiredFacing = v5Res.desiredFacing;
     } else if (e.kind === 'frost_priest') {
@@ -555,15 +626,49 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
         e.y += (dy / d) * e.speed * dt + e.vy * dt;
       }
     } else if (e.kind === 'fire_eater_yeti') {
-      // 小 Boss ②: 吞火霜兽 — 积极抢吃篝火，成功灭火后回血补甲并爆 10 发全向寒霜浪！
+      // 小 Boss ②: 吞火霜兽 — 抢吃篝火 + 「吸火护体架势 (guard_counter)」反制正面盲拳 + 投掷可弹反【熔霜巨球】！
+      if ((e.duelCooldown ?? 0) <= 0 && (!e.duelStance || e.duelStance === 'none')) {
+        e.duelCooldown = 6.2;
+        if (Math.random() < 0.52) {
+          // 博弈 1：吸火护体架势（锁定朝向 2.2s，正面格挡反震、绕背破炉硬直！）
+          e.duelStance = 'guard_counter';
+          e.duelStanceTimer = 2.2;
+          e.duelFacingLock = Math.atan2(dy, dx);
+          sound.playFrostShrinkTick();
+          addPopup(host, e.x, e.y - 42, '⚠ 霜兽吸火架势 · 绕背破炉！', '#ff758f', 1.18);
+        } else {
+          // 博弈 2：投掷发光可弹反【熔霜巨球】，拳/圈/针均可高速拍回！
+          const ba = Math.atan2(dy, dx);
+          if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
+            host.enemyProjectiles.push({
+              x: e.x + Math.cos(ba) * 34,
+              y: e.y + Math.sin(ba) * 34,
+              vx: Math.cos(ba) * 235,
+              vy: Math.sin(ba) * 235,
+              radius: 17,
+              color: '#ff9f1c',
+              life: 3.4,
+              fromBoss: true,
+              deflectable: true,
+              ownerId: e.id,
+              deflectDamage: 245,
+              deflectLabel: '★ 反轰熔霜巨球 · 破甲瘫痪！',
+            });
+            sound.playFireBurst();
+            addPopup(host, e.x, e.y - 42, '熔霜巨球！挥拳/画圈/织针弹反！', '#ffd166', 1.18);
+          }
+        }
+      }
+
       const litFire = host.campfires.find((c) => !c.extinguished && c.usesLeft > 0);
       const tgt = litFire ?? baseTarget;
       const tx = tgt.x - e.x;
       const ty = tgt.y - e.y;
       const td = Math.hypot(tx, ty) || 1;
-      desiredFacing = Math.atan2(ty, tx);
-      e.x += (tx / td) * e.speed * dt + e.vx * dt;
-      e.y += (ty / td) * e.speed * dt + e.vy * dt;
+      const guardSlow = e.duelStance === 'guard_counter' ? 0.35 : 1.0;
+      desiredFacing = e.duelFacingLock ?? Math.atan2(ty, tx);
+      e.x += (tx / td) * e.speed * guardSlow * actDt + e.vx * actDt;
+      e.y += (ty / td) * e.speed * guardSlow * actDt + e.vy * actDt;
 
       if (litFire && td < e.radius + litFire.radius + 8) {
         litFire.usesLeft = 0;
@@ -646,18 +751,51 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
         }
       }
     } else if (e.kind === 'tailor_spider') {
-      // 小 Boss ①: 永冬裁缝蛛王 — X 型封桥寒丝墙 + 半血向石桥墩钩丝跃迁 + 双钳冲锋剪线！
+      // 小 Boss ①: 永冬裁缝蛛王 — 「双剪十字架招 (guard_counter)」反制正面盲拳 + 可弹反【寒丝锚球】+ X封桥丝 + 钩墩跃迁！
+      if ((e.duelCooldown ?? 0) <= 0 && (!e.duelStance || e.duelStance === 'none') && !e.hookTarget) {
+        e.duelCooldown = 5.8;
+        if (Math.random() < 0.55) {
+          e.duelStance = 'guard_counter';
+          e.duelStanceTimer = 2.3;
+          e.duelFacingLock = Math.atan2(dy, dx);
+          sound.playFrostShrinkTick();
+          addPopup(host, e.x, e.y - 42, '⚠ 蛛王双剪架招 · 绕背断轴！', '#ff758f', 1.2);
+        } else if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
+          const sa = Math.atan2(dy, dx);
+          host.enemyProjectiles.push({
+            x: e.x + Math.cos(sa) * 34,
+            y: e.y + Math.sin(sa) * 34,
+            vx: Math.cos(sa) * 255,
+            vy: Math.sin(sa) * 255,
+            radius: 16,
+            color: '#ff5d8f',
+            life: 3.3,
+            fromBoss: true,
+            deflectable: true,
+            ownerId: e.id,
+            deflectDamage: 265,
+            deflectLabel: '★ 以彼之丝 · 反缚蛛王破甲！',
+          });
+          sound.playDash();
+          addPopup(host, e.x, e.y - 42, '寒丝锚球！击回反缠蛛王！', '#ffd166', 1.18);
+        }
+      }
+
       if (e.hookTarget) {
         const htx = e.hookTarget.x - e.x;
         const hty = e.hookTarget.y - e.y;
         const hd = Math.hypot(htx, hty) || 1;
         desiredFacing = Math.atan2(hty, htx);
-        e.x += (htx / hd) * 390 * dt;
-        e.y += (hty / hd) * 390 * dt;
+        e.x += (htx / hd) * 390 * actDt;
+        e.y += (hty / hd) * 390 * actDt;
         if (hd < 44) {
           e.hookTarget = null;
           e.chargeTimer = 1.6;
         }
+      } else if (e.duelStance === 'guard_counter') {
+        desiredFacing = e.duelFacingLock ?? Math.atan2(dy, dx);
+        e.x += (dx / d) * e.speed * 0.25 * actDt;
+        e.y += (dy / d) * e.speed * 0.25 * actDt;
       } else {
         e.skillTimer -= dt;
         if (e.skillTimer <= 0) {
@@ -710,6 +848,21 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
         desiredFacing = Math.atan2(e.chargeDirY, e.chargeDirX);
         e.x += e.chargeDirX * 325 * dt;
         e.y += e.chargeDirY * 325 * dt;
+        // 剪刀蟹高速冲锋撞上正在拉弦蓄力的绷弦红拳时打断蓄力并震退！
+        if (
+          host.isChargingFist &&
+          host.dashTimer <= 0 &&
+          host.chargeDashTimer <= 0 &&
+          dist(e, host.player) < e.radius + 26
+        ) {
+          host.cancelDashCharge?.();
+          e.chargeTimer = 2.4;
+          host.player.x += e.chargeDirX * 22;
+          host.player.y += e.chargeDirY * 22;
+          sound.playSnapBreak(false);
+          spawnParticles(host, host.player.x, host.player.y, '#ff4d6d', 10, 160, 4);
+          addPopup(host, host.player.x, host.player.y - 26, '剪钳打断蓄力！', '#ff4d6d', 1.06);
+        }
       } else if (e.chargeTimer < 0.9) {
         e.chargeDirX = dx / d;
         e.chargeDirY = dy / d;
@@ -855,12 +1008,17 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
           (host.weapon === 'taut_fist' ? 38 : 26) + host.chargeDashPower * 38
         );
         if (hasPainter) e.paintMarked = true;
-        if (hasGrandpa) e.frozenTimer = Math.max(e.frozenTimer, 1.3);
+        if (hasGrandpa) applyBossSafeFreeze(e, 1.3);
         if (host.relics.has('ember_thread')) applyBurn(e, 3.5, 22);
         if (host.relics.has('volt_spool')) addSparkStacks(host, e, 2, 52);
-        applyDamageToEnemy(host, e, ramDmg, { armorPierce: 1, tag: 'impact' });
+        applyDamageToEnemy(host, e, ramDmg, {
+          armorPierce: 1,
+          tag: 'impact',
+          sourcePos: host.player,
+          isHeavyDuelHit: true,
+        });
 
-        const knockMag = 310 + host.chargeDashPower * 170;
+        const knockMag = (310 + host.chargeDashPower * 170) * (e.isMiniBoss ? 0.28 : 1.0);
         const outX = e.x - host.player.x;
         const outY = e.y - host.player.y;
         const outLen = Math.hypot(outX, outY) || 1;
@@ -874,13 +1032,15 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
         }
         if (e.kind === 'pine_burrower' && e.burrowed) {
           e.burrowed = false;
-          e.stunTimer = 1.5;
+          applyBossSafeStun(e, 1.5, false);
           e.vulnerableTimer = Math.max(e.vulnerableTimer, 3.2);
           addPopup(host, e.x, e.y - 24, '撞出潜雪貂！易伤！', '#ffd166', 1.0);
         }
         if (e.kind === 'tailor_spider' && e.hookTarget) {
           e.hookTarget = null;
-          e.stunTimer = 3.5;
+          applyBossSafeStun(e, 3.2, true);
+          e.duelStance = 'staggered';
+          e.duelStanceTimer = 3.2;
           e.vulnerableTimer = Math.max(e.vulnerableTimer, 4.0);
           addPopup(host, e.x, e.y - 32, '冲锋斩断钩丝 · 蛛王破防！', '#ffd166', 1.22);
         }

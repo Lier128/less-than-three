@@ -143,16 +143,14 @@ export function drawEnhancedShockwaves(ctx: CanvasRenderingContext2D, world: Gam
       ctx.stroke();
     }
 
-    // 4. 次级滞后细回声环
+    // 4. 次级滞后细回声环（使用实心细环避免每帧 arc 虚线 CPU 路径细分）
     if (p > 0.14 && easedR > 26) {
-      ctx.globalAlpha = t * 0.42;
+      ctx.globalAlpha = t * 0.36;
       ctx.strokeStyle = '#fff8e7';
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([10, 8]);
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(sw.x, sw.y, easedR * 0.78, p * 2.2, p * 2.2 + Math.PI * 2);
+      ctx.arc(sw.x, sw.y, easedR * 0.78, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
     }
     ctx.restore();
   }
@@ -483,16 +481,20 @@ export function drawEnhancedProjectilesAndParticles(
       ctx.fill();
       ctx.restore();
     } else if (shape === 'ember') {
-      // 飘升余烬亮珠
+      // 飘升余烬亮珠（轻量双圆柔光替代每粒子 drawGlowStamp，降低 5× 绘制状态开销）
       const r = Math.max(1.2, pt.size * 0.55 * (0.4 + t * 0.6));
-      drawGlowStamp(ctx, pt.x, pt.y, r * 2.8, pt.color, undefined, t * 0.55);
+      ctx.globalAlpha = t * 0.28;
       ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, r * 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = t;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#fff9d6';
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, r * 0.48, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, r * 0.46, 0, Math.PI * 2);
       ctx.fill();
     } else if (shape === 'ring') {
       const r = pt.size * (1.2 + (1 - t) * 2.2);
@@ -516,13 +518,57 @@ export function drawEnhancedProjectilesAndParticles(
 }
 
 /**
- * 绘制带清晰拖尾与晶棱反光的敌方冰锥弹幕
+ * 绘制带清晰拖尾与晶棱反光的敌方冰锥弹幕（支持 Boss 博弈可弹反金色核心球！）
  */
 export function drawEnhancedEnemyProjectiles(ctx: CanvasRenderingContext2D, world: GameWorld): void {
+  const timeSec = performance.now() * 0.001;
   for (const ep of world.enemyProjectiles) {
     const ang = Math.atan2(ep.vy, ep.vx);
     ctx.save();
     ctx.translate(ep.x, ep.y);
+
+    // v5.7 Boss 可弹反核心球 / 巨岩 / 寒丝球：高亮旋转金环 + 清晰可辨的弹反靶标！
+    if (ep.deflectable || ep.reflected) {
+      const r = ep.radius;
+      const isRef = Boolean(ep.reflected);
+      drawGlowStamp(
+        ctx,
+        0,
+        0,
+        r * 2.6,
+        isRef ? 'rgba(255, 214, 102, 0.82)' : 'rgba(255, 196, 72, 0.68)',
+        isRef ? 'rgba(255, 93, 143, 0.32)' : 'rgba(114, 239, 221, 0.25)'
+      );
+      ctx.save();
+      ctx.rotate(timeSec * (isRef ? 10 : 5.5));
+      ctx.strokeStyle = isRef ? '#ff5d8f' : '#ffd166';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 5, 0, Math.PI * 1.45);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 5, Math.PI * 1.55, Math.PI * 1.92);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = isRef ? '#ff5d8f' : ep.color;
+      ctx.strokeStyle = '#fff8e7';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fffdf5';
+      ctx.beginPath();
+      ctx.arc(-r * 0.22, -r * 0.22, r * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
+
     ctx.rotate(ang);
 
     // 寒雾拖尾
@@ -561,8 +607,81 @@ export function drawEnhancedEnemyProjectiles(ctx: CanvasRenderingContext2D, worl
   }
 }
 
+interface PopupBitmapEntry {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+  anchorY: number;
+}
+
+const popupBitmapCache = new Map<string, PopupBitmapEntry>();
+const MAX_POPUP_BITMAPS = 64;
+
+function getPopupBitmap(
+  label: string,
+  subLabel: string | undefined,
+  color: string
+): PopupBitmapEntry | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${label}|${subLabel ?? ''}|${color}`;
+  const hit = popupBitmapCache.get(key);
+  if (hit) return hit;
+
+  if (popupBitmapCache.size >= MAX_POPUP_BITMAPS) {
+    const oldest = popupBitmapCache.keys().next().value;
+    if (oldest !== undefined) popupBitmapCache.delete(oldest);
+  }
+
+  const c = document.createElement('canvas');
+  const mctx = c.getContext('2d');
+  if (!mctx) return null;
+
+  const mainFont = '900 22px "Trebuchet MS", "Microsoft YaHei", sans-serif';
+  const subFont = 'bold 12px "Microsoft YaHei", sans-serif';
+  mctx.font = mainFont;
+  const mainW = mctx.measureText(label).width;
+  let subW = 0;
+  if (subLabel) {
+    mctx.font = subFont;
+    subW = mctx.measureText(subLabel).width;
+  }
+
+  const padX = 16;
+  const w = Math.min(640, Math.ceil(Math.max(mainW, subW) + padX * 2));
+  const h = subLabel ? 58 : 38;
+  const anchorY = 26;
+  c.width = w;
+  c.height = h;
+
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.lineJoin = 'round';
+
+  g.font = mainFont;
+  g.lineWidth = 5.4;
+  g.strokeStyle = '#2a120b';
+  g.strokeText(label, w * 0.5, anchorY);
+  g.fillStyle = color;
+  g.fillText(label, w * 0.5, anchorY);
+
+  if (subLabel) {
+    g.font = subFont;
+    g.lineWidth = 3.6;
+    g.strokeStyle = '#2a120b';
+    g.strokeText(subLabel, w * 0.5, anchorY + 19);
+    g.fillStyle = '#fff8e7';
+    g.fillText(subLabel, w * 0.5, anchorY + 19);
+  }
+
+  const entry: PopupBitmapEntry = { canvas: c, w, h, anchorY };
+  popupBitmapCache.set(key, entry);
+  return entry;
+}
+
 /**
- * 绘制带弹性 Pop-in 缓动的 Balatro 风格跳字（前 140ms 过冲弹出，大爆击附带闪烁金芒！）
+ * 绘制带弹性 Pop-in 缓动的 Balatro 风格跳字（Spec 017 离屏位图缓存：告别每帧旋转 CJK 矢量粗描边卡顿！）
  */
 export function drawJuicyPopups(
   ctx: CanvasRenderingContext2D,
@@ -574,7 +693,6 @@ export function drawJuicyPopups(
     const label = maskTextWithLovePreserved(pop.label, penActive);
     const subLabel = pop.subLabel ? maskTextWithLovePreserved(pop.subLabel, penActive) : undefined;
     const elapsed = Math.max(0, pop.maxLife - pop.life);
-    // 弹性 Pop-in：0 -> 1.32 -> 1.0
     let bounce = 1;
     if (elapsed < 0.08) {
       bounce = 0.55 + (elapsed / 0.08) * 0.77;
@@ -590,26 +708,18 @@ export function drawJuicyPopups(
     ctx.rotate(Math.sin(timeSec * 15 + pop.x * 0.1) * (pop.scale >= 1.25 ? 0.045 : 0.025));
     ctx.scale(finalScale, finalScale);
 
-    // 大爆击背光微晕
     if (pop.scale >= 1.24) {
       drawGlowStamp(ctx, 0, -4, 46, 'rgba(255, 209, 102, 0.36)', undefined, alpha);
     }
 
-    ctx.font = '900 22px "Trebuchet MS", "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 5.4;
-    ctx.strokeStyle = '#2a120b';
-    ctx.strokeText(label, 0, 0);
-    ctx.fillStyle = pop.color;
-    ctx.fillText(label, 0, 0);
-
-    if (subLabel) {
-      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
-      ctx.lineWidth = 3.6;
-      ctx.strokeText(subLabel, 0, 19);
-      ctx.fillStyle = '#fff8e7';
-      ctx.fillText(subLabel, 0, 19);
+    const bmp = getPopupBitmap(label, subLabel, pop.color);
+    if (bmp) {
+      ctx.drawImage(bmp.canvas, -bmp.w * 0.5, -bmp.anchorY, bmp.w, bmp.h);
+    } else {
+      ctx.font = '900 22px "Trebuchet MS", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = pop.color;
+      ctx.fillText(label, 0, 0);
     }
     ctx.restore();
   }

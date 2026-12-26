@@ -62,6 +62,7 @@ import {
   SpawnTelegraph,
   StageDef,
   StageHazardState,
+  StagePortalState,
   StarBeamVfx,
   SystemLogEntry,
   TetheredNeedle,
@@ -95,6 +96,7 @@ import {
   createInitialFinaleBossState,
   enterFinalePhase2Director,
   enterFinaleUninstallRitual,
+  hitFinaleEmbeddedHand,
   updateFinalePhase1Boss,
   updateFinalePhase2Director,
   updateFinalePhase3Director,
@@ -102,6 +104,7 @@ import {
 import {
   addPopup,
   addSparkStacks,
+  applyBossSafeFreeze,
   applyBurn,
   applyDamageToEnemy,
   fireCrossStarBeam,
@@ -147,6 +150,19 @@ export class GameWorld {
   public hazards: StageHazardState = createInitialHazardState(STAGE_DEFS.village, () => 1);
   public waveTimer = 46;
   public waveDuration = 46;
+  public waveElapsed = 0;
+  public stageTotalBudget = 12;
+  public remainingSpawns = 0;
+  public stagePortal: StagePortalState = {
+    active: false,
+    x: 640,
+    y: 215,
+    radius: 42,
+    openAnim: 0,
+    targetLabel: '',
+  };
+  public watchFreezeCd = 0;
+  public hitstopCooldown = 0;
   public tutorialStep: TutorialStep = 0;
 
   // v5.4 红线织法三阶抽卡仪式 + 红毛线三武器底盘 + 6 大双色织鸣 + 防崩坏干花经济
@@ -175,6 +191,8 @@ export class GameWorld {
   public weaveSlideDashTimer = 0;
   public weaveSlideAngle = -Math.PI / 2;
   public loopFlowTimer = 0;
+  public perfectWeaveTimer = 0;
+  public fistSweetSpotTimer = 0;
   public isChargingFist = false;
   public fistChargeTime = 0;
   public readonly fistChargeMinHold = 0.16;
@@ -376,10 +394,32 @@ export class GameWorld {
 
   public get fistChargeMaxHold(): number {
     const springRank = this.getRelicRank('spring_coil_fist');
-    if (springRank >= 3) return 0.36;
-    if (springRank === 2) return 0.4;
-    if (springRank === 1) return 0.45;
-    return 0.62;
+    if (springRank >= 3) return 0.34;
+    if (springRank === 2) return 0.38;
+    if (springRank === 1) return 0.42;
+    return 0.54;
+  }
+
+  public getRemainingEnemiesCount(): number {
+    const alive = this.enemies.reduce((acc, e) => acc + (e.hp > 0 ? 1 : 0), 0);
+    const pendingBoss = !this.isFinale && this.stage.miniBossKind && !this.miniBossSpawnedInWave ? 1 : 0;
+    return alive + this.spawnTelegraphs.length + Math.max(0, this.remainingSpawns) + pendingBoss;
+  }
+
+  public getStageClearRatio(): number {
+    if (this.isFinale) {
+      return Math.min(1, Math.max(0, 1 - this.bossHp / Math.max(1, this.bossMaxHp)));
+    }
+    if (this.stagePortal.active) return 1;
+    const total = Math.max(1, this.stageTotalBudget);
+    const rem = Math.min(total, this.getRemainingEnemiesCount());
+    return Math.min(1, Math.max(0, (total - rem) / total));
+  }
+
+  public triggerHitstop(duration: number, force = false): void {
+    if (!force && this.hitstopCooldown > 0) return;
+    this.hitstopTimer = Math.max(this.hitstopTimer, duration);
+    this.hitstopCooldown = force ? 0.18 : 0.32;
   }
 
   public get fistChargeRatio(): number {
@@ -427,6 +467,15 @@ export class GameWorld {
     opts?: { armorPierce?: number; bypassArmor?: boolean; sourceLabel?: string }
   ): number {
     return applyDamageToFinaleBoss(this, rawDamage, opts);
+  }
+
+  public hitEmbeddedFinaleHand(
+    center: Vec2,
+    radius: number,
+    rawDamage: number,
+    polygon?: Vec2[]
+  ): number {
+    return hitFinaleEmbeddedHand(this, center, radius, rawDamage, polygon);
   }
 
   public triggerImpactFlash(color: string, duration = 0.16): void {
@@ -787,6 +836,8 @@ export class GameWorld {
     this.weaveSlideMaxCd = 2.2;
     this.weaveSlideDashTimer = 0;
     this.loopFlowTimer = 0;
+    this.perfectWeaveTimer = 0;
+    this.fistSweetSpotTimer = 0;
     this.isChargingFist = false;
     this.fistChargeTime = 0;
     this.fistChargeFullNotified = false;
@@ -858,6 +909,26 @@ export class GameWorld {
     this.hazards = createInitialHazardState(this.stage, () => this.nextEntityId++);
     this.waveDuration = this.isFinale ? 38 : this.quickJudgeMode ? 42 : 46;
     this.waveTimer = this.waveDuration;
+    this.waveElapsed = 0;
+    this.watchFreezeCd = 0;
+    this.hitstopCooldown = 0;
+    this.stagePortal = {
+      active: false,
+      x: 640,
+      y: 215,
+      radius: 42,
+      openAnim: 0,
+      targetLabel: '',
+    };
+    const stageCfg = getWaveBalanceConfig(waveNum, this.stage.id);
+    const scaledRegular = this.isFinale
+      ? 999
+      : Math.max(
+          stageCfg.initialEnemies + 3,
+          Math.round(stageCfg.totalSpawnBudget * (this.quickJudgeMode ? 0.78 : 1.0))
+        );
+    this.remainingSpawns = scaledRegular;
+    this.stageTotalBudget = scaledRegular + (!this.isFinale && this.stage.miniBossKind ? 1 : 0);
     this.player = { x: 640, y: 505 };
     this.playerAngle = -Math.PI / 2;
     this.playerVel = { x: 0, y: -1 };
@@ -898,6 +969,8 @@ export class GameWorld {
     this.weaveSlideMaxCd = 2.2;
     this.weaveSlideDashTimer = 0;
     this.loopFlowTimer = 0;
+    this.perfectWeaveTimer = 0;
+    this.fistSweetSpotTimer = 0;
     this.isChargingFist = false;
     this.fistChargeTime = 0;
     this.fistChargeFullNotified = false;
@@ -985,10 +1058,13 @@ export class GameWorld {
 
       if (waveNum === 1) {
         this.spawnDirectTeachingPack();
+        this.remainingSpawns = Math.max(0, this.remainingSpawns - 3);
       } else {
         this.spawnVillager();
-        const cfg = getWaveBalanceConfig(waveNum);
-        for (let i = 0; i < cfg.initialEnemies; i++) this.queueEnemySpawn();
+        const cfg = getWaveBalanceConfig(waveNum, this.stage.id);
+        for (let i = 0; i < cfg.initialEnemies; i++) {
+          if (this.remainingSpawns > 0) this.queueEnemySpawn();
+        }
         addPopup(this, 640, 210, `${this.stage.subtitle} · ${this.stage.name}`, '#ffd166', 1.24, this.stage.mechanicHint);
       }
     }
@@ -1058,6 +1134,7 @@ export class GameWorld {
         this.isChargingFist = true;
         this.fistChargeTime = 0;
         this.fistChargeFullNotified = false;
+        this.fistSweetSpotTimer = 0;
         this.updateFistAimDirection();
       }
       return;
@@ -1076,9 +1153,11 @@ export class GameWorld {
     if (this.weapon === 'taut_fist' && this.isChargingFist) {
       const held = this.fistChargeTime;
       const ratio = this.fistChargeRatio;
+      const isSweetSpot = this.fistSweetSpotTimer > 0 && ratio >= 0.99;
       this.isChargingFist = false;
       this.fistChargeTime = 0;
       this.fistChargeFullNotified = false;
+      this.fistSweetSpotTimer = 0;
 
       if (
         (this.phase === 'playing' || this.phase === 'finale_p1') &&
@@ -1090,7 +1169,7 @@ export class GameWorld {
           resolveTautFistJab(this);
         } else {
           this.fistAttackCd = this.getRelicRank('spring_coil_fist') >= 3 ? 0.4 : 0.56;
-          resolveTautFistHeavySlam(this, Math.max(0.25, ratio), false);
+          resolveTautFistHeavySlam(this, Math.max(0.25, ratio), false, isSweetSpot);
         }
       }
     }
@@ -1117,9 +1196,68 @@ export class GameWorld {
     this.mouseRightDown = false;
   }
 
+  /**
+   * 织环围巾专属博弈【完美织闪】：在弹幕/冲锋/Boss贴脸攻击或终局震波临身瞬间滑闪/轻跃擦过，
+   * 获得 2.8s 金红电光态，下一次闭合环无视 Boss 正面格挡且 +1 破甲，直接反切破架势！
+   */
+  public checkPerfectWeaveDodge(): boolean {
+    if (this.weapon !== 'loop_scarf') return false;
+    if (this.phase !== 'playing' && this.phase !== 'finale_p1') return false;
+    if (this.perfectWeaveTimer >= 2.4) return false;
+
+    const nearProjectile = this.enemyProjectiles.some(
+      (ep) => !ep.reflected && dist(ep, this.player) <= ep.radius + 78
+    );
+    const nearEnemyThreat = this.enemies.some((e) => {
+      if (e.hp <= 0 || e.submerged || (e.flippedTimer ?? 0) > 0) return false;
+      const d = dist(e, this.player);
+      if (e.isMiniBoss && d <= e.radius + 88) return true;
+      const isLunging =
+        e.chargeTimer <= 0.25 ||
+        (e.lungeTelegraph ?? 0) > 0.35 ||
+        e.kind === 'ice_skater_wraith';
+      if (isLunging && d <= e.radius + 84) return true;
+      return d <= e.radius + 54;
+    });
+    const nearFinaleThreat =
+      this.hazards.delayedBombs.some(
+        (b) => b.timer <= 0.5 && dist(this.player, b) <= b.radius + 36
+      ) ||
+      (this.phase === 'finale_p1' &&
+        (this.finaleBoss.shockRings.some((sr) => Math.abs(dist(this.player, sr) - sr.radius) <= 44) ||
+          this.finaleBoss.meteorWarns.some(
+            (m) => m.timer <= 0.5 && dist(this.player, m) <= m.radius + 36
+          )));
+
+    if (!nearProjectile && !nearEnemyThreat && !nearFinaleThreat) return false;
+
+    this.perfectWeaveTimer = 2.8;
+    sound.playChargeFull();
+    pushShockwave(this, {
+      x: this.player.x,
+      y: this.player.y,
+      radius: 12,
+      maxRadius: 72,
+      color: '#ffd166',
+      life: 0.28,
+      maxLife: 0.28,
+    });
+    spawnStyledParticles(this.particles, 115, this.player.x, this.player.y, {
+      color: '#ffd166',
+      coreColor: '#ff4d6d',
+      count: 12,
+      speed: 195,
+      size: 4.8,
+      shape: 'spark',
+    });
+    addPopup(this, this.player.x, this.player.y - 34, '⚡ 完美织闪 · 下圈反切破势！', '#ffd166', 1.12);
+    return true;
+  }
+
   public triggerDash(): void {
     if (this.dashCd > 0 || this.playerFrozenStatue) return;
     if (this.wave === 1) this.hasDashedInWave1 = true;
+    this.checkPerfectWeaveDodge();
 
     // 飞梭双摇杆模式：空格轻跃严格沿当前 WASD 方向冲刺（静止时朝鼠标方向），绝不乱飞！
     if (this.isShuttleDualStick) {
@@ -1194,6 +1332,7 @@ export class GameWorld {
     this.isChargingFist = false;
     this.fistChargeTime = 0;
     this.fistChargeFullNotified = false;
+    this.fistSweetSpotTimer = 0;
     this.isChargingDash = false;
     this.chargeTime = 0;
     this.chargeFullNotified = false;
@@ -1301,10 +1440,14 @@ export class GameWorld {
     const dt = Math.min(0.05, safeRawDt) * slowMo;
 
     if (this.invulnTimer > 0) this.invulnTimer -= safeRawDt;
+    if (this.hitstopCooldown > 0) this.hitstopCooldown = Math.max(0, this.hitstopCooldown - safeRawDt);
+    if (this.watchFreezeCd > 0) this.watchFreezeCd = Math.max(0, this.watchFreezeCd - safeRawDt);
     if (this.dashTimer > 0) this.dashTimer -= safeRawDt;
     if (this.weaveSlideCd > 0) this.weaveSlideCd = Math.max(0, this.weaveSlideCd - safeRawDt);
     if (this.weaveSlideDashTimer > 0) this.weaveSlideDashTimer = Math.max(0, this.weaveSlideDashTimer - safeRawDt);
     if (this.loopFlowTimer > 0) this.loopFlowTimer = Math.max(0, this.loopFlowTimer - dt);
+    if (this.perfectWeaveTimer > 0) this.perfectWeaveTimer = Math.max(0, this.perfectWeaveTimer - safeRawDt);
+    if (this.fistSweetSpotTimer > 0) this.fistSweetSpotTimer = Math.max(0, this.fistSweetSpotTimer - safeRawDt);
     if (this.shuttleFullPinFlash > 0) this.shuttleFullPinFlash = Math.max(0, this.shuttleFullPinFlash - safeRawDt);
     if (this.yarnShieldTimer > 0) this.yarnShieldTimer = Math.max(0, this.yarnShieldTimer - safeRawDt);
     if (this.yarnShieldCd > 0) this.yarnShieldCd = Math.max(0, this.yarnShieldCd - safeRawDt);
@@ -1322,11 +1465,13 @@ export class GameWorld {
         this.isChargingFist = false;
         this.fistChargeTime = 0;
         this.fistChargeFullNotified = false;
+        this.fistSweetSpotTimer = 0;
       } else {
         this.fistChargeTime += safeRawDt;
         this.updateFistAimDirection();
         if (this.fistChargeRatio >= 1 && !this.fistChargeFullNotified) {
           this.fistChargeFullNotified = true;
+          this.fistSweetSpotTimer = 0.34;
           sound.playChargeFull();
           spawnParticles(this, this.player.x, this.player.y, '#ffd166', 10, 130, 4.2);
         }
@@ -1618,8 +1763,8 @@ export class GameWorld {
     } else if (this.dashTimer > 0) {
       speed *= 1.82;
     } else if (this.isChargingFist && this.fistChargeTime >= 0.12) {
-      // 绷弦红拳拉弦蓄力：显著减速暴露破绽（超压发条拳缓和至 0.66×）！
-      speed *= this.relics.has('spring_coil_fist') ? 0.66 : 0.42;
+      // 绷弦红拳拉弦蓄力：减速蓄势（超压发条拳缓和至 0.70×），首关更顺手但仍需走位！
+      speed *= this.relics.has('spring_coil_fist') ? 0.7 : 0.52;
     } else if (this.isChargingDash && this.chargeTime >= this.chargeMinHold) {
       speed *= 0.56;
     } else if (Math.abs(diff) > 1.15) {
@@ -1943,7 +2088,7 @@ export class GameWorld {
   }
 
   private updateIceCracks(dt: number): void {
-    if (this.stage.hasIceCracks && this.phase === 'playing') {
+    if (this.stage.hasIceCracks && this.phase === 'playing' && !this.stagePortal.active) {
       this.iceCrackAccum -= dt;
       if (this.iceCrackAccum <= 0 && this.iceCracks.length < 3) {
         this.iceCrackAccum = this.wave >= 5 ? 2.8 : 3.9;
@@ -2029,6 +2174,7 @@ export class GameWorld {
           const mate = createEnemyFromSpec(mateId, 'clockwork_hound', tg.x, mateY, cfg.hpScale, cfg.speedScale);
           created.partnerId = mate.id;
           mate.partnerId = created.id;
+          if (!this.isFinale && this.remainingSpawns > 0) this.remainingSpawns--;
           this.enemies.push(mate);
         }
       } else active.push(tg);
@@ -2062,14 +2208,25 @@ export class GameWorld {
       p.y += p.vy * dt;
       p.life -= dt;
 
+      if (this.phase === 'finale_p1' && this.finaleBoss.embeddedHand && this.finaleBoss.embeddedHand.telegraphTimer <= 0) {
+        if (this.hitEmbeddedFinaleHand(p, p.radius + 8, p.damage) > 0) {
+          if (p.pierce && p.pierce > 1) p.pierce--;
+          else {
+            p.life = 0;
+            continue;
+          }
+        }
+      }
+
       for (const e of this.enemies) {
         if (e.hp > 0 && dist(p, e) < p.radius + e.radius) {
           if (p.burnSec) applyBurn(e, p.burnSec, 22);
           if (p.paintApply) e.paintMarked = true;
-          if (p.freezeSec > 0) e.frozenTimer = Math.max(e.frozenTimer, p.freezeSec);
+          if (p.freezeSec > 0) applyBossSafeFreeze(e, p.freezeSec);
           applyDamageToEnemy(this, e, p.damage, {
             armorPierce: p.sparkApply ? 1 : 0,
             tag: p.burnSec ? 'burn' : p.freezeSec > 0 ? 'chill' : p.sparkApply ? 'spark' : 'loop',
+            sourcePos: p,
           });
           if (p.sparkApply && e.hp > 0) addSparkStacks(this, e, 1, 52);
           if (p.pierce && p.pierce > 1) p.pierce--;
@@ -2122,7 +2279,8 @@ export class GameWorld {
       if (v.frozenLost) continue;
       const nearLantern = this.hasSenseActive('lantern') && dist(this.player, v) < 115;
       const embraced = this.isVillagerEmbraced(v);
-      const delta = nearLantern ? 14 : embraced ? 4.5 : -2.4;
+      // 地图全清传送门开启后暂停旅人失温，让玩家可从容救人后再踏入传送门！
+      const delta = nearLantern ? 14 : embraced ? 4.5 : this.stagePortal.active ? 0 : -2.4;
       v.warmth = Math.min(100, v.warmth + delta * dt);
       if (v.warmth <= 0) {
         v.frozenLost = true;
@@ -2235,137 +2393,212 @@ export class GameWorld {
     }
   }
 
+  private compactLifeList<T extends { life: number }>(arr: T[], dt: number): void {
+    let write = 0;
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i];
+      item.life -= dt;
+      if (item.life > 0) {
+        if (write !== i) arr[write] = item;
+        write++;
+      }
+    }
+    if (write < arr.length) arr.length = write;
+  }
+
   private updateVfxOnly(dt: number): void {
     if (this.impactFlashTimer > 0) this.impactFlashTimer = Math.max(0, this.impactFlashTimer - dt);
     this.playerSquash *= Math.exp(-15 * dt);
     this.playerRecoilX *= Math.exp(-16 * dt);
     this.playerRecoilY *= Math.exp(-16 * dt);
-    for (const ai of this.playerAfterimages) ai.life -= dt;
-    this.playerAfterimages = this.playerAfterimages.filter((a) => a.life > 0);
-    for (const il of this.impactLines) il.life -= dt;
-    this.impactLines = this.impactLines.filter((i) => i.life > 0);
+    this.compactLifeList(this.playerAfterimages, dt);
+    this.compactLifeList(this.impactLines, dt);
 
-    for (const sw of this.shockwaves) {
+    let swWrite = 0;
+    for (let i = 0; i < this.shockwaves.length; i++) {
+      const sw = this.shockwaves[i];
       sw.life -= dt;
-      sw.radius = 18 + (1 - Math.max(0, sw.life / sw.maxLife)) * (sw.maxRadius - 18);
+      if (sw.life > 0) {
+        sw.radius = 18 + (1 - Math.max(0, sw.life / sw.maxLife)) * (sw.maxRadius - 18);
+        if (swWrite !== i) this.shockwaves[swWrite] = sw;
+        swWrite++;
+      }
     }
-    this.shockwaves = this.shockwaves.filter((s) => s.life > 0);
-    for (const ma of this.meleeArcs) ma.life -= dt;
-    this.meleeArcs = this.meleeArcs.filter((m) => m.life > 0);
-    for (const lb of this.lightningBolts) lb.life -= dt;
-    this.lightningBolts = this.lightningBolts.filter((b) => b.life > 0);
-    for (const sb of this.starBeams) sb.life -= dt;
-    this.starBeams = this.starBeams.filter((b) => b.life > 0);
-    for (const tf of this.timeFreezePulses) tf.life -= dt;
-    this.timeFreezePulses = this.timeFreezePulses.filter((f) => f.life > 0);
-    for (const ts of this.threadSlashes) ts.life -= dt;
-    this.threadSlashes = this.threadSlashes.filter((s) => s.life > 0);
-    for (const st of this.skateTracks) st.life -= dt;
-    this.skateTracks = this.skateTracks.filter((s) => s.life > 0);
-    for (const pt of this.particles) {
-      if (pt.drag) {
-        const damp = Math.exp(-pt.drag * dt);
-        pt.vx *= damp;
-        pt.vy *= damp;
-      }
-      if (pt.gravity) {
-        pt.vy += pt.gravity * dt;
-      }
-      if (pt.vrot) {
-        pt.rot = (pt.rot ?? 0) + pt.vrot * dt;
-      }
-      pt.x += pt.vx * dt;
-      pt.y += pt.vy * dt;
+    if (swWrite < this.shockwaves.length) this.shockwaves.length = swWrite;
+
+    this.compactLifeList(this.meleeArcs, dt);
+    this.compactLifeList(this.lightningBolts, dt);
+    this.compactLifeList(this.starBeams, dt);
+    this.compactLifeList(this.timeFreezePulses, dt);
+    this.compactLifeList(this.threadSlashes, dt);
+    this.compactLifeList(this.skateTracks, dt);
+
+    let ptWrite = 0;
+    for (let i = 0; i < this.particles.length; i++) {
+      const pt = this.particles[i];
       pt.life -= dt;
+      if (pt.life > 0) {
+        if (pt.drag) {
+          const damp = Math.exp(-pt.drag * dt);
+          pt.vx *= damp;
+          pt.vy *= damp;
+        }
+        if (pt.gravity) pt.vy += pt.gravity * dt;
+        if (pt.vrot) pt.rot = (pt.rot ?? 0) + pt.vrot * dt;
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        if (ptWrite !== i) this.particles[ptWrite] = pt;
+        ptWrite++;
+      }
     }
-    this.particles = this.particles.filter((p) => p.life > 0);
-    for (const pop of this.popups) {
-      pop.y += pop.vy * dt;
-      pop.vy *= 0.94;
+    if (ptWrite < this.particles.length) this.particles.length = ptWrite;
+
+    let popWrite = 0;
+    for (let i = 0; i < this.popups.length; i++) {
+      const pop = this.popups[i];
       pop.life -= dt;
+      if (pop.life > 0) {
+        pop.y += pop.vy * dt;
+        pop.vy *= 0.94;
+        if (popWrite !== i) this.popups[popWrite] = pop;
+        popWrite++;
+      }
     }
-    this.popups = this.popups.filter((p) => p.life > 0);
+    if (popWrite < this.popups.length) this.popups.length = popWrite;
+  }
+
+  public openStagePortal(): void {
+    if (this.stagePortal.active || this.isFinale) return;
+    const nextStage = getStageForWave(this.wave + 1, this.maxWaves, this.quickJudgeMode);
+    const targetLabel =
+      this.wave >= this.maxWaves
+        ? '登顶 · 山顶星穹天文台'
+        : `前往 · ${nextStage.name}`;
+
+    // 优先在地图中北部开阔处开启传送门；若玩家正好站该处则择一距玩家 >= 160px 的安全坐标，防止刚杀怪瞬间误踩直接传送
+    const b = getStageBounds(this.stage);
+    const candidates: Vec2[] = [
+      { x: 640, y: Math.max(b.minY + 84, 225) },
+      { x: 640, y: Math.min(b.maxY - 84, 495) },
+      { x: 350, y: 360 },
+      { x: 930, y: 360 },
+    ];
+    let portalPos: Vec2 | null = null;
+    for (const c of candidates) {
+      const farFromPlayer = dist(c, this.player) >= 165;
+      const clearOfPillars = !this.stage.pillars.some((p) => dist(c, p) < p.radius + 64);
+      if (farFromPlayer && clearOfPillars) {
+        portalPos = c;
+        break;
+      }
+    }
+    if (!portalPos) {
+      portalPos = findSafeArenaPoint(this.stage, [this.player], 175, 220, 175);
+    }
+
+    this.stagePortal = {
+      active: true,
+      x: portalPos.x,
+      y: portalPos.y,
+      radius: 42,
+      openAnim: 0,
+      targetLabel,
+    };
+    this.overtimeBossLock = false;
+    // 清空残留敌对弹幕与危险预警，让玩家安心走入传送门（或顺路救下未冻僵旅人）
+    this.enemyProjectiles = [];
+    this.iceSilkWalls = [];
+    this.iceCracks = [];
+    this.hazards.delayedBombs = [];
+    this.hazards.blizzard.activeTimer = 0;
+    this.hazards.pendulum.telegraphTimer = 0;
+    this.hazards.pendulum.sweepTimer = 0;
+
+    sound.playRescueChime();
+    pushShockwave(this, {
+      x: portalPos.x,
+      y: portalPos.y,
+      radius: 18,
+      maxRadius: 230,
+      color: '#ffd166',
+      life: 0.55,
+      maxLife: 0.55,
+    });
+    spawnStyledParticles(this.particles, 115, portalPos.x, portalPos.y, {
+      color: '#ffd166',
+      coreColor: '#ffffff',
+      count: 20,
+      speed: 220,
+      size: 6,
+      shape: 'star',
+    });
+    addPopup(
+      this,
+      portalPos.x,
+      portalPos.y - 54,
+      '★ 区域清空 · 破晓传送门开启！',
+      '#ffd166',
+      1.3,
+      `滑入传送门 → ${targetLabel}`
+    );
+    this.pushSystemLog(
+      `[CLEAR] ${this.stage.name} 寒影已尽数驱散 · 破晓传送门已展开`,
+      `> 滑入传送门即可整备启程，${targetLabel}！`,
+      'love'
+    );
+    this.onHudDirty?.();
+  }
+
+  public enterStagePortal(): void {
+    if (!this.stagePortal.active || this.phase !== 'playing') return;
+    this.stagePortal.active = false;
+    // 将场上尚未飞到的干花全部自动入账，防止换场丢失
+    for (const fl of this.flyingFlowers) this.driedFlowers += fl.amount;
+    this.flyingFlowers = [];
+    this.overtimeBossLock = false;
+    this.shakeMag = 0;
+    // 清图通关保底入账 +1 干花（稳定低波动经济）
+    this.driedFlowers += 1;
+    sound.playMotif143('dawn');
+    if (this.rescuedQueue.length === 0) {
+      const pool = COMPANIONS.map((c) => c.id);
+      this.rescuedQueue.push(pool[this.wave % pool.length]);
+    }
+    this.currentDraftCompanion = this.rescuedQueue.shift() ?? 'match_girl';
+    this.draftTier = getDraftTierForWave(this.wave, this.quickJudgeMode);
+    this.draftRelicChoices = rollHexAugmentChoices(
+      this.weapon,
+      this.relics,
+      this.draftTier,
+      this.knots,
+      3
+    );
+    this.draftRelicPicksLeft = this.draftRelicChoices.length > 0 ? 1 : 0;
+    this.draftCardRerolled = this.draftRelicChoices.map(() => false);
+    this.draftSeenInNight = new Set(this.draftRelicChoices);
+    this.draftStep = this.draftRelicPicksLeft > 0 ? 'augment' : 'campfire';
+    this.workshopBoughtThisNight = false;
+    this.phase = 'draft';
+    this.hoverPreviewKeepsake = null;
+    this.onHudDirty?.();
   }
 
   private updateWaveProgression(dt: number): void {
+    this.waveElapsed += dt;
     this.waveTimer = Math.max(0, this.waveTimer - dt);
-    this.spawnAccum += dt;
     const cfg = getWaveBalanceConfig(this.wave, this.stage.id);
-
-    // 第 1 夜雪镇尾声：刷出 1 只「雪冠滚球精英头目」（不锁加时，必掉 1 朵干花教破甲！）
-    if (
-      !this.isFinale &&
-      this.stage.id === 'village' &&
-      !this.hazards.wave1EliteSpawned &&
-      this.waveTimer <= 16
-    ) {
-      this.hazards.wave1EliteSpawned = true;
-      const epos = findSafeArenaPoint(this.stage, [this.player], 260, 200, 170);
-      const elite = createEnemyFromSpec(this.nextEntityId++, 'snow_roller', epos.x, epos.y, 1.85, 1.05);
-      elite.isStageElite = true;
-      elite.armorShells = 1;
-      elite.maxArmorShells = 1;
-      elite.snowballScale = 1.45;
-      elite.radius = 24;
-      this.enemies.push(elite);
-      addPopup(this, epos.x, epos.y - 34, '雪冠滚球头目登场！破甲掉干花！', '#ffd166', 1.18);
-    }
-
-    // 场景小 Boss 在波次中段登场！（第 2 夜吞火霜兽、第 3 夜裂湖寒螭、第 4 夜永冬裁缝蛛王、第 5 夜永冬雪崩巨像）
-    if (
-      !this.isFinale &&
-      !this.miniBossSpawnedInWave &&
-      this.stage.miniBossKind &&
-      this.waveTimer <= this.waveDuration * 0.65
-    ) {
-      this.miniBossSpawnedInWave = true;
-      spawnMiniBoss(this, this.stage.miniBossKind);
-    }
-
-    // 第 2 夜起新增【寒潮涌动】成群夹击节拍（波次 72% / 36% 剩余时间点触发！）
-    if (!this.isFinale && this.wave >= 2) {
-      const wantSurge1 = this.surgeTriggeredCount === 0 && this.waveTimer <= this.waveDuration * 0.72;
-      const wantSurge2 =
-        this.wave >= 3 && this.surgeTriggeredCount === 1 && this.waveTimer <= this.waveDuration * 0.34;
-      if (wantSurge1 || wantSurge2) {
-        this.surgeTriggeredCount++;
-        const surgeCount = Math.min(5, 2 + Math.floor(this.wave * 0.7));
-        for (let s = 0; s < surgeCount; s++) {
-          if (this.enemies.length + this.spawnTelegraphs.length < cfg.maxEnemies + 3) {
-            this.queueEnemySpawn();
-          }
-        }
-        addPopup(this, 640, 155, '寒潮涌动 · 敌群夹击！', '#90e0ef', 1.15);
-      }
-    }
-
-    const effectiveInterval = this.overtimeBossLock ? cfg.spawnInterval * 0.85 : cfg.spawnInterval;
-    if (
-      this.spawnAccum >= effectiveInterval &&
-      this.enemies.length + this.spawnTelegraphs.length < cfg.maxEnemies
-    ) {
-      this.spawnAccum = 0;
-      this.queueEnemySpawn();
-      if (cfg.doubleSpawnChance > 0 && Math.random() < cfg.doubleSpawnChance) this.queueEnemySpawn();
-    }
-
-    if (!this.isFinale && this.villagerSpawnedInWave < 2 && this.waveTimer < this.waveDuration * 0.52) {
-      this.spawnVillager();
-    }
-
-    // 守门小 Boss 检查：倒计时归零若仍有小 Boss 存活，进入【极夜加时】直到击杀方可破晓！
-    const aliveMiniBoss = this.enemies.some((e) => e.isMiniBoss && e.hp > 0);
-    if (!this.isFinale && this.waveTimer <= 0 && aliveMiniBoss) {
-      if (!this.overtimeBossLock) {
-        this.overtimeBossLock = true;
-        addPopup(this, 640, 165, '极夜加时 · 击败守门巨兽方可破晓！', '#ffd166', 1.24);
-        this.onHudDirty?.();
-      }
-      return;
-    }
 
     // 终局 P1 严禁倒计时逃课：必须真正击破永冬时钟圣像（bossHp <= 0）方可进入第 2 幕！
     if (this.phase === 'finale_p1') {
+      this.spawnAccum += dt;
+      if (
+        this.spawnAccum >= cfg.spawnInterval &&
+        this.enemies.length + this.spawnTelegraphs.length < cfg.maxEnemies
+      ) {
+        this.spawnAccum = 0;
+        this.queueEnemySpawn();
+        if (cfg.doubleSpawnChance > 0 && Math.random() < cfg.doubleSpawnChance) this.queueEnemySpawn();
+      }
       if (this.bossHp <= 0) {
         for (const fl of this.flyingFlowers) this.driedFlowers += fl.amount;
         this.flyingFlowers = [];
@@ -2376,35 +2609,105 @@ export class GameWorld {
       return;
     }
 
-    if (this.waveTimer <= 0) {
-      // 将场上尚未飞到的干花全部自动入账，防止换场丢失
-      for (const fl of this.flyingFlowers) this.driedFlowers += fl.amount;
-      this.flyingFlowers = [];
-      this.overtimeBossLock = false;
-      this.shakeMag = 0;
-      // 破晓通关保底入账 +1 干花（稳定低波动经济，彻底替代精英无限刷花）
-      this.driedFlowers += 1;
-        if (this.rescuedQueue.length === 0) {
-          const pool = COMPANIONS.map((c) => c.id);
-          this.rescuedQueue.push(pool[this.wave % pool.length]);
+    // 常规地图：清怪后传送门已开启 → 展开动画 & 等待主角滑入前往下一张地图！
+    if (this.stagePortal.active) {
+      this.stagePortal.openAnim = Math.min(1, this.stagePortal.openAnim + dt * 1.9);
+      if (
+        this.stagePortal.openAnim >= 0.45 &&
+        dist(this.player, this.stagePortal) <= this.stagePortal.radius + 16
+      ) {
+        this.enterStagePortal();
+      }
+      return;
+    }
+
+    const activeCount = this.enemies.length + this.spawnTelegraphs.length;
+    // 防冷场加速：若剩余待刷怪 > 0 且场上怪很少（<= 2 只），立刻加速刷新避免干等！
+    const paceBoost = activeCount <= 2 ? 2.4 : activeCount <= 4 ? 1.35 : 1.0;
+    this.spawnAccum += dt * paceBoost;
+
+    const clearRatio = this.getStageClearRatio();
+
+    // 第 1 夜雪镇尾声：剩余预算 <= 3 时刷出 1 只「雪冠滚球精英头目」（必掉 1 朵干花教破甲！）
+    if (
+      !this.isFinale &&
+      this.stage.id === 'village' &&
+      !this.hazards.wave1EliteSpawned &&
+      this.remainingSpawns <= 3
+    ) {
+      this.hazards.wave1EliteSpawned = true;
+      if (this.remainingSpawns > 0) this.remainingSpawns--;
+      const epos = findSafeArenaPoint(this.stage, [this.player], 260, 200, 170);
+      const elite = createEnemyFromSpec(this.nextEntityId++, 'snow_roller', epos.x, epos.y, 1.55, 0.96);
+      elite.isStageElite = true;
+      elite.armorShells = 1;
+      elite.maxArmorShells = 1;
+      elite.snowballScale = 1.4;
+      elite.radius = 24;
+      this.enemies.push(elite);
+      addPopup(this, epos.x, epos.y - 34, '雪冠滚球头目登场！破甲掉干花！', '#ffd166', 1.18);
+    }
+
+    // 场景守关小 Boss：清剿进度达 42% 或剩余待刷 <= 5 时登场！
+    if (
+      !this.isFinale &&
+      !this.miniBossSpawnedInWave &&
+      this.stage.miniBossKind &&
+      (clearRatio >= 0.42 || (this.remainingSpawns <= 5 && activeCount <= 4))
+    ) {
+      this.miniBossSpawnedInWave = true;
+      spawnMiniBoss(this, this.stage.miniBossKind);
+    }
+
+    // 第 2 夜起按清剿进度触发【寒潮涌动】成群夹击（严格从剩余预算扣减，绝不超额无限刷怪！）
+    if (!this.isFinale && this.wave >= 2 && this.remainingSpawns > 0) {
+      const wantSurge1 = this.surgeTriggeredCount === 0 && clearRatio >= 0.22;
+      const wantSurge2 = this.wave >= 3 && this.surgeTriggeredCount === 1 && clearRatio >= 0.56;
+      if (wantSurge1 || wantSurge2) {
+        this.surgeTriggeredCount++;
+        const surgeCount = Math.min(this.remainingSpawns, Math.min(4, 2 + Math.floor(this.wave * 0.5)));
+        for (let s = 0; s < surgeCount; s++) {
+          if (this.enemies.length + this.spawnTelegraphs.length < cfg.maxEnemies + 2) {
+            this.queueEnemySpawn();
+          }
         }
-        this.currentDraftCompanion = this.rescuedQueue.shift() ?? 'match_girl';
-        this.draftTier = getDraftTierForWave(this.wave, this.quickJudgeMode);
-        this.draftRelicChoices = rollHexAugmentChoices(
-          this.weapon,
-          this.relics,
-          this.draftTier,
-          this.knots,
-          3
-        );
-        this.draftRelicPicksLeft = this.draftRelicChoices.length > 0 ? 1 : 0;
-        this.draftCardRerolled = this.draftRelicChoices.map(() => false);
-        this.draftSeenInNight = new Set(this.draftRelicChoices);
-        this.draftStep = this.draftRelicPicksLeft > 0 ? 'augment' : 'campfire';
-        this.workshopBoughtThisNight = false;
-        this.phase = 'draft';
-        this.hoverPreviewKeepsake = null;
-        this.onHudDirty?.();
+        if (surgeCount > 0) {
+          addPopup(this, 640, 155, '寒潮涌动 · 敌群夹击！', '#90e0ef', 1.15);
+        }
+      }
+    }
+
+    // 常规预算内持续刷怪，直至 remainingSpawns === 0
+    if (
+      this.remainingSpawns > 0 &&
+      this.spawnAccum >= cfg.spawnInterval &&
+      this.enemies.length + this.spawnTelegraphs.length < cfg.maxEnemies
+    ) {
+      this.spawnAccum = 0;
+      this.queueEnemySpawn();
+      if (
+        this.remainingSpawns > 0 &&
+        cfg.doubleSpawnChance > 0 &&
+        Math.random() < cfg.doubleSpawnChance &&
+        this.enemies.length + this.spawnTelegraphs.length < cfg.maxEnemies
+      ) {
+        this.queueEnemySpawn();
+      }
+    }
+
+    // 第 2 位旅人按清剿进度 35% 出现
+    if (!this.isFinale && this.villagerSpawnedInWave < 2 && clearRatio >= 0.35) {
+      this.spawnVillager();
+    }
+
+    // 常规地图唯一通关判定：所有预算刷完 + 所有预警落地 + 场上所有怪物与守关小 Boss 全部清空 → 开启破晓传送门！
+    const allCleared =
+      this.remainingSpawns <= 0 &&
+      this.spawnTelegraphs.length === 0 &&
+      this.enemies.every((e) => e.hp <= 0) &&
+      (!this.stage.miniBossKind || this.miniBossSpawnedInWave);
+    if (allCleared) {
+      this.openStagePortal();
     }
   }
 
@@ -2430,6 +2733,10 @@ export class GameWorld {
   }
 
   private queueEnemySpawn(): void {
+    if (!this.isFinale) {
+      if (this.remainingSpawns <= 0) return;
+      this.remainingSpawns--;
+    }
     const pos = findSafeArenaPoint(this.stage, [this.player], 245, 145, 140);
     const kind = pickEnemyKindForWave(this);
     this.spawnTelegraphs.push({

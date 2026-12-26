@@ -4,6 +4,8 @@ export interface StageRosterConfig {
   initialEnemies: number;
   spawnInterval: number;
   maxEnemies: number;
+  /** 本张地图需清空的常规刷怪总预算（不含守关小 Boss 与分裂子体） */
+  totalSpawnBudget: number;
   doubleSpawnChance: number;
   hpScale: number;
   speedScale: number;
@@ -27,32 +29,34 @@ export function getStageRosterConfig(stageId: StageId, waveNum: number): StageRo
   switch (stageId) {
     case 'village':
       return {
-        initialEnemies: 4,
-        spawnInterval: 2.1,
-        maxEnemies: 13,
-        doubleSpawnChance: 0.12,
-        hpScale: 1.0,
-        speedScale: 0.96,
+        initialEnemies: 3,
+        spawnInterval: 2.15,
+        maxEnemies: 10,
+        totalSpawnBudget: 12,
+        doubleSpawnChance: 0.1,
+        hpScale: 0.88,
+        speedScale: 0.88,
         weights: {
-          slime: 0.44,
-          split_snowball: 0.24,
-          snow_roller: 0.32,
+          slime: 0.48,
+          split_snowball: 0.22,
+          snow_roller: 0.3,
         },
-        caps: { snow_roller: 3 },
+        caps: { snow_roller: 2, split_snowball: 2 },
       };
 
     case 'pine_forest':
       return {
         initialEnemies: 5,
         spawnInterval: 1.72,
-        maxEnemies: 17,
+        maxEnemies: 14,
+        totalSpawnBudget: 15,
         doubleSpawnChance: 0.26,
         hpScale: 1.24 + waveHpBoost * 0.08,
         speedScale: 1.12,
         weights: {
-          wisp: 0.20,
+          wisp: 0.2,
           frost_rhino: 0.24,
-          pine_burrower: 0.30,
+          pine_burrower: 0.3,
           lantern_moth: 0.26,
         },
         caps: { frost_rhino: 3, pine_burrower: 3, lantern_moth: 4 },
@@ -62,9 +66,10 @@ export function getStageRosterConfig(stageId: StageId, waveNum: number): StageRo
       return {
         initialEnemies: 6,
         spawnInterval: 1.52,
-        maxEnemies: 19,
+        maxEnemies: 16,
+        totalSpawnBudget: 17,
         doubleSpawnChance: 0.34,
-        hpScale: 1.48 + Math.max(0, waveNum - 2) * 0.14,
+        hpScale: 1.5 + Math.max(0, waveNum - 2) * 0.14,
         speedScale: 1.22,
         weights: {
           ice_skater_wraith: 0.32,
@@ -79,13 +84,14 @@ export function getStageRosterConfig(stageId: StageId, waveNum: number): StageRo
       return {
         initialEnemies: 6,
         spawnInterval: 1.38,
-        maxEnemies: 21,
+        maxEnemies: 18,
+        totalSpawnBudget: 19,
         doubleSpawnChance: 0.42,
-        hpScale: 1.78 + Math.max(0, waveNum - 3) * 0.18,
+        hpScale: 1.84 + Math.max(0, waveNum - 3) * 0.18,
         speedScale: 1.32,
         weights: {
           scissor_crab: 0.24,
-          clockwork_hound: 0.30,
+          clockwork_hound: 0.3,
           pendulum_golem: 0.28,
           frost_priest: 0.18,
         },
@@ -95,10 +101,11 @@ export function getStageRosterConfig(stageId: StageId, waveNum: number): StageRo
     case 'blizzard_ridge':
       return {
         initialEnemies: 7,
-        spawnInterval: 1.18,
-        maxEnemies: 24,
-        doubleSpawnChance: 0.52,
-        hpScale: 2.28 + Math.max(0, waveNum - 5) * 0.32,
+        spawnInterval: 1.22,
+        maxEnemies: 20,
+        totalSpawnBudget: 21,
+        doubleSpawnChance: 0.5,
+        hpScale: 2.36 + Math.max(0, waveNum - 5) * 0.32,
         speedScale: 1.44,
         weights: {
           storm_herald: 0.24,
@@ -114,18 +121,19 @@ export function getStageRosterConfig(stageId: StageId, waveNum: number): StageRo
     default:
       return {
         initialEnemies: 5,
-        spawnInterval: 1.05,
-        maxEnemies: 24,
-        doubleSpawnChance: 0.56,
+        spawnInterval: 1.15,
+        maxEnemies: 18,
+        totalSpawnBudget: 999,
+        doubleSpawnChance: 0.52,
         hpScale: 2.35,
-        speedScale: 1.44,
+        speedScale: 1.42,
         weights: {
           ice_skater_wraith: 0.24,
           icicle_caster: 0.22,
           mirror_husk: 0.18,
           frost_rhino: 0.14,
           scissor_crab: 0.12,
-          frost_priest: 0.10,
+          frost_priest: 0.1,
         },
         caps: { scissor_crab: 2, mirror_husk: 2, frost_rhino: 2, frost_priest: 2 },
       };

@@ -8,6 +8,7 @@ import {
   LoopWorldContext,
   addPopup,
   addSparkStacks,
+  applyBossSafeFreeze,
   applyBurn,
   applyDamageToEnemy,
   detonateNearbyPaintedZones,
@@ -118,7 +119,7 @@ export function castBodyKeepsakeActive(host: SkillHost, id: KeepsakeId): boolean
         life: 0.45,
         maxLife: 0.45,
       });
-      for (const e of host.enemies) e.frozenTimer = Math.max(e.frozenTimer, 2.4);
+      for (const e of host.enemies) applyBossSafeFreeze(e, 2.4);
       for (const ep of host.enemyProjectiles) {
         ep.vx *= 0.25;
         ep.vy *= 0.25;

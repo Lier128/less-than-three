@@ -37,13 +37,13 @@
 | `src/math/loopGeometry.ts` + `.test.ts` | 纯数学几何引擎：`segmentIntersectionExact`、`computePolygonMetrics`、`detectSelfLoop`、`detectSlideLoopClosure`（织步闭环判定）、`pointInPolygon`、`distToSegment`、`generateHeartPolygon` | 赛道 A · 玩法数值 |
 | `src/game/gameWorld.ts` + `.test.ts` | 主状态机与物理编排器，调度 `loopResolver` / `weaponActions` / `stageHazards` / `enemyBehaviors` / `v5EnemyBehaviors` / `finaleDirector` / `playerSkills`，管理三武器、六关生态机关、海克斯三阶抽卡与防崩坏干花工坊 | 赛道 A · 玩法数值 |
 | `src/game/loopResolver.ts` | 统一核心爆发结算器：加算增伤池 + 硬封顶双乘区（≤1.35× / ≤1.50×）× 武器触发系数（织环 `1.20×` / 红拳 `0.38~0.65×` / 飞梭 `0.48~0.95×`）、三阶海克斯缩放、地形限时护盾、Boss 地形反制高光与有限燃料篝火 | 赛道 A · 玩法数值 |
-| `src/game/weaponActions.ts` | 三武器专属操作模块：织环【织步滑闪】闭环瞬斩/定向冲锋、绷弦红拳 `110°` 窄扇形蓄力重拳 + 保龄球撞柱、飞梭织针精准钉场与右键随时阶梯回抽（均支持三阶海克斯质变与全 6 关地形机关交互） | 赛道 A · 玩法数值 |
+| `src/game/weaponActions.ts` | 三武器专属操作模块：织环【织步滑闪】闭环瞬斩/完美织闪反切、绷弦红拳 `110°` 窄扇形蓄力重拳 + 炽弦刚拳精准窗/保龄球撞柱、飞梭织针正面盾弹针/绕背插针背后扯线/棱彩绊网弹反（均支持全 6 关地形机关与截断 `mirror_wire`） | 赛道 A · 玩法数值 |
 | `src/game/stageHazards.ts` + `stageEcology.test.ts` | v5.0 全 6 关双向地形机关引擎（`triggerTerrainAt` 统一兼容织环/绷弦/飞梭/冲锋、双向风带、撞柱震雪、坠桥绝杀、薄冰冰窟、摆锤扫荡、雪崩、白化暴雪与星辰透镜） | 赛道 A · 玩法数值 |
 | `src/game/enemyBehaviors.ts` + `src/game/v5EnemyBehaviors.ts` | 全 19 类敌人与 4 大守门小 Boss（吞火霜兽 / 裂湖寒螭 / 裁缝蛛王 / 永冬雪崩巨像）AI、平滑转向步态、实体冰丝墙、织环软墙围牧与地形进阶招式 | 赛道 A · 玩法数值 |
 | `src/game/playerSkills.ts` | 1~8 主动信物技、三武器适配的 `[E]` 闪电特技、回响双结延迟副震队列、发条伴星拦弹与飞梭针帧更新 | 赛道 A · 玩法数值 |
 | `src/game/finaleDirector.ts` | 山顶三幕机器人交互式终局导演：P1 暴雪寒潮挡风 → P2 沉重缩线与长按 1.5s 卸载 `<3` 核心 + 2.2s 寂静 → P3 旅人归还感官 + 玩家亲手滑行织心 + `<3` 旋转解码 | 赛道 A · 玩法数值 |
 | `src/render/assets.ts` | `preloadAllAssets()` 异步预加载双态底图与 Banana 精灵（含 v4/v5 场景、新怪与 8 位旅人专属精灵） | 赛道 B · 视觉渲染 |
-| `src/render/spriteCache.ts` | 离屏像素着色缓存（`flash`/`grayscale`/`frozen`/`ash`，零 `ctx.filter`）、64×64 预渲染柔光/暗夜挖光贴图与 1/4 分辨率全屏暗角/极光层 | 赛道 B · 视觉渲染 |
+| `src/render/spriteCache.ts` | GPU 加速离屏像素着色缓存（共享临时 CPU 画布处理后拷入 GPU 画布，零每帧回传与零 `ctx.filter`）、160 槽位柔光/冰窟/挖光印章与 1/4 分辨率全屏暗角/暴风雪/极光层 | 赛道 B · 视觉渲染 |
 | `src/render/stageAndVfxRenderer.ts` + `src/render/stageEcologyRenderer.ts` | 6 大舞台双态底图映射、动态轮转风带、雪镇暖灯雪堆、松林火索、冰窟、古桥缺口/齿轮/摆锤、绝岭信标/雪崩/白化暴雪、双犬绊索、天文台三镜聚焦光柱与小 Boss 血甲条 | 赛道 B · 视觉渲染 |
 | `src/render/canvasRenderer.ts` + `src/render/titleSceneRenderer.ts` | 11 层 Canvas 2D 合成渲染（标题态短路切入 `TitleSceneRenderer` 绘制无字冬夜活态飘雪/灯塔/提灯/星心星座与鼠标微视差；战斗态绘制双态底图、冰刀划痕、星夜挖光、`ctx.clip()` 全彩闭合区与终局演出） | 赛道 B · 视觉渲染 |
 | `src/render/scarfRenderer.ts` | 16-bit 像素绘风手织红毛线围巾渲染器：亚像素平滑裁尾、Chaikin 曲线切片贴合无缝编织贴图（`scarf_tile`/`scarf_tail` 及暗夜烈焰版）、真 3D 螺旋金丝护盾与平滑弧长木雕吊牌 | 赛道 B · 视觉渲染 |
@@ -62,7 +62,7 @@
 4. **双层输出**：Canvas 每帧重绘舞台与特效；DOM HUD 采用事件驱动 `onHudDirty` 全量渲染 + `0.2s` 轻量 `tickClockOnly()` 局部刷新数值；音频通过 `syncAudioSense()` 实时联动 `[3] 发条八音盒` 状态与伙伴数量。
 
 ## 常用已验证命令（均于本仓库实测通过）
-- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 4/4 + `gameWorld.test.ts` 30/30 + `stageEcology.test.ts` 7/7 + `titleScreen.test.ts` 4/4，合计 45/45 通过）
+- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 4/4 + `gameWorld.test.ts` 38/38 + `stageEcology.test.ts` 7/7 + `titleScreen.test.ts` 4/4，合计 53/53 通过）
 - 类型检查与生产构建：`npm run build`（`tsc && vite build`，产出 `dist/`）
 - 本地开发预览：`npm run dev`（`vite --port 5173`，多 worktree 可用 `npx vite --port 5174`）
 - Worktree 管理：`npm run wt:list` / `npm run wt:new <branch>` / `npm run wt:sync <branch>` / `npm run wt:land <branch>` / `npm run wt:checkpoint <label>`

@@ -501,6 +501,22 @@ export type EnemyKind =
   | 'tailor_spider'     // 第4夜小Boss：永冬裁缝蛛王（X封桥冰丝墙+钩墩跃迁）
   | 'avalanche_warden'; // 第5夜小Boss：永冬雪崩巨像（裂地斩+风核吸聚+砸塔逆温崩核）
 
+export type BossDuelStance =
+  | 'none'
+  | 'guard_counter'
+  | 'clash_ready'
+  | 'back_exposed'
+  | 'staggered';
+
+export interface StagePortalState {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  openAnim: number;
+  targetLabel: string;
+}
+
 export interface Enemy {
   id: number;
   kind: EnemyKind;
@@ -519,6 +535,7 @@ export interface Enemy {
   maxArmorShells: number;
   frozenTimer: number;
   stunTimer?: number;
+  ccImmuneTimer?: number;
   soakedTimer?: number;
   paintMarked: boolean;
   burnTimer: number;
@@ -567,6 +584,12 @@ export interface Enemy {
   hitRecoilY?: number;
   squashAmt?: number;
   tailTrail?: Vec2[];
+  // v5.7 Boss × 主角博弈架势系统（正面格挡反击 / 黄金拼招窗口 / 背后弱点暴露 / 破防硬直）
+  duelStance?: BossDuelStance;
+  duelStanceTimer?: number;
+  duelCooldown?: number;
+  duelFacingLock?: number;
+  duelCounterCd?: number;
 }
 
 export interface IceCrackHazard {
@@ -599,6 +622,12 @@ export interface EnemyProjectile {
   color: string;
   life: number;
   fromBoss?: boolean;
+  /** v5.7 Boss 博弈可弹反核心球/巨岩/丝球（拳击/画圈/织针均可高速拍回重创破甲！） */
+  deflectable?: boolean;
+  reflected?: boolean;
+  ownerId?: number;
+  deflectDamage?: number;
+  deflectLabel?: string;
 }
 
 export interface IceSilkWall {
@@ -830,10 +859,26 @@ export type FinaleBossAction =
   | 'frost_gale'
   | 'spiral_barrage'
   | 'meteor_slam'
+  | 'hand_slam'
   | 'shock_ring'
   | 'beam_charge'
   | 'beam_sweep'
   | 'staggered';
+
+export interface FinaleBossEmbeddedHand {
+  side: 'left' | 'right';
+  x: number;
+  y: number;
+  radius: number;
+  telegraphTimer: number;
+  maxTelegraph: number;
+  embeddedTimer: number;
+  maxEmbedded: number;
+  hp: number;
+  maxHp: number;
+  shattered: boolean;
+  hitFlash: number;
+}
 
 export interface FinaleBossBeam {
   originX: number;
@@ -890,6 +935,7 @@ export interface FinaleBossState {
   leftHandY: number;
   rightHandX: number;
   rightHandY: number;
+  embeddedHand: FinaleBossEmbeddedHand | null;
 }
 
 export interface ScorePopup {

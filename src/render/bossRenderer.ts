@@ -334,6 +334,65 @@ export function drawFinaleBossAttacksLayer(
   if (world.phase !== 'finale_p1') return;
   const boss = world.finaleBoss;
 
+  // 0. 终局 Boss 巨拳砸地嵌冰破绽（预警砸落圈 → 冰裂嵌地发光弱点环 + 击碎进度条！）
+  const eh = boss.embeddedHand;
+  if (eh && !eh.shattered) {
+    ctx.save();
+    ctx.translate(eh.x, eh.y);
+    if (eh.telegraphTimer > 0) {
+      const p = 1 - Math.max(0, eh.telegraphTimer / Math.max(0.1, eh.maxTelegraph));
+      ctx.fillStyle = `rgba(255, 77, 109, ${0.14 + p * 0.28})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, eh.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = p > 0.7 ? '#ff4d6d' : '#ffd166';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, eh.radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(8, eh.radius * (1 - p)), 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (eh.embeddedTimer > 0) {
+      const pulse = 1 + Math.sin(timeSec * 14) * 0.08;
+      drawGlowStamp(ctx, 0, 0, eh.radius * 1.65 * pulse, 'rgba(255, 214, 102, 0.56)', 'rgba(255, 93, 143, 0.22)');
+
+      // 冰面放射状龟裂纹
+      ctx.strokeStyle = '#caf0f8';
+      ctx.lineWidth = 2.4;
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + 0.25;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * 18, Math.sin(a) * 18);
+        ctx.lineTo(Math.cos(a) * (eh.radius + 10), Math.sin(a) * (eh.radius + 10));
+        ctx.stroke();
+      }
+
+      // 黄金弱点瞄准环
+      ctx.strokeStyle = eh.hitFlash > 0 ? '#ffffff' : '#ffd166';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, eh.radius * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 下方巨拳击碎耐久条（打破即传导破甲！）
+      const hpR = Math.max(0, eh.hp / Math.max(1, eh.maxHp));
+      ctx.fillStyle = 'rgba(38, 18, 12, 0.9)';
+      ctx.beginPath();
+      ctx.roundRect(-36, eh.radius + 6, 72, 8, 4);
+      ctx.fill();
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.roundRect(-34.5, eh.radius + 7.5, Math.max(4, 69 * hpR), 5, 2.5);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   // 1. 寒渊落冰雨预警圈 + 落地前 0.28s 垂直冰陨坠落光柱！
   for (const mw of boss.meteorWarns) {
     const p = 1 - Math.max(0, mw.timer / Math.max(0.1, mw.maxTimer));
@@ -753,8 +812,85 @@ export function drawMiniBossPostLayer(
     }
   }
 
-  // 4. 全部小 Boss 虚弱易伤态：头顶金色星环提示集火窗口！
-  if (e.vulnerableTimer > 0) {
+  // 4. v5.7 全守门小 Boss 攻防博弈架势可视化（正面格挡盾弧 / 背后黄金弱点弧 / 黄金拼招环 / 破防眩晕星环）
+  const stance = e.duelStance ?? 'none';
+  const lockFace = e.duelFacingLock ?? ang;
+  if (stance === 'guard_counter') {
+    // 正面 130° 绯红寒钢格挡盾弧 + 背后绕背提示金弧
+    const r = e.radius + 14;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 77, 109, 0.36)';
+    ctx.lineWidth = 11;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, r, lockFace - 1.15, lockFace + 1.15);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffccd5';
+    ctx.lineWidth = 3.8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, lockFace - 1.12, lockFace + 1.12);
+    ctx.stroke();
+
+    // 背后绕背破防提示柔和金弧
+    const backAng = lockFace + Math.PI;
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.85)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3, backAng - 0.65, backAng + 0.65);
+    ctx.stroke();
+    ctx.restore();
+  } else if (stance === 'back_exposed') {
+    // 正面重盾冷蓝弧 + 背后耀眼黄金发条弱点暴击弧！
+    const r = e.radius + 15;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(144, 224, 239, 0.72)';
+    ctx.lineWidth = 6.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, lockFace - 1.15, lockFace + 1.15);
+    ctx.stroke();
+
+    const backAng = lockFace + Math.PI;
+    const pulse = 1 + Math.sin(timeSec * 14) * 0.12;
+    drawGlowStamp(ctx, Math.cos(backAng) * r, Math.sin(backAng) * r, 24 * pulse, 'rgba(255, 214, 102, 0.78)');
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 5.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3, backAng - 0.85, backAng + 0.85);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3, backAng - 0.65, backAng + 0.65);
+    ctx.stroke();
+    ctx.restore();
+  } else if (stance === 'clash_ready') {
+    // 黄金拼招破防光环（脉冲星环：重击/织步/扯线即可完美截停！）
+    const pulse = 1 + Math.sin(timeSec * 18) * 0.1;
+    const r = (e.radius + 18) * pulse;
+    ctx.save();
+    drawGlowStamp(ctx, 0, 0, r * 1.45, 'rgba(255, 214, 102, 0.42)');
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.2;
+    for (let k = 0; k < 4; k++) {
+      const ca = timeSec * 4 + (k * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ca) * (r - 6), Math.sin(ca) * (r - 6));
+      ctx.lineTo(Math.cos(ca) * (r + 10), Math.sin(ca) * (r + 10));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 5. 全部小 Boss 虚弱易伤 / 博弈破防态：头顶金色星环提示集火窗口！
+  if (e.vulnerableTimer > 0 || stance === 'staggered') {
     for (let k = 0; k < 4; k++) {
       const a = timeSec * 5 + (k / 4) * Math.PI * 2;
       ctx.fillStyle = '#ffd166';

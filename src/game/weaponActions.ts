@@ -16,14 +16,18 @@ import {
   LoopWorldContext,
   addPopup,
   addSparkStacks,
+  applyBossSafeFreeze,
+  applyBossSafeStun,
   applyBurn,
   applyDamageToEnemy,
+  deflectBossProjectilesAt,
   emitKillThreadGrowth,
   executeSynergyBurst,
   fireHomingBolts,
   pushShockwave,
   rescueVillager,
   resolveClosedLoop,
+  severMirrorWiresAt,
   spawnParticles,
   triggerCampfireTacticalBoost,
   tryGrantTerrainYarnShield,
@@ -87,6 +91,9 @@ export function triggerLoopWeaveSlide(
   world: LoopWorldContext
 ): 'blink_loop' | 'slide_dash' | false {
   if (world.weaveSlideCd > 0) return false;
+
+  // 滑闪起手先判定【完美织闪】（临身擦过弹幕/冲锋/Boss 即点亮金红电光反切态，瞬斩闭环可直接享受！）
+  world.checkPerfectWeaveDodge?.();
 
   const preview = computeLoopWeaveSlideTarget(world);
   const swiftRank = world.getRelicRank('swift_shuttle');
@@ -154,7 +161,14 @@ export function triggerLoopWeaveSlide(
     return 'blink_loop';
   }
 
-  // 未形成闭环：朝光标方向发动高速滑步冲锋！
+  // 未形成闭环：朝光标方向发动高速滑步冲锋（可顺势弹反面前 Boss 核心球！）
+  deflectBossProjectilesAt(world, {
+    center: {
+      x: world.player.x + Math.cos(preview.angle) * 56,
+      y: world.player.y + Math.sin(preview.angle) * 56,
+    },
+    radius: 76,
+  });
   const dashCd = 2.4 * swiftMult;
   world.weaveSlideCd = dashCd;
   world.weaveSlideMaxCd = dashCd;
@@ -212,6 +226,21 @@ export function resolveTautFistJab(world: LoopWorldContext): void {
   const hasSpark = world.knots.some((k) => k.keepsakeId === 'pen') || world.relics.has('volt_spool');
 
   let hits = 0;
+  // 快拳同样支持帅气弹反 Boss 核心球与痛击终局嵌冰巨拳！
+  deflectBossProjectilesAt(world, {
+    center: { x: world.player.x + Math.cos(ang) * 48, y: world.player.y + Math.sin(ang) * 48 },
+    radius: radius + 12,
+    coneOrigin: world.player,
+    coneAngle: ang,
+    coneSpan: arcSpan,
+  });
+  if (world.isFinale) {
+    world.hitEmbeddedFinaleHand?.(
+      { x: world.player.x + Math.cos(ang) * (radius * 0.55), y: world.player.y + Math.sin(ang) * (radius * 0.55) },
+      radius * 0.72,
+      36
+    );
+  }
   for (const e of world.enemies) {
     if (e.hp <= 0) continue;
     const d = dist(e, world.player);
@@ -223,11 +252,17 @@ export function resolveTautFistJab(world: LoopWorldContext): void {
     hits++;
     if (hasLantern) applyBurn(e, 2.2, 16);
     if (hasPalette) e.paintMarked = true;
-    const dmg = applyDamageToEnemy(world, e, 22, { armorPierce: 0, tag: 'impact' });
+    const dmg = applyDamageToEnemy(world, e, 28, {
+      armorPierce: 0,
+      tag: 'impact',
+      sourcePos: world.player,
+      isHeavyDuelHit: false,
+    });
     if (hasSpark && e.hp > 0) addSparkStacks(world, e, 1, 34);
     const outD = d || 1;
-    e.vx += ((e.x - world.player.x) / outD) * 70;
-    e.vy += ((e.y - world.player.y) / outD) * 70;
+    const kbMult = e.isMiniBoss ? 0.18 : 1.0;
+    e.vx += ((e.x - world.player.x) / outD) * 70 * kbMult;
+    e.vy += ((e.y - world.player.y) / outD) * 70 * kbMult;
     spawnParticles(world, e.x, e.y, '#ff9f1c', 4, 95, 3.2);
     if (hits <= 2) addPopup(world, e.x, e.y - 16, `-${dmg}`, '#ffd166', 0.84);
   }
@@ -236,7 +271,8 @@ export function resolveTautFistJab(world: LoopWorldContext): void {
 export function resolveTautFistHeavySlam(
   world: LoopWorldContext,
   chargePower = 1.0,
-  isLightningFlash = false
+  isLightningFlash = false,
+  isSweetSpot = false
 ): void {
   const p = isLightningFlash ? 1.0 : Math.max(0.25, Math.min(1.0, chargePower));
   const dx = world.mousePos.x - world.player.x;
@@ -264,8 +300,23 @@ export function resolveTautFistHeavySlam(
   world.fistPunchAnimTimer = 0.28;
   world.fistPunchAngle = ang;
   world.triggerPlayerRecoil?.(Math.cos(ang) * 10, Math.sin(ang) * 10, 0.24);
-  // 严控无敌帧：仅覆盖极短突进瞬间（0.09s），落地后不白送无敌泡泡！
-  world.dashTimer = Math.max(world.dashTimer, isLightningFlash ? 0.16 : 0.09);
+  // 严控无敌帧：普通重拳仅 0.09s，黄金满蓄【炽弦刚拳】窗延长至 0.18s 短霸体便于迎面拼招！
+  world.dashTimer = Math.max(world.dashTimer, isLightningFlash ? 0.16 : isSweetSpot ? 0.18 : 0.09);
+  if (isSweetSpot) {
+    spawnStyledParticles(world.particles, CAPS.PARTICLES, world.player.x, world.player.y, {
+      color: '#fff9e6',
+      coreColor: '#ffd166',
+      count: 14,
+      speed: 240,
+      size: 5.2,
+      shape: 'spark',
+      dirAngle: ang,
+      spread: 0.9,
+    });
+    if (world.impactLines) {
+      spawnImpactLines(world.impactLines, world.player.x, world.player.y, '#ffd166', 10, 18, 62);
+    }
+  }
 
   if (world.threadSlashes.length >= CAPS.THREAD_SLASHES) world.threadSlashes.shift();
   world.threadSlashes.push({
@@ -295,9 +346,20 @@ export function resolveTautFistHeavySlam(
     return d <= 22 && Math.abs(diff) <= Math.PI * 0.5;
   };
 
-  // 【超压发条拳】：棱彩满蓄蒸发前方弹幕；全阶满蓄微拢前方扇区敌人入拳风（不再 360° 全屏吸怪）
+  // 重拳先执行弹反判定（在超压发条拳蒸发普通弹幕之前，避免误蒸可弹反 Boss 球！）
+  deflectBossProjectilesAt(world, {
+    center: { x: world.player.x + Math.cos(ang) * (radius * 0.55), y: world.player.y + Math.sin(ang) * (radius * 0.55) },
+    radius: radius + 16,
+    coneOrigin: world.player,
+    coneAngle: ang,
+    coneSpan: arcSpan,
+  });
+
+  // 【超压发条拳】：棱彩满蓄蒸发前方普通弹幕（保留已弹反球！）；全阶满蓄微拢前方扇区敌人入拳风
   if (springRank >= 3 && p >= 0.85 && !isLightningFlash) {
-    world.enemyProjectiles = world.enemyProjectiles.filter((ep) => !isInFrontalCone(ep, 42));
+    world.enemyProjectiles = world.enemyProjectiles.filter(
+      (ep) => ep.reflected || !isInFrontalCone(ep, 42)
+    );
   }
   if (springRank > 0 && p >= 0.85) {
     const extraPullR = springRank >= 2 ? 72 : 42;
@@ -368,11 +430,12 @@ export function resolveTautFistHeavySlam(
     }
   }
 
-  // 定向击飞 + 撞柱 / 撞墙 / 撞怪保龄球连锁处决！
+  // 定向击飞 + 撞柱 / 撞墙 / 撞怪保龄球连锁处决！（Boss 具备重型韧性，仅吃 0.24× 击退与受控短眩晕，绝不可靠连拳无限推墙控死！）
   const knockDist = Math.round((wallRank >= 2 ? 124 : wallRank === 1 ? 112 : 76) * (0.7 + p * 0.3));
   const punchDirX = Math.cos(ang);
   const punchDirY = Math.sin(ang);
   let wallSlamCount = 0;
+  let wallShockwaveFired = false;
 
   for (const e of hitTargets) {
     const outX = e.x - world.player.x;
@@ -383,11 +446,14 @@ export function resolveTautFistHeavySlam(
     const norm = Math.hypot(dirX, dirY) || 1;
     const kx = dirX / norm;
     const ky = dirY / norm;
-    const pushSpd = (wallRank >= 2 ? 410 : wallRank === 1 ? 380 : 270) * (0.7 + p * 0.3);
+    const isBossGuarding = e.isMiniBoss && (e.duelStance === 'guard_counter' || e.duelStance === 'clash_ready');
+    const bossKbScale = isBossGuarding ? 0 : e.isMiniBoss ? 0.24 : 1.0;
+    const pushSpd = (wallRank >= 2 ? 410 : wallRank === 1 ? 380 : 270) * (0.7 + p * 0.3) * bossKbScale;
     e.vx += kx * pushSpd;
     e.vy += ky * pushSpd;
 
-    const proj: Vec2 = { x: e.x + kx * knockDist, y: e.y + ky * knockDist };
+    const effKnockDist = knockDist * (e.isMiniBoss ? 0.35 : 1.0);
+    const proj: Vec2 = { x: e.x + kx * effKnockDist, y: e.y + ky * effKnockDist };
     const hitPillar = world.stage.pillars.some(
       (pl) => distToSegment(pl, e, proj) <= pl.radius + e.radius + 14
     );
@@ -403,26 +469,33 @@ export function resolveTautFistHeavySlam(
         distToSegment(other, e, proj) <= other.radius + e.radius + 10
     );
 
-    if (hitPillar || hitWall || bowlingTarget) {
+    if (!isBossGuarding && (hitPillar || hitWall || bowlingTarget)) {
       wallSlamCount++;
       const stunSec = wallRank >= 3 ? 2.2 : wallRank === 2 ? 1.85 : wallRank === 1 ? 1.6 : 1.2;
-      e.stunTimer = Math.max(e.stunTimer ?? 0, stunSec);
+      applyBossSafeStun(e, stunSec, false);
       const slamPierce = wallRank >= 3 ? 3 : wallRank >= 1 ? 2 : 1;
-      const slamDmg = wallRank >= 3 ? 78 : wallRank === 2 ? 64 : wallRank === 1 ? 48 : 30;
+      const slamDmg = wallRank >= 3 ? 72 : wallRank === 2 ? 58 : wallRank === 1 ? 44 : 28;
       if (wallRank >= 2) {
         applyBurn(e, 3.8, 26);
         tryGrantTerrainYarnShield(world, '撞柱崩甲护盾');
       }
-      applyDamageToEnemy(world, e, slamDmg, { armorPierce: slamPierce, tag: 'impact' });
+      applyDamageToEnemy(world, e, slamDmg, {
+        armorPierce: slamPierce,
+        tag: 'impact',
+        sourcePos: world.player,
+        isHeavyDuelHit: false,
+      });
 
       if (bowlingTarget) {
-        bowlingTarget.stunTimer = Math.max(bowlingTarget.stunTimer ?? 0, stunSec * 0.85);
-        bowlingTarget.vx += kx * 180;
-        bowlingTarget.vy += ky * 180;
+        applyBossSafeStun(bowlingTarget, stunSec * 0.85, false);
+        const bowlKb = bowlingTarget.isMiniBoss ? 0.25 : 1.0;
+        bowlingTarget.vx += kx * 180 * bowlKb;
+        bowlingTarget.vy += ky * 180 * bowlKb;
         if (wallRank >= 2) applyBurn(bowlingTarget, 3.0, 22);
-        applyDamageToEnemy(world, bowlingTarget, wallRank >= 3 ? 62 : wallRank === 2 ? 52 : wallRank === 1 ? 42 : 26, {
+        applyDamageToEnemy(world, bowlingTarget, wallRank >= 3 ? 58 : wallRank === 2 ? 48 : wallRank === 1 ? 38 : 26, {
           armorPierce: wallRank >= 3 ? 2 : 1,
           tag: 'impact',
+          sourcePos: world.player,
         });
       }
 
@@ -433,9 +506,11 @@ export function resolveTautFistHeavySlam(
         : '撞墙重砸！';
       addPopup(world, e.x, e.y - 28, slamLabel, '#ff9f1c', 1.06);
 
-      if (wallRank > 0) {
-        const waveR = wallRank >= 3 ? 205 : wallRank === 2 ? 165 : 130;
-        const waveDmg = wallRank >= 3 ? 66 : wallRank === 2 ? 54 : 38;
+      // 每记重拳至多触发 1 次撞柱崩岩范围波，防止多怪连撞叠加瞬间融屏！
+      if (wallRank > 0 && !wallShockwaveFired) {
+        wallShockwaveFired = true;
+        const waveR = wallRank >= 3 ? 195 : wallRank === 2 ? 160 : 128;
+        const waveDmg = wallRank >= 3 ? 62 : wallRank === 2 ? 50 : 36;
         pushShockwave(world, {
           x: e.x,
           y: e.y,
@@ -451,7 +526,11 @@ export function resolveTautFistHeavySlam(
         for (const near of world.enemies) {
           if (near.id !== e.id && near.hp > 0 && dist(near, e) < waveR) {
             if (wallRank >= 2) applyBurn(near, 3.0, 22);
-            applyDamageToEnemy(world, near, waveDmg, { armorPierce: wallRank >= 3 ? 2 : 1, tag: 'impact' });
+            applyDamageToEnemy(world, near, waveDmg, {
+              armorPierce: wallRank >= 3 ? 2 : 1,
+              tag: 'impact',
+              sourcePos: e,
+            });
           }
         }
       }
@@ -481,9 +560,10 @@ export function resolveTautFistHeavySlam(
       world.knots.some((k) => k.keepsakeId === 'lantern'),
     isBurst: true,
   });
+  severMirrorWiresAt(world, coneCenter, Math.max(radius * 0.95, 96), poly);
 
-  // 协同系数按蓄力线性缩放（0.43× ~ 0.65×，严防近战空地无脑刷爆发！）
-  const procOverride = isLightningFlash ? 0.78 : Number((0.36 + p * 0.29).toFixed(3));
+  // 协同系数（首关起手更利落 0.48×~0.72×，后期靠 Boss 韧性与架势博弈维持高张力！）
+  const procOverride = isLightningFlash ? 0.8 : Number((0.48 + p * 0.24).toFixed(3));
 
   executeSynergyBurst(world, {
     polygon: poly,
@@ -498,6 +578,7 @@ export function resolveTautFistHeavySlam(
     burstKind: 'taut_slam',
     procOverride,
     wallSlamCount,
+    isSweetSpotSlam: isSweetSpot,
   });
 }
 
@@ -583,14 +664,70 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
       n.y += stepY;
       n.distTraveled += Math.hypot(stepX, stepY);
 
+      // 飞梭射针命中可弹反 Boss 核心球亦可将其拍回！
+      deflectBossProjectilesAt(world, { center: n, radius: 20 });
+      if (world.isFinale) {
+        world.hitEmbeddedFinaleHand?.(n, 22, 34);
+      }
+
       for (const e of world.enemies) {
-        if (e.hp <= 0 || n.hitEnemyIds.includes(e.id)) continue;
-        if (dist(n, e) <= e.radius + 11) {
+        if (e.hp > 0 && !n.hitEnemyIds.includes(e.id) && dist(n, e) <= e.radius + 11) {
           n.hitEnemyIds.push(e.id);
+
+          // 飞梭博弈（Spec 018）：正面命中架势盾 Boss 或正面冰镜龟/铜傀盾墙会被清脆弹开至旁侧冰面，不可无脑直插偷甲！
+          const hitFromAng = Math.atan2(n.y - e.y, n.x - e.x);
+          const foeFacing = e.duelFacingLock ?? e.facingAngle;
+          const frontDot = Math.cos(normalizeAngleDiff(hitFromAng, foeFacing));
+          const blockedByBossShield =
+            Boolean(e.isMiniBoss) &&
+            (e.duelStance === 'guard_counter' || e.duelStance === 'back_exposed') &&
+            frontDot > 0.22;
+          const blockedByEliteShield =
+            ((e.kind === 'glacier_turtle' && (e.flippedTimer ?? 0) <= 0) ||
+              (e.kind === 'pendulum_golem' && !e.shieldBroken)) &&
+            frontDot > 0.22;
+
+          if (blockedByBossShield || blockedByEliteShield) {
+            const chip = Math.max(4, Math.round(24 * 0.2));
+            e.hp -= chip;
+            e.flashTimer = 0.08;
+            world.totalDamageDealt += chip;
+            if (e.hp <= 0) emitKillThreadGrowth(world, e);
+            const speedLen = Math.hypot(n.vx, n.vy) || 1;
+            const sideSign = n.id % 2 === 0 ? 1 : -1;
+            const perpX = (-n.vy / speedLen) * sideSign;
+            const perpY = (n.vx / speedLen) * sideSign;
+            n.x = Math.max(
+              bounds.minX + 6,
+              Math.min(bounds.maxX - 6, n.x - (n.vx / speedLen) * 14 + perpX * 28)
+            );
+            n.y = Math.max(
+              bounds.minY + 6,
+              Math.min(bounds.maxY - 6, n.y - (n.vy / speedLen) * 14 + perpY * 28)
+            );
+            n.state = 'pinned';
+            n.pinnedEnemyId = null;
+            sound.playGraze();
+            spawnStyledParticles(world.particles, CAPS.PARTICLES, n.x, n.y, {
+              color: '#e0fbfc',
+              coreColor: '#ffffff',
+              count: 8,
+              speed: 175,
+              size: 4.2,
+              shape: 'spark',
+            });
+            addPopup(world, e.x, e.y - 30, '针尖弹开！绕背插针或侧移扯线！', '#90e0ef', 0.96);
+            break;
+          }
+
           if (hasBurn) applyBurn(e, 2.5, 16);
           if (hasPaint) e.paintMarked = true;
-          if (hasChill) e.frozenTimer = Math.max(e.frozenTimer, 0.55);
-          applyDamageToEnemy(world, e, 22, { armorPierce: 0, tag: hasBurn ? 'burn' : 'impact' });
+          if (hasChill) applyBossSafeFreeze(e, 0.55);
+          applyDamageToEnemy(world, e, 24, {
+            armorPierce: 0,
+            tag: hasBurn ? 'burn' : 'impact',
+            sourcePos: { x: n.x, y: n.y },
+          });
           if (hasSpark && e.hp > 0) addSparkStacks(world, e, 1, 38);
           spawnParticles(world, e.x, e.y, '#ff5d8f', 5, 120, 3.5);
           if (e.hp > 0) {
@@ -658,8 +795,13 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
         }
       }
       if (loomRank >= 3 && world.enemyProjectiles.length > 0) {
+        for (const ep of world.enemyProjectiles) {
+          if (ep.deflectable && !ep.reflected && distToSegment(ep, a, b) <= ep.radius + 12) {
+            deflectBossProjectilesAt(world, { center: ep, radius: ep.radius + 14 });
+          }
+        }
         world.enemyProjectiles = world.enemyProjectiles.filter(
-          (ep) => distToSegment(ep, a, b) > ep.radius + 8
+          (ep) => ep.reflected || ep.deflectable || distToSegment(ep, a, b) > ep.radius + 8
         );
       }
     }
@@ -758,12 +900,56 @@ export function recallShuttleNeedles(world: LoopWorldContext, isLightningBoost =
 
   const targets = Array.from(targetMap.values());
 
+  // 飞梭专属几何博弈（Spec 018）：计算每名受击目标的【拉扯攻向源点】！
+  // 若玩家把织针插在 Boss/盾怪背后冰面再右键扯线（或人已绕到背后），则以背后针群为攻向源点直接触发绕背破防！
+  const targetSourcePosMap = new Map<number, Vec2>();
+  for (const e of targets) {
+    const foeFacing = e.duelFacingLock ?? e.facingAngle;
+    const behindNeedles: Vec2[] = [];
+    for (const n of needles) {
+      const contributes =
+        n.pinnedEnemyId === e.id ||
+        distToSegment(e, n, spool) <= e.radius + 20 ||
+        (needles.length >= 2 && pointInPolygon(e, poly));
+      if (!contributes) continue;
+      const nAng = Math.atan2(n.y - e.y, n.x - e.x);
+      if (Math.cos(normalizeAngleDiff(nAng, foeFacing)) < -0.15) {
+        behindNeedles.push({ x: n.x, y: n.y });
+      }
+    }
+    if (behindNeedles.length > 0) {
+      let bx = 0;
+      let by = 0;
+      for (const bn of behindNeedles) {
+        bx += bn.x;
+        by += bn.y;
+      }
+      targetSourcePosMap.set(e.id, {
+        x: bx / behindNeedles.length,
+        y: by / behindNeedles.length,
+      });
+    } else {
+      targetSourcePosMap.set(e.id, world.player);
+    }
+  }
+
   const barbedRank = world.getRelicRank('barbed_recall');
   for (const e of targets) {
     if (pinnedTargetIds.has(e.id) && e.armorShells > 0) {
-      const strip = barbedRank >= 2 ? 2 : 1;
-      e.armorShells = Math.max(0, e.armorShells - strip);
-      addPopup(world, e.x, e.y - 26, strip >= 2 ? '倒刺拔针碎 2 甲！' : '拔针破甲！', '#00f5d4', 0.98);
+      const pullSrc = targetSourcePosMap.get(e.id) ?? world.player;
+      const foeFacing = e.duelFacingLock ?? e.facingAngle;
+      const frontDot = Math.cos(normalizeAngleDiff(Math.atan2(pullSrc.y - e.y, pullSrc.x - e.x), foeFacing));
+      const blockedFront =
+        frontDot > 0.22 &&
+        ((Boolean(e.isMiniBoss) && (e.duelStance === 'guard_counter' || e.duelStance === 'back_exposed')) ||
+          (e.kind === 'glacier_turtle' && (e.flippedTimer ?? 0) <= 0) ||
+          (e.kind === 'pendulum_golem' && !e.shieldBroken));
+      if (!blockedFront) {
+        const rawStrip = barbedRank >= 2 ? 2 : 1;
+        const strip = e.isMiniBoss && frontDot >= -0.2 ? Math.min(1, rawStrip) : rawStrip;
+        e.armorShells = Math.max(0, e.armorShells - strip);
+        addPopup(world, e.x, e.y - 26, strip >= 2 ? '倒刺拔针碎 2 甲！' : '拔针破甲！', '#00f5d4', 0.98);
+      }
     }
     if (barbedRank >= 2 && e.hp > 0) {
       addSparkStacks(world, e, 2, 48);
@@ -818,9 +1004,27 @@ export function recallShuttleNeedles(world: LoopWorldContext, isLightningBoost =
         terrainRes.avalancheCount > 0)
   );
 
+  const deflected = deflectBossProjectilesAt(world, {
+    polygon: poly,
+    center: { x: cx, y: cy },
+    radius: Math.max(76, needles.length * 42),
+  });
+  const severedWires = severMirrorWiresAt(
+    world,
+    { x: cx, y: cy },
+    Math.max(84, needles.length * 46),
+    poly
+  );
   world.onHudDirty?.();
 
-  if (targets.length === 0 && !campfireBoosted && !triggeredTerrain && !world.isFinale) {
+  if (
+    targets.length === 0 &&
+    deflected === 0 &&
+    severedWires === 0 &&
+    !campfireBoosted &&
+    !triggeredTerrain &&
+    !world.isFinale
+  ) {
     sound.playGraze();
     return true;
   }
@@ -839,6 +1043,7 @@ export function recallShuttleNeedles(world: LoopWorldContext, isLightningBoost =
     procOverride: getShuttleRecallProcCoeff(needles.length),
     recalledNeedleCount: needles.length,
     crossSlashCount,
+    targetSourcePosMap,
   });
   return true;
 }
