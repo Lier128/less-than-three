@@ -3,6 +3,7 @@ import { getStageBounds } from '../data/stages';
 import { GameWorld } from '../game/gameWorld';
 import { sprites } from './assets';
 import { getPixelIconCanvas } from './pixelIcons';
+import { getPlayerSpoolAnchor } from './topDownSprites';
 import { drawWoodPillTag } from './topDownSprites';
 
 /**
@@ -329,16 +330,163 @@ export function drawCombatVfxLayer(
   world: GameWorld,
   timeSec: number
 ): void {
-  // 1. 发条浮游星体（clockwork_turret 流派）
-  if (world.doctrine === 'clockwork_turret' && (world.phase === 'playing' || world.phase === 'finale_p1')) {
-    const starCount = Math.max(1, world.knots.length) + (world.doctrineTier >= 3 ? 2 : 0);
-    const orbitR = 62;
-    const isOverdrive = world.turretOverdriveTimer > 0;
+  // 0. 飞梭牵线织针：绷紧的红毛线连线 + 金针 + 五针织网灼热绊索！
+  if (world.tetheredNeedles.length > 0) {
+    const spool = getPlayerSpoolAnchor(world.player, world.playerVel);
+    const hasLoom = world.relics.has('five_needle_loom');
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    // 五针织网：相邻插针之间的灼热红线绊索
+    if (hasLoom && world.tetheredNeedles.length >= 2) {
+      for (let i = 0; i < world.tetheredNeedles.length - 1; i++) {
+        const a = world.tetheredNeedles[i];
+        const b = world.tetheredNeedles[i + 1];
+        ctx.strokeStyle = 'rgba(255, 107, 53, 0.36)';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ff9f1c';
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([7, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    for (const n of world.tetheredNeedles) {
+      // 从主角线轴连向织针的绷紧红毛线
+      ctx.strokeStyle = 'rgba(66, 16, 28, 0.72)';
+      ctx.lineWidth = 5.2;
+      ctx.beginPath();
+      ctx.moveTo(spool.x, spool.y);
+      ctx.lineTo(n.x, n.y);
+      ctx.stroke();
+
+      ctx.strokeStyle = world.relics.has('ember_thread') ? '#ff6b35' : '#e84855';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(spool.x, spool.y);
+      ctx.lineTo(n.x, n.y);
+      ctx.stroke();
+
+      // 金色织针本体 + 锚点脉冲环
+      const ang = Math.atan2(n.vy, n.vx);
+      ctx.save();
+      ctx.translate(n.x, n.y);
+      if (n.state === 'pinned') {
+        ctx.strokeStyle = 'rgba(255, 209, 102, 0.65)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10 + Math.sin(timeSec * 12 + n.id) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.rotate(ang);
+      ctx.fillStyle = '#ffd166';
+      ctx.strokeStyle = '#3a1c11';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(14, 0);
+      ctx.lineTo(-10, -4.2);
+      ctx.lineTo(-6, 0);
+      ctx.lineTo(-10, 4.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // 0.5 扯线回抽 / 绷弦突进绯红斩痕特效
+  for (const ts of world.threadSlashes) {
+    const alpha = Math.max(0, ts.life / ts.maxLife);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = alpha * 0.42;
+    ctx.strokeStyle = ts.color;
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(ts.x1, ts.y1);
+    ctx.lineTo(ts.x2, ts.y2);
+    ctx.stroke();
+
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = '#fff8e7';
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 0.8 地形互动限时【织绒护盾】：缠绕机身的金红毛线守护环！
+  if (world.yarnShieldTimer > 0 && !world.playerFrozenStatue) {
+    const pulse = 1 + Math.sin(timeSec * 10) * 0.06;
+    const r = 31 * pulse;
+    ctx.save();
+    ctx.translate(world.player.x, world.player.y);
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = '#e84855';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, timeSec * 2.2, timeSec * 2.2 + Math.PI * 1.65);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffd166';
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 3, -timeSec * 3.1, -timeSec * 3.1 + Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // 0.9 【绷弦 · 缠臂红拳】脚下实时红线张力弧条（>=65% 亮金脉冲提示突进重砸就绪！）
+  if (
+    world.weapon === 'taut_fist' &&
+    !world.playerFrozenStatue &&
+    (world.phase === 'playing' || world.phase === 'finale_p1')
+  ) {
+    const ratio = Math.max(0, Math.min(1, world.yarnTension / 100));
+    const ready = world.yarnTension >= 65;
+    ctx.save();
+    ctx.translate(world.player.x, world.player.y + 22);
+    ctx.fillStyle = 'rgba(42, 18, 11, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(-22, -3, 44, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = ready ? '#ffd166' : '#e84855';
+    ctx.beginPath();
+    ctx.roundRect(-21, -2, 42 * ratio, 4, 2);
+    ctx.fill();
+    if (ready) {
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.75)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-23, -4, 46, 8, 4);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // 1. 【发条伴星】改件：同行旅人化作绕身星体（旋转拦弹，随核心爆破同步齐射！）
+  if (world.relics.has('clockwork_stars') && (world.phase === 'playing' || world.phase === 'finale_p1')) {
+    const starCount = Math.max(1, world.knots.length);
+    const orbitR = 58;
     ctx.save();
     ctx.beginPath();
     ctx.arc(world.player.x, world.player.y, orbitR, 0, Math.PI * 2);
-    ctx.strokeStyle = isOverdrive ? 'rgba(255, 209, 102, 0.45)' : 'rgba(255, 209, 102, 0.18)';
-    ctx.lineWidth = isOverdrive ? 2.5 : 1.5;
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.24)';
+    ctx.lineWidth = 1.6;
     ctx.stroke();
 
     for (let i = 0; i < starCount; i++) {
@@ -348,9 +496,9 @@ export function drawCombatVfxLayer(
       const knot = world.knots[i];
       const col = knot ? COMPANION_MAP[knot.companionId].accentColor : '#ffd166';
       ctx.fillStyle = col;
-      ctx.globalAlpha = 0.34;
+      ctx.globalAlpha = 0.3;
       ctx.beginPath();
-      ctx.arc(sx, sy, isOverdrive ? 15 : 11, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 12, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
       ctx.fillStyle = '#2b160e';

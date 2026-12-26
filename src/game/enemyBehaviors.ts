@@ -442,6 +442,15 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       e.frozenTimer -= dt;
       continue;
     }
+    if ((e.stunTimer ?? 0) > 0) {
+      e.stunTimer = Math.max(0, (e.stunTimer ?? 0) - dt);
+      e.vx *= 0.85;
+      e.vy *= 0.85;
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      resolvePillarCollisions(e, e.radius, host.stage);
+      continue;
+    }
 
     const baseTarget = host.isFinale ? host.herPos : host.player;
     const dx = baseTarget.x - e.x;
@@ -701,17 +710,30 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       host.herWarmth = Math.max(15, host.herWarmth - 15 * dt);
     }
 
-    // 蓄力破阵冲锋碰撞（铁拳流与老邮差都享受！）
+    // 极速滑梭改件：轻跃冲刺穿怪叠电弧与底伤！
+    if (
+      host.dashTimer > 0 &&
+      host.relics.has('swift_shuttle') &&
+      e.grazeCd <= 0 &&
+      dist(e, host.player) < e.radius + 22
+    ) {
+      e.grazeCd = 0.45;
+      host.grazeBonusChips += 12;
+      addSparkStacks(host, e, 1, 48);
+      spawnParticles(host, e.x, e.y, '#00f5d4', 5, 130, 3.5);
+    }
+
+    // 蓄力破阵冲锋碰撞
     if (host.chargeDashTimer > 0 && dist(e, host.player) < e.radius + 28) {
       if (!host.chargeRamHitIds.has(e.id)) {
         host.chargeRamHitIds.add(e.id);
         const ramDmg = Math.round(
-          (host.doctrine === 'iron_fist' ? 46 : 28) + host.chargeDashPower * 44
+          (host.weapon === 'taut_fist' ? 38 : 26) + host.chargeDashPower * 38
         );
         if (hasPainter) e.paintMarked = true;
         if (hasGrandpa) e.frozenTimer = Math.max(e.frozenTimer, 1.3);
-        if (host.doctrine === 'ember_chain') applyBurn(e, 3.5, 24);
-        if (host.doctrine === 'volt_cutter') addSparkStacks(host, e, 2, 55);
+        if (host.relics.has('ember_thread')) applyBurn(e, 3.5, 22);
+        if (host.relics.has('volt_spool')) addSparkStacks(host, e, 2, 52);
         applyDamageToEnemy(host, e, ramDmg, { armorPierce: 1, tag: 'impact' });
 
         const knockMag = 310 + host.chargeDashPower * 170;
@@ -742,19 +764,24 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       host.damagePlayerHeart();
     }
 
-    // 碰线博弈（仅在使用红毛线的流派下生效）
+    // 碰线博弈（织环围巾专属：软墙围牧 + 余烬/电弧擦线 + 剪刀蟹博弈）
     if (host.usesScarf && host.yarnBrokenTimer <= 0 && host.trail.length > 5) {
+      const shepherdSlow = host.relics.has('shepherd_cord') ? 0.62 : 0.38;
       for (let i = 0; i < host.trail.length - 4; i += 2) {
         if (distToSegment(e, host.trail[i], host.trail[i + 1]) < e.radius + 7) {
+          // 织环【软墙围牧】：普通小怪碰红线受柔和阻力与减速，不易溜出半闭合圈！
+          if (!e.isMiniBoss && e.kind !== 'scissor_crab') {
+            e.x -= (dx / d) * e.speed * shepherdSlow * dt;
+            e.y -= (dy / d) * e.speed * shepherdSlow * dt;
+          }
           if (hasSculptor) {
-            e.x -= (dx / d) * e.speed * 0.65 * dt;
-            e.y -= (dy / d) * e.speed * 0.65 * dt;
+            e.x -= (dx / d) * e.speed * 0.45 * dt;
+            e.y -= (dy / d) * e.speed * 0.45 * dt;
             e.hp -= 16 * dt;
             if (e.hp <= 0) emitKillThreadGrowth(host, e);
           }
-          // 焚焰锁链：擦线即挂灼烧融甲！
-          if (host.doctrine === 'ember_chain') {
-            applyBurn(e, 3.6, 22 + host.doctrineTier * 8);
+          if (host.relics.has('ember_thread')) {
+            applyBurn(e, 3.6, 22);
           }
 
           const isCutterCharging =
@@ -782,11 +809,18 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
           } else if (e.grazeCd <= 0) {
             e.grazeCd = 0.45;
             host.grazeBonusChips += 5;
-            // 极速剪影流：擦线即叠电弧！
-            if (host.doctrine === 'volt_cutter') {
-              addSparkStacks(host, e, 1, 56);
+            if (host.relics.has('volt_spool')) {
+              addSparkStacks(host, e, 1, 52);
             }
-            spawnParticles(host, e.x, e.y, host.doctrine === 'ember_chain' ? '#ff6b35' : '#ffb703', 3, 85, 3);
+            spawnParticles(
+              host,
+              e.x,
+              e.y,
+              host.relics.has('ember_thread') ? '#ff6b35' : '#ffb703',
+              3,
+              85,
+              3
+            );
           }
         }
       }

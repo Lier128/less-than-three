@@ -1,5 +1,11 @@
 import { sound } from '../audio/soundEngine';
-import { DOCTRINE_MAP } from '../data/buildTree';
+import {
+  DUO_RESONANCE_MAP,
+  WEAPON_FORM_MAP,
+  WEAVE_RELIC_MAP,
+  computeActiveDuoResonances,
+  rollCampfireRelicChoices,
+} from '../data/buildTree';
 import { COMPANIONS, KEEPSAKE_MAP } from '../data/roguelikeData';
 import {
   STAGE_DEFS,
@@ -13,9 +19,10 @@ import { getPlayerSpoolAnchor } from '../render/topDownSprites';
 import {
   BossFrostWave,
   BoundKnot,
-  BuildDoctrineId,
   CampfireProp,
   CompanionId,
+  DelayedEchoBurst,
+  DuoResonanceId,
   Enemy,
   EnemyProjectile,
   FinaleP2SubPhase,
@@ -40,9 +47,13 @@ import {
   SpawnTelegraph,
   StageDef,
   SystemLogEntry,
+  TetheredNeedle,
+  ThreadSlashVfx,
   TrappedVillager,
   TutorialStep,
   Vec2,
+  WeaponFormId,
+  WeaveRelicId,
 } from '../types';
 import {
   createEnemyFromSpec,
@@ -65,15 +76,21 @@ import {
   addSparkStacks,
   applyBurn,
   applyDamageToEnemy,
+  pushShockwave,
   resolveClosedLoop,
-  resolveIronFistStrike,
   spawnParticles,
 } from './loopResolver';
 import {
   castBodyKeepsakeActive,
-  castLightningCloseOrFlashPunch,
-  updateAutonomousDoctrines,
+  castLightningSpecial,
+  updateAutonomousSystems,
 } from './playerSkills';
+import {
+  fireShuttleNeedle,
+  recallShuttleNeedles,
+  resolveTautFistHeavySlam,
+  resolveTautFistJab,
+} from './weaponActions';
 
 const ALL_KEEPSAKE_IDS: KeepsakeId[] = [
   'lantern',
@@ -106,21 +123,25 @@ export class GameWorld {
   public waveDuration = 46;
   public tutorialStep: TutorialStep = 0;
 
-  // v4.0 流派机芯技能树
-  public doctrine: BuildDoctrineId = 'weaver';
-  public doctrineLevels: Record<BuildDoctrineId, number> = {
-    weaver: 1,
-    iron_fist: 0,
-    ember_chain: 0,
-    prism_canvas: 0,
-    volt_cutter: 0,
-    clockwork_turret: 0,
-  };
-  public ironFistCombo = 0;
-  public ironFistAutoCd = 0;
+  // v4.6 Hades 式红毛线三武器底盘 + 局内编织改件 + 隐藏双元素共鸣 + 地形限时护盾
+  public weapon: WeaponFormId = 'loop_scarf';
+  public relics: Set<WeaveRelicId> = new Set();
+  public activeDuos: DuoResonanceId[] = [];
+  public draftRelicChoices: WeaveRelicId[] = [];
+  public draftRelicPicksLeft = 0;
+
+  public yarnShieldTimer = 0;
+  public yarnShieldCd = 0;
+  public yarnTension = 0;
+  public fistAttackCd = 0;
+  public needleFireCd = 0;
+  public isPrimaryMouseHeld = false;
+  public primaryMouseHoldTime = 0;
+  public shuttleHoldRecalled = false;
+  public tetheredNeedles: TetheredNeedle[] = [];
+  public threadSlashes: ThreadSlashVfx[] = [];
+  public delayedEchoes: DelayedEchoBurst[] = [];
   public turretOrbitAngle = 0;
-  public turretOverdriveTimer = 0;
-  public turretFireCd = 0;
 
   public player: Vec2 = { x: 640, y: 505 };
   public playerAngle = -Math.PI / 2;
@@ -249,14 +270,10 @@ export class GameWorld {
   private miniBossSpawnedInWave = false;
   public onHudDirty: (() => void) | null = null;
 
-  public get doctrineTier(): number {
-    return Math.max(1, this.doctrineLevels[this.doctrine] || 1);
-  }
-
-  /** 是否启用红毛线：铁拳流战斗期完全舍弃红线，但终局 P2/P3 会抽出机舱内藏着的最后红围巾！ */
+  /** 是否启用背部红围巾拖尾：织环形态全程开启；终局 P2/P3 无论开局武器均展开最后红围巾绕她织心！ */
   public get usesScarf(): boolean {
     if (this.phase === 'finale_p2_knot' || this.phase === 'finale_p3_heart') return true;
-    return DOCTRINE_MAP[this.doctrine].usesScarf;
+    return WEAPON_FORM_MAP[this.weapon].usesScarf;
   }
 
   public hasSenseActive(id: KeepsakeId): boolean {
@@ -267,7 +284,6 @@ export class GameWorld {
   public get isChargeDashUnlocked(): boolean {
     return (
       this.chargeDashTalentUnlocked ||
-      this.doctrine === 'iron_fist' ||
       this.knots.some((k) => k.companionId === 'postman')
     );
   }
@@ -306,26 +322,74 @@ export class GameWorld {
     });
   }
 
-  public selectOrUpgradeDoctrine(id: BuildDoctrineId): void {
-    if (this.doctrine === id) {
-      this.doctrineLevels[id] = Math.min(3, Math.max(1, this.doctrineLevels[id]) + 1);
-    } else {
-      this.doctrine = id;
-      if (this.doctrineLevels[id] <= 0) this.doctrineLevels[id] = 1;
+  public selectWeaponForm(id: WeaponFormId): void {
+    this.weapon = id;
+    sound.playGraze();
+    this.onHudDirty?.();
+  }
+
+  public recomputeDuos(): void {
+    const next = computeActiveDuoResonances(this.knots, this.relics);
+    for (const dId of next) {
+      if (!this.activeDuos.includes(dId)) {
+        const def = DUO_RESONANCE_MAP[dId];
+        this.pushSystemLog(
+          `[RESONANCE] 隐藏双元素共鸣觉醒：【${def.name}】(${def.reqLabel})`,
+          `> ${def.desc}`,
+          'love'
+        );
+        addPopup(this, this.player.x, this.player.y - 42, `★ 共鸣觉醒 · ${def.name} ★`, def.accentColor, 1.28);
+        sound.playRescueChime();
+      }
     }
-    if (!this.usesScarf) {
-      this.trail = [];
-    } else if (this.trail.length === 0) {
-      this.trail = [getPlayerSpoolAnchor(this.player, this.playerVel)];
-    }
-    const def = DOCTRINE_MAP[id];
+    this.activeDuos = next;
+  }
+
+  public selectWeaveRelic(id: WeaveRelicId): boolean {
+    if (this.draftRelicPicksLeft <= 0 || this.relics.has(id)) return false;
+    this.relics.add(id);
+    this.draftRelicPicksLeft = Math.max(0, this.draftRelicPicksLeft - 1);
+    const def = WEAVE_RELIC_MAP[id];
     this.pushSystemLog(
-      `[CORE] 机芯重构完成：${def.name} Lv.${this.doctrineTier}`,
-      def.usesScarf ? '> 红线缠绕校准完毕。' : '> 已收起红毛线，双臂切换为重装破冰铁拳！',
+      `[WEAVE] 编入新改件：【${def.name}】(${def.badge})`,
+      `> ${def.synergyHint}`,
+      'boot'
+    );
+    this.recomputeDuos();
+    if (this.draftRelicPicksLeft > 0) {
+      this.draftRelicChoices = rollCampfireRelicChoices(this.weapon, this.relics, 3);
+    } else {
+      this.draftRelicChoices = this.draftRelicChoices.filter((c) => c !== id);
+    }
+    sound.playRescueChime();
+    this.onHudDirty?.();
+    return true;
+  }
+
+  public rerollCampfireRelics(): boolean {
+    if (this.driedFlowers < 1 || this.draftRelicPicksLeft <= 0) return false;
+    this.driedFlowers -= 1;
+    this.draftRelicChoices = rollCampfireRelicChoices(this.weapon, this.relics, 3);
+    sound.playGraze();
+    this.onHudDirty?.();
+    return true;
+  }
+
+  public spendFlowerExtraRelic(): boolean {
+    if (this.driedFlowers < 2) return false;
+    const nextChoices = rollCampfireRelicChoices(this.weapon, this.relics, 3);
+    if (nextChoices.length === 0) return false;
+    this.driedFlowers -= 2;
+    this.draftRelicPicksLeft += 1;
+    this.draftRelicChoices = nextChoices;
+    this.pushSystemLog(
+      '[WORKSHOP] 干花淬炼织机：本夜额外解锁 +1 次编织改件拾取！',
+      '> 请切换「编织改件」页签挑选你的新构筑部件。',
       'boot'
     );
     sound.playRescueChime();
     this.onHudDirty?.();
+    return true;
   }
 
   public getMaxScarfLength(): number {
@@ -339,10 +403,9 @@ export class GameWorld {
     const diaryBonus = this.knots.some((k) => k.keepsakeId === 'diary') ? 120 : 0;
     const cappedKillLen = Math.min(MAX_KILL_LENGTH_BONUS, this.killLengthBonus);
     const comboExtend = this.comboTimer > 0 ? Math.min(110, this.comboCount * 28) : 0;
-    const voltOffset = this.doctrine === 'volt_cutter' ? -110 : 0;
     return Math.max(
       270,
-      Math.round(385 + emptyCount * 68 + diaryBonus + cappedKillLen + comboExtend + this.tempLengthBonus + voltOffset)
+      Math.round(385 + emptyCount * 68 + diaryBonus + cappedKillLen + comboExtend + this.tempLengthBonus)
     );
   }
 
@@ -380,6 +443,7 @@ export class GameWorld {
 
     const ksDef = KEEPSAKE_MAP[ksId];
     this.pushSystemLog(ksDef.robotWarnLog, ksDef.robotOverrideLog, 'warn');
+    this.recomputeDuos();
     this.syncAudioSense();
     return true;
   }
@@ -404,21 +468,6 @@ export class GameWorld {
     return true;
   }
 
-  public spendFlowerUpgradeDoctrine(): boolean {
-    if (this.driedFlowers < 2 || this.doctrineTier >= 3) return false;
-    this.driedFlowers -= 2;
-    this.doctrineLevels[this.doctrine] = Math.min(3, this.doctrineTier + 1);
-    const def = DOCTRINE_MAP[this.doctrine];
-    this.pushSystemLog(
-      `[WORKSHOP] 干花淬炼机芯：${def.name} 升至 Lv.${this.doctrineTier}`,
-      '> 发条齿槽渗进了暖春花香，出力显著增强。',
-      'boot'
-    );
-    sound.playRescueChime();
-    this.onHudDirty?.();
-    return true;
-  }
-
   public spendFlowerExpandHeart(): boolean {
     if (this.driedFlowers < 3 || this.maxHearts >= 5) return false;
     this.driedFlowers -= 3;
@@ -430,27 +479,31 @@ export class GameWorld {
   }
 
   public getCurrentSpeedMultiplier(): number {
-    const voltSpd = this.doctrine === 'volt_cutter' ? 0.22 : 0;
-    const fistSpd = this.doctrine === 'iron_fist' ? 0.14 : 0;
-    return 1 + Math.min(0.36, this.killSpeedPct / 100) + voltSpd + fistSpd;
+    const swiftBonus = this.relics.has('swift_shuttle') ? 0.16 : 0;
+    const fistBonus = this.weapon === 'taut_fist' ? 0.08 : 0;
+    return 1 + Math.min(0.36, this.killSpeedPct / 100) + swiftBonus + fistBonus;
   }
 
-  public startNewRun(quickMode: boolean): void {
+  public startNewRun(quickMode: boolean, weapon?: WeaponFormId): void {
     sound.unlock();
+    if (weapon) this.weapon = weapon;
     this.quickJudgeMode = quickMode;
     this.maxWaves = quickMode ? 3 : 5;
     this.wave = 1;
     this.hearts = 3;
     this.maxHearts = 3;
-    this.doctrine = 'weaver';
-    this.doctrineLevels = {
-      weaver: 1,
-      iron_fist: 0,
-      ember_chain: 0,
-      prism_canvas: 0,
-      volt_cutter: 0,
-      clockwork_turret: 0,
-    };
+    this.relics = new Set();
+    this.activeDuos = [];
+    this.draftRelicChoices = [];
+    this.draftRelicPicksLeft = 0;
+    this.yarnShieldTimer = 0;
+    this.yarnShieldCd = 0;
+    this.yarnTension = 0;
+    this.fistAttackCd = 0;
+    this.needleFireCd = 0;
+    this.tetheredNeedles = [];
+    this.threadSlashes = [];
+    this.delayedEchoes = [];
     this.bodyKeepsakes = new Set(ALL_KEEPSAKE_IDS);
     this.hoverPreviewKeepsake = null;
     this.knots = [];
@@ -477,8 +530,9 @@ export class GameWorld {
     for (const k of ALL_KEEPSAKE_IDS) this.activeCds[k] = 0;
     sound.setMuffled(false);
     sound.setCompanionLayers(0);
+    const wDef = WEAPON_FORM_MAP[this.weapon];
     this.pushSystemLog(
-      '[UNIT-143 启动] 顶层指令：保全全部 8 项模块抵达山顶 · ERROR: 无法解析字段 <3',
+      `[UNIT-143 启动] 搭载红毛线形态：${wDef.name} · ERROR: 无法解析字段 <3`,
       '> 她把光、色与旋律装进我胸口，自己沉睡在山顶——出发。',
       'boot'
     );
@@ -503,6 +557,17 @@ export class GameWorld {
     this.shockwaves = [];
     this.meleeArcs = [];
     this.lightningBolts = [];
+    this.tetheredNeedles = [];
+    this.threadSlashes = [];
+    this.delayedEchoes = [];
+    this.yarnShieldTimer = 0;
+    this.yarnShieldCd = 0;
+    this.yarnTension = 0;
+    this.fistAttackCd = 0;
+    this.needleFireCd = 0;
+    this.isPrimaryMouseHeld = false;
+    this.primaryMouseHoldTime = 0;
+    this.shuttleHoldRecalled = false;
     this.enemies = [];
     this.enemyProjectiles = [];
     this.iceSilkWalls = [];
@@ -608,27 +673,88 @@ export class GameWorld {
   }
 
   public triggerLightningClose(): boolean {
-    return castLightningCloseOrFlashPunch(this);
+    return castLightningSpecial(this);
+  }
+
+  /**
+   * 鼠标左键主动作分流（按当前红毛线武器形态精准响应，不与右键慢放或空格冲刺冲突！）
+   */
+  public handlePrimaryMouseDown(): void {
+    if (this.phase === 'finale_p2_knot') {
+      this.isConfirmHeld = true;
+      if (this.finaleP2Sub === 'silence_shutdown' && this.finaleSilenceTimer >= 1.2) {
+        beginFinalePhase3Return(this);
+      }
+      return;
+    }
+    if (this.phase !== 'playing' && this.phase !== 'finale_p1') return;
+    if (this.playerFrozenStatue) return;
+
+    if (this.weapon === 'loop_scarf') {
+      this.startDashCharge();
+      return;
+    }
+
+    if (this.weapon === 'taut_fist') {
+      this.triggerTautFistPrimary();
+      return;
+    }
+
+    if (this.weapon === 'shuttle_needle') {
+      this.isPrimaryMouseHeld = true;
+      this.primaryMouseHoldTime = 0;
+      this.shuttleHoldRecalled = false;
+      if (this.needleFireCd <= 0) {
+        this.needleFireCd = 0.16;
+        const hadFullPins = this.tetheredNeedles.length >= (this.relics.has('five_needle_loom') ? 5 : 3);
+        fireShuttleNeedle(this);
+        if (hadFullPins) this.shuttleHoldRecalled = true;
+      }
+    }
+  }
+
+  public handlePrimaryMouseUp(): void {
+    this.isConfirmHeld = false;
+    this.isPrimaryMouseHeld = false;
+    this.primaryMouseHoldTime = 0;
+    if (this.weapon === 'loop_scarf') {
+      this.releaseDashCharge();
+    }
+  }
+
+  /**
+   * 绷弦红拳左键主动触发：
+   * - 张力 >= 65：消耗张力向光标发动【突进重砸】（0.85× 协同爆发 + 撞柱破甲）
+   * - 张力 < 65：仅出轻快缠线拳（低伤、0.2× 叠层、绝不白嫖大结算！）
+   */
+  public triggerTautFistPrimary(): boolean {
+    if (this.fistAttackCd > 0 || this.playerFrozenStatue) return false;
+    if (this.phase !== 'playing' && this.phase !== 'finale_p1') return false;
+    if (this.yarnTension >= 65) {
+      this.fistAttackCd = 0.48;
+      resolveTautFistHeavySlam(this, false);
+    } else {
+      this.fistAttackCd = 0.26;
+      resolveTautFistJab(this);
+    }
+    return true;
   }
 
   public triggerDash(): void {
     if (this.dashCd > 0 || this.playerFrozenStatue) return;
     if (this.wave === 1) this.hasDashedInWave1 = true;
 
-    // 铁拳燃芯：轻按左键/空格立刻向前滑步挥出一记高爽感重拳！
-    if (!this.usesScarf && (this.phase === 'playing' || this.phase === 'finale_p1')) {
-      this.dashTimer = 0.22;
-      this.dashCd = this.doctrineTier >= 2 ? 0.36 : 0.48;
-      this.ironFistCombo++;
-      const heavyEvery = this.doctrineTier >= 3 ? 2 : 3;
-      resolveIronFistStrike(this, this.ironFistCombo % heavyEvery === 0, false);
-      return;
+    const hasPostman = this.knots.some((k) => k.companionId === 'postman');
+    const swiftMult = this.relics.has('swift_shuttle') ? 0.72 : 1.0;
+    this.dashTimer = 0.28;
+    this.dashCd = (hasPostman ? 0.72 : 1.08) * swiftMult;
+
+    // 绷弦红拳：空格溜冰冲刺立刻大幅拉紧双臂红线张力！
+    if (this.weapon === 'taut_fist') {
+      const gain = this.relics.has('spring_coil_fist') ? 46 : 34;
+      this.yarnTension = Math.min(100, this.yarnTension + gain);
     }
 
-    const hasPostman = this.knots.some((k) => k.companionId === 'postman');
-    const isVolt = this.doctrine === 'volt_cutter';
-    this.dashTimer = 0.28;
-    this.dashCd = isVolt ? 0.58 : hasPostman ? 0.72 : 1.12;
     sound.playDash();
     spawnParticles(this, this.player.x, this.player.y, '#ffffff', 9, 145, 4);
   }
@@ -670,6 +796,8 @@ export class GameWorld {
 
   public cancelDashCharge(): void {
     this.isConfirmHeld = false;
+    this.isPrimaryMouseHeld = false;
+    this.primaryMouseHoldTime = 0;
     this.isChargingDash = false;
     this.chargeTime = 0;
     this.chargeFullNotified = false;
@@ -684,22 +812,23 @@ export class GameWorld {
     this.playerAngle = this.chargeAimAngle;
 
     const hasPostman = this.knots.some((k) => k.companionId === 'postman');
+    const swiftMult = this.relics.has('swift_shuttle') ? 0.72 : 1.0;
     const duration = 0.42 + p * 0.34;
     this.chargeDashPower = p;
     this.chargeDashDuration = duration;
     this.chargeDashTimer = duration;
     this.invulnTimer = Math.max(this.invulnTimer, duration + 0.16);
-    this.dashCd = this.doctrine === 'iron_fist' ? 0.85 : hasPostman ? 1.0 + p * 0.45 : 1.5 + p * 0.6;
+    this.dashCd = (hasPostman ? 1.0 + p * 0.45 : 1.5 + p * 0.6) * swiftMult;
     this.chargeRamHitIds.clear();
     this.shakeMag = Math.max(this.shakeMag, 4 + p * 5);
 
+    if (this.weapon === 'taut_fist') {
+      this.yarnTension = 100;
+    }
+
     sound.playChargeRush(p);
     spawnParticles(this, this.player.x, this.player.y, '#ffd166', Math.round(12 + p * 12), 200, 5);
-    if (this.doctrine === 'iron_fist' && p >= 0.75) {
-      resolveIronFistStrike(this, true, false);
-    } else {
-      addPopup(this, this.player.x, this.player.y - 26, p >= 0.92 ? '满蓄破阵冲锋！' : '蓄力破阵冲锋！', '#ffd166', 1.12);
-    }
+    addPopup(this, this.player.x, this.player.y - 26, p >= 0.92 ? '满蓄破阵冲锋！' : '蓄力破阵冲锋！', '#ffd166', 1.12);
   }
 
   private updateChargeAimDirection(): void {
@@ -743,6 +872,22 @@ export class GameWorld {
 
     if (this.invulnTimer > 0) this.invulnTimer -= rawDt;
     if (this.dashTimer > 0) this.dashTimer -= rawDt;
+    if (this.yarnShieldTimer > 0) this.yarnShieldTimer = Math.max(0, this.yarnShieldTimer - rawDt);
+    if (this.yarnShieldCd > 0) this.yarnShieldCd = Math.max(0, this.yarnShieldCd - rawDt);
+    if (this.fistAttackCd > 0) this.fistAttackCd = Math.max(0, this.fistAttackCd - rawDt);
+    if (this.needleFireCd > 0) this.needleFireCd = Math.max(0, this.needleFireCd - rawDt);
+    if (
+      this.weapon === 'shuttle_needle' &&
+      this.isPrimaryMouseHeld &&
+      !this.shuttleHoldRecalled &&
+      (this.phase === 'playing' || this.phase === 'finale_p1')
+    ) {
+      this.primaryMouseHoldTime += rawDt;
+      if (this.primaryMouseHoldTime >= 0.3 && this.tetheredNeedles.length > 0) {
+        this.shuttleHoldRecalled = true;
+        recallShuttleNeedles(this, false);
+      }
+    }
     if (this.yarnCutImmunityTimer > 0) this.yarnCutImmunityTimer = Math.max(0, this.yarnCutImmunityTimer - rawDt);
     if (this.tempLengthTimer > 0) {
       this.tempLengthTimer -= dt;
@@ -801,7 +946,7 @@ export class GameWorld {
     this.updateFlyingFlowers(dt);
     this.updateIceCracks(dt);
     this.updateSpawnTelegraphs(dt);
-    updateAutonomousDoctrines(this, dt);
+    updateAutonomousSystems(this, dt);
     updateEnemiesAndHazards(this, dt);
     if (this.phase === 'finale_p1') updateFinalePhase1Boss(this, dt);
     this.updateProjectilesAndZones(dt);
@@ -880,6 +1025,17 @@ export class GameWorld {
       speed *= 0.52;
     }
 
+    // 织环形态专属暖区主场加成：踩入自己 3s 内刚织出的全彩暖圈获得移速加成！
+    if (this.weapon === 'loop_scarf' && this.paintedZones.length > 0) {
+      const nowMs = performance.now();
+      const inFreshWarmZone = this.paintedZones.some(
+        (z) => (nowMs - z.createdAt) / 1000 < 3.0 && dist(this.player, z.centroid) < 125
+      );
+      if (inFreshWarmZone) {
+        speed *= this.relics.has('shepherd_cord') ? 1.22 : 1.14;
+      }
+    }
+
     // 暗裂冰湖 / 绝岭前哨强极寒风带：顺风 +45% 疾驰，逆风 -35% 明显受阻！
     let windPushX = 0;
     let windPushY = 0;
@@ -914,6 +1070,17 @@ export class GameWorld {
     if (movedStep > 0.4) {
       this.playerAnimPhase += Math.max(4 * dt, movedStep * 0.14);
     }
+
+    // 【绷弦 · 缠臂红拳】：高速滑行拉紧双臂红线积攒张力，原地站撸缓慢回落！
+    if (this.weapon === 'taut_fist' && (this.phase === 'playing' || this.phase === 'finale_p1')) {
+      const rate = this.relics.has('spring_coil_fist') ? 0.28 : 0.19;
+      if (movedStep > 1.2) {
+        this.yarnTension = Math.min(100, this.yarnTension + movedStep * rate);
+      } else {
+        this.yarnTension = Math.max(0, this.yarnTension - 7 * dt);
+      }
+    }
+
     if (movedStep > 2.5) {
       if (this.skateTracks.length >= MAX_SKATE_TRACKS) this.skateTracks.shift();
       this.skateTracks.push({ x1: prevX, y1: prevY + 9, x2: this.player.x, y2: this.player.y + 9, life: 1.0 });
@@ -933,7 +1100,11 @@ export class GameWorld {
       this.trail.push(spoolPt);
       this.trimTrailToMaxLength();
 
-      const snapRadius = this.hasSenseActive('mirror') ? 48 : 24;
+      let snapRadius = this.hasSenseActive('mirror') ? 48 : 24;
+      // 织环专属【冲刺斩环】：轻跃/冲刺穿回自己红线时大幅放宽封口吸附，顺滑斩合！
+      if (this.weapon === 'loop_scarf' && (this.dashTimer > 0 || this.chargeDashTimer > 0)) {
+        snapRadius = Math.max(snapRadius, 68);
+      }
       const closed = detectSelfLoop(this.trail, 118, snapRadius);
       if (closed) {
         if (this.phase === 'finale_p2_knot' && dist(closed.centroid, this.herPos) < 105) {
@@ -990,6 +1161,48 @@ export class GameWorld {
 
   public damagePlayerHeart(): void {
     if (this.phase === 'finale_p2_knot' || this.phase === 'finale_p3_heart') return;
+
+    // 地形互动限时【织绒护盾】：抵挡 1 次莫名撞击或弹幕，绝不扣心，并震退贴脸怪！
+    if (this.yarnShieldTimer > 0) {
+      this.yarnShieldTimer = 0;
+      this.invulnTimer = 0.65;
+      const hasThorn = this.relics.has('thorn_weave');
+      pushShockwave(this, {
+        x: this.player.x,
+        y: this.player.y,
+        radius: 18,
+        maxRadius: 185,
+        color: hasThorn ? '#90be6d' : '#ffd166',
+        life: 0.36,
+        maxLife: 0.36,
+      });
+      for (const foe of this.enemies) {
+        const dx = foe.x - this.player.x;
+        const dy = foe.y - this.player.y;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d < 185) {
+          foe.vx += (dx / d) * 320;
+          foe.vy += (dy / d) * 320;
+          if (hasThorn && foe.hp > 0) {
+            applyDamageToEnemy(this, foe, 75, { armorPierce: 1, tag: 'impact' });
+          }
+        }
+      }
+      sound.playRescueChime();
+      spawnParticles(this, this.player.x, this.player.y, '#ffd166', 14, 185, 4.8);
+      this.shakeMag = Math.max(this.shakeMag, 4.5);
+      addPopup(
+        this,
+        this.player.x,
+        this.player.y - 28,
+        hasThorn ? '荆棘织盾反震！' : '织绒护盾抵挡！',
+        '#ffd166',
+        1.14
+      );
+      this.onHudDirty?.();
+      return;
+    }
+
     this.hearts--;
     this.invulnTimer = 1.15;
     this.cancelDashCharge();
@@ -1181,18 +1394,28 @@ export class GameWorld {
     this.projectiles = this.projectiles.filter((p) => p.life > 0);
 
     const now = performance.now();
+    const fireRadius = this.relics.has('campfire_rekindle') ? 175 : 135;
+    const hasNeonDuo = this.activeDuos.includes('neon_blaze');
     for (const z of this.paintedZones) {
       const elapsed = (now - z.createdAt) / 1000;
       z.alpha = Math.max(0, 1 - elapsed / z.duration);
-      const zoneRadius = this.doctrine === 'ember_chain' && this.doctrineTier >= 2 ? 175 : 135;
-      if (z.isFireZone) {
+      if (z.isFireZone || hasNeonDuo) {
         for (const e of this.enemies) {
-          if (e.hp > 0 && dist(e, z.centroid) < zoneRadius) applyBurn(e, 1.5, 42);
+          if (e.hp > 0 && dist(e, z.centroid) < fireRadius) applyBurn(e, 1.5, 34);
         }
       }
-      if (this.doctrine === 'prism_canvas') {
+      if (this.relics.has('prism_canvas')) {
         for (const e of this.enemies) {
           if (e.hp > 0 && dist(e, z.centroid) < 135) e.paintMarked = true;
+        }
+      }
+      // 织环专属暖区安全域：踩入 3s 内新圈的敌人略微减速
+      if (this.weapon === 'loop_scarf' && elapsed < 3.0) {
+        for (const e of this.enemies) {
+          if (e.hp > 0 && dist(e, z.centroid) < 120) {
+            e.vx *= 0.9;
+            e.vy *= 0.9;
+          }
         }
       }
     }
@@ -1221,6 +1444,8 @@ export class GameWorld {
     this.meleeArcs = this.meleeArcs.filter((m) => m.life > 0);
     for (const lb of this.lightningBolts) lb.life -= dt;
     this.lightningBolts = this.lightningBolts.filter((b) => b.life > 0);
+    for (const ts of this.threadSlashes) ts.life -= dt;
+    this.threadSlashes = this.threadSlashes.filter((s) => s.life > 0);
     for (const st of this.skateTracks) st.life -= dt;
     this.skateTracks = this.skateTracks.filter((s) => s.life > 0);
     for (const pt of this.particles) {
@@ -1309,6 +1534,8 @@ export class GameWorld {
           this.rescuedQueue.push(pool[this.wave % pool.length]);
         }
         this.currentDraftCompanion = this.rescuedQueue.shift() ?? 'match_girl';
+        this.draftRelicChoices = rollCampfireRelicChoices(this.weapon, this.relics, 3);
+        this.draftRelicPicksLeft = this.draftRelicChoices.length > 0 ? 1 : 0;
         this.phase = 'draft';
         this.hoverPreviewKeepsake = null;
         this.onHudDirty?.();

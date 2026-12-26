@@ -63,7 +63,7 @@ async function bootstrap(): Promise<void> {
     sound.unlock();
     updateMousePos(e.clientX, e.clientY);
     if (e.button === 0) {
-      world.startDashCharge();
+      world.handlePrimaryMouseDown();
     } else if (e.button === 2) {
       world.mouseRightDown = true;
     }
@@ -71,7 +71,7 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('mouseup', (e) => {
     if (e.button === 0) {
-      world.releaseDashCharge();
+      world.handlePrimaryMouseUp();
     } else if (e.button === 2) {
       world.mouseRightDown = false;
     }

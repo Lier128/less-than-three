@@ -147,6 +147,45 @@ body {
   font-weight: 900;
 }
 
+.yarn-shield-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(90deg, #e84855, #ffd166);
+  color: #2b160e;
+  border: 1.5px solid #3e1f14;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.relic-hud-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.relic-hud-count {
+  font-size: 10px;
+  font-weight: 900;
+  color: #6b3b1e;
+  background: rgba(198, 125, 59, 0.22);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.duo-mini-tag {
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffd166;
+  background: #3e1f14;
+  border: 1px solid #c67d3b;
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
 /* 轻量按需冲刺状态胶囊（仅蓄力/无敌/冷却时微显，平时完全隐形零干扰） */
 .dash-live-pill {
   display: flex;

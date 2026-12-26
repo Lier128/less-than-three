@@ -86,7 +86,7 @@ export class CanvasRenderer {
     }
 
     this.drawCampfiresAndVillagers(world, timeSec);
-    this.drawBraidedWoolScarfAndPlaques(world, timeSec, !hasLight || world.doctrine === 'ember_chain');
+    this.drawBraidedWoolScarfAndPlaques(world, timeSec, !hasLight || world.relics.has('ember_thread'));
 
     const foeTarget = world.isFinale ? world.herPos : world.player;
     for (const e of world.enemies) {
@@ -277,8 +277,12 @@ export class CanvasRenderer {
     if (world.tutorialStep === 0 && world.enemies.length > 0) {
       targetX = world.enemies[0].x;
       targetY = world.enemies[0].y;
-      if (!world.hasDashedInWave1) {
-        msg = '① 绕寒影滑一圈首尾相撞合环 · 左键/空格可轻跃封口';
+      if (world.weapon === 'taut_fist') {
+        msg = '① 滑行或按[空格]拉满脚下红线张力 ➔ 左键向光标突进重砸！';
+      } else if (world.weapon === 'shuttle_needle') {
+        msg = '① 左键连射 3 根牵线织针 ➔ 再点或长按左键猛扯回抽割裂！';
+      } else if (!world.hasDashedInWave1) {
+        msg = '① 绕寒影滑一圈首尾相撞合环 · 左键/空格穿线可瞬封';
       }
     } else if (world.tutorialStep === 1) {
       const v = world.villagers.find((x) => !x.saved && !x.frozenLost);
@@ -290,13 +294,18 @@ export class CanvasRenderer {
       targetY = v.y;
       r = 54;
       col = '#ffd166';
-      msg = '② 绕冰晶画圈破冰 ➔ 旅人即刻系上红围巾与你同行';
+      msg =
+        world.weapon === 'taut_fist'
+          ? '② 攒满张力靠近冰晶突进重砸 ➔ 破冰救出同行旅人'
+          : world.weapon === 'shuttle_needle'
+          ? '② 射织针钉中冰晶后猛扯收线 ➔ 破冰救出同行旅人'
+          : '② 绕冰晶画圈破冰 ➔ 旅人即刻系上红围巾与你同行';
     } else if (world.tutorialStep === 2 && world.campfires.length > 0) {
       targetX = world.campfires[0].x;
       targetY = world.campfires[0].y;
       r = 58;
       col = '#ff9f1c';
-      msg = '③ 把怪引到随机篝火旁一并圈住 ➔ 借火引燃破冰甲（每堆 3 次燃料）';
+      msg = '③ 借随机篝火命中敌人 ➔ 灼烧破甲 + 获得限时【织绒护盾】（限3薪）';
     } else {
       ctx.restore();
       return;
@@ -493,7 +502,7 @@ export class CanvasRenderer {
       world.dashTimer > 0 || isChargeRushing,
       world.playerFrozenStatue,
       world.invulnTimer > 0 && !isChargeRushing && Math.floor(timeSec * 16) % 2 === 0,
-      !world.usesScarf,
+      world.weapon === 'taut_fist',
       8 - world.bodyKeepsakes.size,
       world.playerAnimPhase
     );

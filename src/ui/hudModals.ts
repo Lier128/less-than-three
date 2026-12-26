@@ -1,4 +1,9 @@
-import { DOCTRINES, DOCTRINE_MAP } from '../data/buildTree';
+import {
+  DUO_RESONANCE_MAP,
+  WEAPON_FORMS,
+  WEAPON_FORM_MAP,
+  WEAVE_RELIC_MAP,
+} from '../data/buildTree';
 import {
   COMPANION_MAP,
   KEEPSAKES,
@@ -13,13 +18,14 @@ export function pxImg(key: string, size = 24): string {
   return `<img class="px-icon" src="${getPixelIconUrl(key, 3)}" width="${size}" height="${size}" alt="${key}" />`;
 }
 
-export type DraftTabId = 'gift' | 'doctrine' | 'workshop';
+export type DraftTabId = 'relics' | 'gift' | 'workshop';
 
 function mask(world: GameWorld, text: string): string {
   return maskTextWithLovePreserved(text, world.hasSenseActive('pen'));
 }
 
 function buildPersonalMemorySentence(world: GameWorld): string {
+  const weaponName = WEAPON_FORM_MAP[world.weapon].name;
   if (world.giftedHistory.length > 0) {
     const uniqueKsNames = Array.from(
       new Set(world.giftedHistory.map((g) => `【${KEEPSAKE_MAP[g.keepsakeId].name}】`))
@@ -29,9 +35,9 @@ function buildPersonalMemorySentence(world: GameWorld): string {
       uniqueKsNames.length <= 4
         ? uniqueKsNames.join('')
         : `${uniqueKsNames.slice(0, 4).join('')}等 ${uniqueKsNames.length} 件信物`;
-    return `这一夜，你把 ${shown} 留给了风雪里的 ${uniqueTravelers} 位旅人，最后把仅剩 275px 的红围巾留给了她。`;
+    return `这一夜，你以【${weaponName}】穿行风雪，把 ${shown} 留给了 ${uniqueTravelers} 位旅人，最后把仅剩 275px 的红围巾留给了她。`;
   }
-  return '这一夜，你紧握她留下的全部信物独自穿行风雪，在山顶把最后 275px 的红围巾留给了她。';
+  return `这一夜，你以【${weaponName}】紧握全部信物穿行风雪，在山顶把最后 275px 的红围巾留给了她。`;
 }
 
 export function buildDraftPreviewRibbonContent(
@@ -39,7 +45,7 @@ export function buildDraftPreviewRibbonContent(
   ksId: KeepsakeId | null
 ): string {
   if (!ksId) {
-    return `<span>悬停下方信物或底栏 <b>[1]~[8]</b>，外部雪镇会<b>实时试穿失去该感官后的世界</b>；点击赠出唤醒伙伴并拉长红线。</span>`;
+    return `<span>悬停下方信物或底栏 <b>[1]~[8]</b>，外部雪镇会<b>实时试穿失去该感官后的世界</b>；点击赠出定元素底色并唤醒伙伴。</span>`;
   }
   const ks = KEEPSAKE_MAP[ksId];
   return `
@@ -62,25 +68,35 @@ export function buildModalHtml(
   draftTab: DraftTabId,
   hoveredKeepsake: KeepsakeId | null
 ): string {
-  // 1. 主标题页：克制 2 行童话引言 + 3 枚轻盈键帽 + 舒展留白
+  // 1. 主标题页：开局 3 选 1「纯红毛线武器形态」（Hades 底盘范式）
   if (world.phase === 'title') {
+    const selectedForm = WEAPON_FORM_MAP[world.weapon];
+    const weaponCardsHtml = WEAPON_FORMS.map((wf) => {
+      const isSelected = world.weapon === wf.id;
+      return `
+        <button type="button" class="weapon-pick-card ${isSelected ? 'selected' : ''}" data-weapon-id="${wf.id}">
+          <div class="weapon-pick-head">
+            <span class="weapon-pick-title">${pxImg(wf.icon, 18)} ${wf.name.split('·')[0].trim()}</span>
+            <span class="weapon-pick-badge">${wf.badge}</span>
+          </div>
+          <div class="weapon-pick-desc">${wf.strengthNote}</div>
+        </button>`;
+    }).join('');
+
     return `
       <div class="modal-backdrop">
         <div class="banana-modal banana-title-modal" style="background-image:url('./assets/ui/modal_title_frame.png');">
           <div class="title-header-block">
             <h1 class="logo-title">Less Than Three <span class="logo-heart">&lt;3</span></h1>
-            <div class="title-subtitle">《小于三》 · 致长夜尽头的星光</div>
+            <div class="title-subtitle">《小于三》 · 选择你的红毛线武器形态，在通关中自由拼装流派</div>
           </div>
 
-          <p class="poetic-quote">
-            你是铜壳发条机器人 <b>UNIT-143</b>——她把光、色彩与旋律装进你胸口，沉睡在雪山之巅。<br/>
-            越过五座冬夜险境，每把零件留给风雪旅人，你便残缺一分，却离「&lt;3」的真意更近一步。
-          </p>
+          <div class="weapon-picker-grid">
+            ${weaponCardsHtml}
+          </div>
 
           <div class="controls-keycaps">
-            <span class="keycap-pill"><b>指针 / WASD</b> 滑行画圈</span>
-            <span class="keycap-pill"><b>左键 / 空格</b> 轻跃或重拳</span>
-            <span class="keycap-pill"><b>[1]~[8]</b> 轻触随身信物</span>
+            <span class="keycap-pill"><b>${selectedForm.name}：</b>${selectedForm.controlHint}</span>
           </div>
 
           <div class="title-cta-row">
@@ -91,7 +107,7 @@ export function buildModalHtml(
       </div>`;
   }
 
-  // 2. 林间篝火整备弹窗：3 短页签（赠出信物 | 重构机芯 | 干花工坊）
+  // 2. 林间篝火整备弹窗：3 短页签（编织改件 3选1 | 赠出信物 | 干花工坊）
   if (world.phase === 'draft' && world.currentDraftCompanion) {
     const comp = COMPANION_MAP[world.currentDraftCompanion];
     const intactList = KEEPSAKES.filter((k) => world.bodyKeepsakes.has(k.id));
@@ -111,34 +127,54 @@ export function buildModalHtml(
       })
       .join('');
 
-    const doctrineCardsHtml = DOCTRINES.map((d) => {
-      const curLv = world.doctrineLevels[d.id] || 0;
-      const isEquipped = world.doctrine === d.id;
-      const nextLv = isEquipped ? Math.min(3, curLv + 1) : Math.max(1, curLv);
-      const actionLabel = isEquipped
-        ? curLv >= 3
-          ? '已满级 Lv.3'
-          : `升级至 Lv.${nextLv}`
-        : curLv > 0
-        ? `切回 Lv.${curLv}`
-        : '重构机芯 Lv.1';
-      return `
-        <button type="button" class="doctrine-card ${isEquipped ? 'equipped' : ''}" data-doctrine-id="${d.id}">
-          <div class="doctrine-card-head">
-            <span class="doctrine-card-title">${pxImg(d.icon, 18)} ${d.name.split('·')[0]}</span>
-            <span class="doctrine-tag">${d.badge}</span>
-          </div>
-          <div class="doctrine-card-desc">${d.shortSummary}</div>
-          <div class="doctrine-card-foot">
-            <span class="doctrine-lv-dots">${'★'.repeat(curLv)}${'☆'.repeat(3 - curLv)}</span>
-            <span class="doctrine-action">${actionLabel}</span>
-          </div>
-        </button>`;
-    }).join('');
+    // 步骤 ①：编织改件 3 选 1（随机散件涌现流派，支持 1 朵干花重抽！）
+    const duoChipsHtml =
+      world.activeDuos.length > 0
+        ? world.activeDuos
+            .map(
+              (id) =>
+                `<span class="duo-badge-chip" title="${DUO_RESONANCE_MAP[id].desc}">★ ${DUO_RESONANCE_MAP[id].name}</span>`
+            )
+            .join('')
+        : `<span class="relic-duo-hint">凑齐 火+彩墨 / 冰+雷 / 火+冰 / 画布+回响 自动觉醒隐藏双元素共鸣</span>`;
 
-    const curDoc = DOCTRINE_MAP[world.doctrine];
+    const canReroll = world.driedFlowers >= 1 && world.draftRelicPicksLeft > 0;
+    const relicCardsHtml =
+      world.draftRelicPicksLeft <= 0
+        ? `<div class="relic-done-banner">
+             <b>✓ 本夜编织改件已收入囊中</b>（已持有 ${world.relics.size} 枚改件）<br/>
+             <span>请切至「赠出信物」与旅人交换感官，或在「干花工坊」用 2 朵干花再开启一次 3 选 1！</span>
+           </div>`
+        : world.draftRelicChoices
+            .map((rId) => {
+              const r = WEAVE_RELIC_MAP[rId];
+              const isWeaponHammer = !!r.weaponOnly;
+              return `
+                <button type="button" class="relic-choice-card ${isWeaponHammer ? 'hammer' : ''}" data-relic-id="${r.id}">
+                  <div class="relic-card-head">
+                    <span class="relic-card-title">${pxImg(r.icon, 20)} ${r.name}</span>
+                    <span class="relic-card-badge ${isWeaponHammer ? 'hammer' : ''}">${r.badge}</span>
+                  </div>
+                  <div class="relic-card-desc">${r.desc}</div>
+                  <div class="relic-card-syn">${r.synergyHint}</div>
+                </button>`;
+            })
+            .join('');
+
+    const relicsBodyHtml = `
+      <div class="relic-toolbar">
+        <div class="relic-toolbar-left">
+          <span class="relic-pick-counter">本夜可选改件 <b>×${world.draftRelicPicksLeft}</b></span>
+          ${duoChipsHtml}
+        </div>
+        <button type="button" class="oak-btn sm" id="btn-reroll-relics" ${canReroll ? '' : 'disabled'}>
+          ${pxImg('flower', 13)} 重抽 3 选 1 (×1)
+        </button>
+      </div>
+      <div class="relic-choice-grid">${relicCardsHtml}</div>`;
+
     const canHeal = world.driedFlowers >= 1 && world.hearts < world.maxHearts;
-    const canDocUp = world.driedFlowers >= 2 && world.doctrineTier < 3;
+    const canExtraRelic = world.driedFlowers >= 2 && world.relics.size < 12;
     const canExpand = world.driedFlowers >= 3 && world.maxHearts < 5;
 
     const knotUpgradeBtns =
@@ -163,7 +199,7 @@ export function buildModalHtml(
     const workshopHtml = `
       <div class="workshop-banner">
         <span class="workshop-balance">${pxImg('flower', 18)} 持有冬日干花 <b>×${world.driedFlowers}</b></span>
-        <span class="workshop-source">击杀精英 +1 · 小Boss +3 · 高温救人 +1（工坊强化不占用本夜主选）</span>
+        <span class="workshop-source">击杀精英 +1 · 小Boss +3 · 高温救人 +1（工坊消费不占用本夜主选）</span>
       </div>
       <div class="workshop-grid">
         <div class="workshop-item">
@@ -179,12 +215,12 @@ export function buildModalHtml(
 
         <div class="workshop-item">
           <div class="workshop-item-head">
-            <span>${pxImg(curDoc.icon, 18)} 机芯精调</span>
+            <span>${pxImg('spool', 18)} 织机淬炼 · 改件再选</span>
             <span class="price-pill">${pxImg('flower', 12)} ×2</span>
           </div>
-          <div class="workshop-item-desc">当前【${curDoc.name.split('·')[0]}】立即升至 Lv.${Math.min(3, world.doctrineTier + 1)}</div>
-          <button type="button" class="oak-btn sm" id="btn-ws-doctrine" ${canDocUp ? '' : 'disabled'}>
-            ${world.doctrineTier >= 3 ? '已满级 Lv.3' : world.driedFlowers < 2 ? '还差 ' + (2 - world.driedFlowers) + ' 朵' : '消耗淬炼 (+1 Lv)'}
+          <div class="workshop-item-desc">本夜立刻额外获得 +1 次编织改件 3 选 1（自由拼装加速成型！）</div>
+          <button type="button" class="oak-btn sm" id="btn-ws-extra-relic" ${canExtraRelic ? '' : 'disabled'}>
+            ${world.relics.size >= 12 ? '改件已集齐' : world.driedFlowers < 2 ? '还差 ' + (2 - world.driedFlowers) + ' 朵' : '追加 1 次 3 选 1'}
           </button>
         </div>
 
@@ -209,7 +245,9 @@ export function buildModalHtml(
       </div>`;
 
     let bodyHtml = '';
-    if (draftTab === 'gift') {
+    if (draftTab === 'relics') {
+      bodyHtml = relicsBodyHtml;
+    } else if (draftTab === 'gift') {
       bodyHtml = `
         <div class="draft-memory-ribbon" id="draft-memory-ribbon">
           ${buildDraftPreviewRibbonContent(world, hoveredKeepsake)}
@@ -217,11 +255,9 @@ export function buildModalHtml(
         <div class="awaken-grid">
           ${
             giftCardsHtml ||
-            '<div class="empty-gift-note">全部 8 件信物均已赠出！可切换「重构机芯」或「干花工坊」，或直接整装出发。</div>'
+            '<div class="empty-gift-note">全部 8 件信物均已赠出！可在「编织改件」或「干花工坊」强化后直接出发。</div>'
           }
         </div>`;
-    } else if (draftTab === 'doctrine') {
-      bodyHtml = `<div class="doctrine-grid">${doctrineCardsHtml}</div>`;
     } else {
       bodyHtml = workshopHtml;
     }
@@ -236,8 +272,10 @@ export function buildModalHtml(
               <div class="campfire-quote">“${mask(world, comp.quoteSaved)}”</div>
             </div>
             <div class="draft-tabs">
+              <button type="button" class="draft-tab-btn ${draftTab === 'relics' ? 'active' : ''}" id="tab-draft-relics">
+                编织改件${world.draftRelicPicksLeft > 0 ? ` (${world.draftRelicPicksLeft})` : ' ✓'}
+              </button>
               <button type="button" class="draft-tab-btn ${draftTab === 'gift' ? 'active' : ''}" id="tab-draft-gift">赠出信物</button>
-              <button type="button" class="draft-tab-btn ${draftTab === 'doctrine' ? 'active' : ''}" id="tab-draft-doctrine">重构机芯</button>
               <button type="button" class="draft-tab-btn ${draftTab === 'workshop' ? 'active' : ''}" id="tab-draft-workshop">
                 ${pxImg('flower', 13)} 干花工坊 (${world.driedFlowers})
               </button>
@@ -247,7 +285,7 @@ export function buildModalHtml(
           <div class="campfire-body">${bodyHtml}</div>
 
           <div class="campfire-footer">
-            <span class="campfire-hint">提示：点击左上角护符可调整触发顺序 · 干花工坊购买不消耗本夜主选</span>
+            <span class="campfire-hint">已装配 ${world.relics.size} 枚改件 · 点击左上角护符可调序 · 选完改件后赠出信物或直接出发</span>
             <button type="button" class="oak-btn sm secondary" id="btn-leave-campfire">
               整装出发 ➔ 第 ${world.wave + 1} 夜
             </button>
@@ -319,8 +357,8 @@ export function buildModalHtml(
               <div class="stat-tile-lbl">驱散寒影</div>
             </div>
             <div class="stat-tile">
-              <div class="stat-tile-val">${win ? `${world.giftedHistory.length} 件` : `${world.driedFlowers} 朵`}</div>
-              <div class="stat-tile-lbl">${win ? '倾心赠出' : '携行干花'}</div>
+              <div class="stat-tile-val">${win ? `${world.giftedHistory.length} 件` : `${world.relics.size} 枚`}</div>
+              <div class="stat-tile-lbl">${win ? '倾心赠出' : '编织改件'}</div>
             </div>
             <div class="stat-tile">
               <div class="stat-tile-val">${world.maxSingleLoopDamage.toLocaleString()}</div>
@@ -336,7 +374,7 @@ export function buildModalHtml(
             ${
               win
                 ? `<b>破晓手记：</b>${buildPersonalMemorySentence(world)}`
-                : '<b>检修手记：</b>轻跃无敌帧可劈碎裁缝蛛的冰丝墙；篝火干花工坊可兑换热可可回血、伙伴升星与永久心灯扩容！'
+                : '<b>检修手记：</b>绕柱/顺风/借火命中敌人可触发限时【织绒护盾】抵挡掉血；过关优先搭配【编织改件】与感官赠礼激发双元素共鸣！'
             }
           </div>
 
@@ -349,7 +387,7 @@ export function buildModalHtml(
             <button class="oak-btn primary" id="btn-retry-same">
               ${win ? '再织一程雪夜' : '重新点亮心灯'}
             </button>
-            <button class="oak-btn" id="btn-back-title">回到雪夜路牌</button>
+            <button class="oak-btn" id="btn-back-title">切换红毛线武器</button>
           </div>
         </div>
       </div>`;

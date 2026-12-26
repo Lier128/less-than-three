@@ -3,7 +3,8 @@ import { maskTextWithLovePreserved } from '../data/roguelikeData';
 import { createEnemyFromSpec, spawnMiniBoss } from './enemyBehaviors';
 import { enterFinaleUninstallRitual } from './finaleDirector';
 import { GameWorld } from './gameWorld';
-import { applyDamageToEnemy, resolveClosedLoop, resolveIronFistStrike } from './loopResolver';
+import { applyDamageToEnemy, resolveClosedLoop } from './loopResolver';
+import { fireShuttleNeedle, recallShuttleNeedles } from './weaponActions';
 
 describe('v4.0 Multi-stage arenas, limited tactical campfire, and balanced Wave 1', () => {
   it('loads distinct stages across waves with terrain pillars, wind zones, and mini-boss configs', () => {
@@ -81,34 +82,169 @@ describe('v4.0 Multi-stage arenas, limited tactical campfire, and balanced Wave 
   });
 });
 
-describe('v4.0 Combinatorial Skill Tree & Iron Fist (No-Scarf Melee) Doctrine', () => {
-  it('allows abandoning the red scarf with Iron Fist melee and still triggers keepsake/companion synergy', () => {
+describe('v4.6 Hades Red-Yarn 3 Weapons, Terrain Yarn Shield, Emergent Relics & Anti-Inflation Math', () => {
+  it('enforces Taut-Fist (taut_fist) skating tension -> lunge heavy slam with NO auto-punch', () => {
     const world = new GameWorld();
-    world.startNewRun(false);
-    world.selectOrUpgradeDoctrine('iron_fist');
+    world.startNewRun(false, 'taut_fist');
 
+    expect(world.weapon).toBe('taut_fist');
     expect(world.usesScarf).toBe(false);
     expect(world.trail.length).toBe(0);
-    expect(world.isChargeDashUnlocked).toBe(true);
 
-    // 混搭：给女画师装上煤油灯，验证铁拳震地拳能跨流派触发灼烧 + 彩墨！
-    world.giftKeepsakeToCompanion('painter', 'lantern');
-    const rhino = createEnemyFromSpec(901, 'frost_rhino', world.player.x + 48, world.player.y, 1, 1);
+    // 无自动出拳：怪贴脸运行若干帧不会自动扣血！
+    const rhino = createEnemyFromSpec(901, 'frost_rhino', world.player.x + 56, world.player.y, 1, 1);
     world.enemies = [rhino];
-    expect(rhino.armorShells).toBe(2);
+    const hpBefore = rhino.hp;
+    world.invulnTimer = 2.0;
+    for (let i = 0; i < 20; i++) world.update(0.04);
+    expect(rhino.hp).toBe(hpBefore);
 
-    // 重拳震地击中重犀：同时触发彩墨标记 + 灼烧 + 多层破冰甲！
-    resolveIronFistStrike(world, true, false);
+    // 低张力左键：只出刮痧快拳（不破厚甲、不触发伙伴大结算！）
+    world.yarnTension = 10;
+    world.mousePos = { x: rhino.x, y: rhino.y };
+    world.giftKeepsakeToCompanion('painter', 'lantern');
+    world.triggerTautFistPrimary();
+    expect(rhino.armorShells).toBe(2);
+    expect(world.paintedZones.length).toBe(0);
+
+    // 空格冲刺攒张力 -> 满张力向光标突进重砸（触发 0.85× 协同结算 + 破甲 + 彩墨灼烧 + 救旅人）
+    world.yarnTension = 80;
+    world.fistAttackCd = 0;
+    const v = world.villagers[0];
+    v.x = rhino.x + 15;
+    v.y = rhino.y;
+    const oldX = world.player.x;
+    world.triggerTautFistPrimary();
+    expect(world.player.x).toBeGreaterThan(oldX); // 向前突进
+    expect(world.yarnTension).toBe(0); // 消耗张力
     expect(rhino.paintMarked).toBe(true);
     expect(rhino.burnTimer).toBeGreaterThan(0);
     expect(rhino.armorShells).toBe(0);
-
-    // 验证铁拳也能直接破冰救旅人
-    const v = world.villagers[0];
-    v.x = world.player.x + 55;
-    v.y = world.player.y;
-    resolveIronFistStrike(world, false, false);
     expect(v.saved).toBe(true);
+  });
+
+  it('fires tethered Shuttle Needles (shuttle_needle) and slices enemies with armor-rip on Yank Recall', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'shuttle_needle');
+    const rhino = createEnemyFromSpec(902, 'frost_rhino', world.player.x + 140, world.player.y, 1, 1);
+    world.enemies = [rhino];
+    world.mousePos = { x: rhino.x + 30, y: rhino.y };
+
+    expect(fireShuttleNeedle(world)).toBe(true);
+    expect(world.tetheredNeedles.length).toBe(1);
+
+    // 推进飞行穿过并钉扎在重犀身上
+    for (let i = 0; i < 12; i++) world.update(0.03);
+    expect(world.tetheredNeedles[0].pinnedEnemyId).toBe(rhino.id);
+    expect(rhino.armorShells).toBe(2); // 单针穿透不直接碎甲
+
+    // 猛扯收线：拔针额外破甲 + 0.75× 协同爆发！
+    expect(recallShuttleNeedles(world, false)).toBe(true);
+    expect(world.tetheredNeedles.length).toBe(0);
+    expect(rhino.armorShells).toBe(0);
+    expect(world.threadSlashes.length).toBeGreaterThan(0);
+  });
+
+  it('grants timed 1-layer Terrain Yarn Shield ONLY when terrain-boosted loop hits >=1 enemy, absorbing 1 hit', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    world.beginWave(2); // pine_forest (4 pillars)
+    const pillar = world.stage.pillars[0];
+    world.enemies = [];
+
+    const emptyPillarLoop = {
+      polygon: [
+        { x: pillar.x - 65, y: pillar.y - 65 },
+        { x: pillar.x + 65, y: pillar.y - 65 },
+        { x: pillar.x + 65, y: pillar.y + 65 },
+        { x: pillar.x - 65, y: pillar.y + 65 },
+      ],
+      intersection: { x: pillar.x - 65, y: pillar.y - 65 },
+      cutIndex: 0,
+      area: 16900,
+      perimeter: 520,
+      centroid: { x: pillar.x, y: pillar.y },
+    };
+
+    // 绕空柱（0 敌人）：绝不白嫖护盾！
+    resolveClosedLoop(world, emptyPillarLoop, false);
+    expect(world.yarnShieldTimer).toBe(0);
+
+    // 绕柱且圈内命中敌人 + 敌方弹幕：获得 4.5s 护盾（6s 冷却）且清空圈内弹幕！
+    const foe = createEnemyFromSpec(903, 'slime', pillar.x + 28, pillar.y, 1, 1);
+    world.enemies = [foe];
+    world.enemyProjectiles.push({
+      x: pillar.x - 20,
+      y: pillar.y,
+      vx: 100,
+      vy: 0,
+      radius: 7,
+      color: '#90e0ef',
+      life: 2,
+    });
+    resolveClosedLoop(world, emptyPillarLoop, false);
+    expect(world.yarnShieldTimer).toBeCloseTo(4.5, 1);
+    expect(world.yarnShieldCd).toBeCloseTo(6.0, 1);
+    expect(world.enemyProjectiles.length).toBe(0);
+
+    // 持有护盾受击：不扣心，护盾归零！
+    const heartsBefore = world.hearts;
+    world.damagePlayerHeart();
+    expect(world.hearts).toBe(heartsBefore);
+    expect(world.yarnShieldTimer).toBe(0);
+  });
+
+  it('emerges builds via 3-choice campfire relics + Hidden Duo Resonances and caps endgame burst inflation', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    world.waveTimer = 0.01;
+    world.enemies = [];
+    world.update(0.04);
+
+    expect(world.phase).toBe('draft');
+    expect(world.draftRelicChoices.length).toBe(3);
+    expect(world.draftRelicPicksLeft).toBe(1);
+
+    // 拾取 1 枚改件 + 凑齐火+彩墨自动点亮隐藏共鸣【霓虹烈焰】
+    const firstChoice = world.draftRelicChoices[0];
+    expect(world.selectWeaveRelic(firstChoice)).toBe(true);
+    expect(world.draftRelicPicksLeft).toBe(0);
+
+    world.giftKeepsakeToCompanion('painter', 'lantern');
+    expect(world.activeDuos).toContain('neon_blaze');
+
+    // 防数值崩坏校验：堆满 5 位 3★ 伙伴 + 5 件信物 + 连击，单次爆发仍在健康可控上限（< 900），绝不爆炸至数千！
+    world.beginWave(5);
+    world.giftKeepsakeToCompanion('match_girl', 'palette');
+    world.giftKeepsakeToCompanion('shiba', 'diary');
+    world.giftKeepsakeToCompanion('forester', 'map');
+    world.giftKeepsakeToCompanion('diviner', 'pen');
+    for (const k of world.knots) k.stars = 3;
+    world.comboCount = 6;
+    world.comboTimer = 3;
+
+    const dummy = createEnemyFromSpec(990, 'fire_eater_yeti', 640, 360, 1, 1);
+    dummy.armorShells = 0;
+    world.enemies = [dummy];
+    resolveClosedLoop(
+      world,
+      {
+        polygon: [
+          { x: 580, y: 310 },
+          { x: 700, y: 310 },
+          { x: 700, y: 410 },
+          { x: 580, y: 410 },
+        ],
+        intersection: { x: 580, y: 310 },
+        cutIndex: 0,
+        area: 12000,
+        perimeter: 440,
+        centroid: { x: 640, y: 360 },
+      },
+      false
+    );
+    expect(world.maxSingleLoopDamage).toBeGreaterThan(150);
+    expect(world.maxSingleLoopDamage).toBeLessThan(850);
   });
 });
 
@@ -179,9 +315,8 @@ describe('v4.0 Robot Identity, Pen Easter Egg & 3-Act Interactive Finale', () =>
 
   it('plays full interactive Finale: P2 hold-to-uninstall <3 core -> 2s silence -> P3 sense return -> player weaves heart -> victory', () => {
     const world = new GameWorld();
-    world.startNewRun(true);
-    // 即使战斗期选了弃线铁拳流，终局 P2/P3 也会抽出机舱最后红围巾！
-    world.selectOrUpgradeDoctrine('iron_fist');
+    // 即使开局选了绷弦红拳，终局 P2/P3 也会展开最后红围巾绕她织心！
+    world.startNewRun(true, 'taut_fist');
     world.giftKeepsakeToCompanion('match_girl', 'lantern');
     world.giftKeepsakeToCompanion('painter', 'palette');
 
@@ -268,11 +403,12 @@ describe('v4.5 Dried Flower Workshop, Escalating Difficulty, Stage Hazards & Ene
     expect(world.hearts).toBe(3);
     expect(world.driedFlowers).toBe(1);
 
-    // 2) 机芯淬炼：不足 2 朵失败，补足后扣 2 朵升级至 Lv.2
-    expect(world.spendFlowerUpgradeDoctrine()).toBe(false);
+    // 2) 织机淬炼追加改件 3 选 1：不足 2 朵失败，补足后扣 2 朵增加 +1 次改件拾取
+    expect(world.spendFlowerExtraRelic()).toBe(false);
     world.driedFlowers = 2;
-    expect(world.spendFlowerUpgradeDoctrine()).toBe(true);
-    expect(world.doctrineTier).toBe(2);
+    expect(world.spendFlowerExtraRelic()).toBe(true);
+    expect(world.draftRelicPicksLeft).toBe(1);
+    expect(world.draftRelicChoices.length).toBe(3);
     expect(world.driedFlowers).toBe(0);
 
     // 3) 伙伴升星与心灯扩容：真实扣费校验

@@ -6,16 +6,15 @@ import { KeepsakeId } from '../types';
 import {
   LoopWorldContext,
   addPopup,
-  addSparkStacks,
   applyBurn,
   applyDamageToEnemy,
   fireCrossStarBeam,
   fireHomingBolts,
   pushShockwave,
   resolveClosedLoop,
-  resolveIronFistStrike,
   spawnParticles,
 } from './loopResolver';
+import { recallShuttleNeedles, resolveTautFistHeavySlam, updateShuttleNeedles } from './weaponActions';
 
 export interface SkillHost extends LoopWorldContext {
   activeCds: Record<KeepsakeId, number>;
@@ -24,16 +23,12 @@ export interface SkillHost extends LoopWorldContext {
   trail: { x: number; y: number }[];
   yarnBrokenTimer: number;
   usesScarf: boolean;
-  turretOrbitAngle: number;
-  turretFireCd: number;
-  ironFistCombo: number;
-  ironFistAutoCd: number;
   phase: string;
 }
 
 export function castBodyKeepsakeActive(host: SkillHost, id: KeepsakeId): boolean {
   if (host.phase !== 'playing' && host.phase !== 'finale_p1') return false;
-  if (id === 'pen') return castLightningCloseOrFlashPunch(host);
+  if (id === 'pen') return castLightningSpecial(host);
   if (!host.bodyKeepsakes.has(id) || host.activeCds[id] > 0) return false;
 
   const def = KEEPSAKE_MAP[id];
@@ -55,10 +50,10 @@ export function castBodyKeepsakeActive(host: SkillHost, id: KeepsakeId): boolean
         if (e.hp <= 0) continue;
         const d = dist(e, host.player);
         if (d < 210) {
-          applyBurn(e, 4.0, 26);
-          applyDamageToEnemy(host, e, 48, { armorPierce: 1, tag: 'burn' });
-          e.vx += ((e.x - host.player.x) / (d || 1)) * 270;
-          e.vy += ((e.y - host.player.y) / (d || 1)) * 270;
+          applyBurn(e, 4.0, 24);
+          applyDamageToEnemy(host, e, 44, { armorPierce: 1, tag: 'burn' });
+          e.vx += ((e.x - host.player.x) / (d || 1)) * 250;
+          e.vy += ((e.y - host.player.y) / (d || 1)) * 250;
         }
       }
       for (const v of host.villagers) {
@@ -82,7 +77,7 @@ export function castBodyKeepsakeActive(host: SkillHost, id: KeepsakeId): boolean
           e.frozenTimer = Math.max(e.frozenTimer, 1.0);
         }
       }
-      addPopup(host, host.player.x, host.player.y - 28, '[2] 彩墨印染 ×1.45', '#ff5d8f', 1.12);
+      addPopup(host, host.player.x, host.player.y - 28, '[2] 彩墨印染', '#ff5d8f', 1.12);
       break;
     case 'musicbox':
       host.ghostSpeedTimer = Math.max(host.ghostSpeedTimer, 2.2);
@@ -99,14 +94,14 @@ export function castBodyKeepsakeActive(host: SkillHost, id: KeepsakeId): boolean
       for (const e of host.enemies) {
         const d = dist(e, host.player);
         if (d < 200) {
-          e.vx += ((e.x - host.player.x) / (d || 1)) * 300;
-          e.vy += ((e.y - host.player.y) / (d || 1)) * 300;
+          e.vx += ((e.x - host.player.x) / (d || 1)) * 270;
+          e.vy += ((e.y - host.player.y) / (d || 1)) * 270;
         }
       }
       addPopup(host, host.player.x, host.player.y - 28, '[3] 音浪清弹疾行', '#ffd166', 1.12);
       break;
     case 'mirror':
-      fireHomingBolts(host, host.player, 8, 34, '#90e0ef', 1.0, { pierce: 1 });
+      fireHomingBolts(host, host.player, 6, 30, '#90e0ef', 1.0, { pierce: 1 });
       addPopup(host, host.player.x, host.player.y - 28, '[4] 破冰星芒齐射', '#90e0ef', 1.12);
       break;
     case 'watch':
@@ -127,20 +122,20 @@ export function castBodyKeepsakeActive(host: SkillHost, id: KeepsakeId): boolean
       addPopup(host, host.player.x, host.player.y - 28, '[5] 怀表凝时 2.4s', '#72efdd', 1.18);
       break;
     case 'diary':
-      host.tempLengthBonus = 220;
+      host.tempLengthBonus = 200;
       host.tempLengthTimer = 4.5;
       addPopup(
         host,
         host.player.x,
         host.player.y - 28,
-        host.usesScarf ? '[6] 纺锤超展 +220px' : '[6] 铁拳超展领域',
+        host.usesScarf ? '[6] 纺锤超展 +200px' : '[6] 红线超展领域',
         '#ffd166',
         1.15
       );
       break;
     case 'map': {
       const target = host.enemies[0] ?? host.player;
-      fireCrossStarBeam(host, target, 62);
+      fireCrossStarBeam(host, target, 54);
       addPopup(host, target.x, target.y - 28, '[7] 星轨十字雷罚', '#ffd166', 1.16);
       break;
     }
@@ -149,33 +144,34 @@ export function castBodyKeepsakeActive(host: SkillHost, id: KeepsakeId): boolean
   return true;
 }
 
-export function castLightningCloseOrFlashPunch(host: SkillHost): boolean {
+export function castLightningSpecial(host: SkillHost): boolean {
   const knotHasPen = host.knots.some((k) => k.keepsakeId === 'pen');
   const bodyHasPen = host.bodyKeepsakes.has('pen');
-  const freeVoltUnlock = host.doctrine === 'volt_cutter' && host.doctrineTier >= 2;
-  if (!knotHasPen && !bodyHasPen && !freeVoltUnlock) return false;
+  if (
+    host.weapon === 'shuttle_needle' &&
+    host.tetheredNeedles.length > 0 &&
+    ((!knotHasPen && !bodyHasPen) || host.activeCds.pen > 0)
+  ) {
+    return recallShuttleNeedles(host, false);
+  }
+  if (!knotHasPen && !bodyHasPen) return false;
   if (host.activeCds.pen > 0) return false;
 
-  const cd = knotHasPen ? 3.0 : freeVoltUnlock ? 4.2 : 6.0;
+  const cd = knotHasPen ? 3.2 : 6.0;
 
-  // 【铁拳燃芯】专属形态：[E] 化作闪现穿屏天穹雷拳！
-  if (!host.usesScarf) {
+  if (host.weapon === 'taut_fist') {
     host.activeCds.pen = cd;
     sound.playGadgetCast(8);
-    const startX = host.player.x;
-    const startY = host.player.y;
-    host.player.x = Math.max(125, Math.min(1155, host.player.x + Math.cos(host.playerAngle) * 210));
-    host.player.y = Math.max(125, Math.min(595, host.player.y + Math.sin(host.playerAngle) * 210));
-    host.lightningBolts.push({
-      x1: startX,
-      y1: startY,
-      x2: host.player.x,
-      y2: host.player.y,
-      color: '#00f5d4',
-      life: 0.28,
-      maxLife: 0.28,
-    });
-    resolveIronFistStrike(host, true, true);
+    resolveTautFistHeavySlam(host, true);
+    host.onHudDirty?.();
+    return true;
+  }
+
+  if (host.weapon === 'shuttle_needle') {
+    if (host.tetheredNeedles.length === 0) return false;
+    host.activeCds.pen = cd;
+    sound.playGadgetCast(8);
+    recallShuttleNeedles(host, true);
     host.onHudDirty?.();
     return true;
   }
@@ -200,29 +196,66 @@ export function castLightningCloseOrFlashPunch(host: SkillHost): boolean {
   return false;
 }
 
-/**
- * 更新自律发条浮游星体（clockwork_turret 流派）+ 铁拳近战自动节奏拳 + 八音盒自动副武
- */
-export function updateAutonomousDoctrines(host: SkillHost, dt: number): void {
+export function updateAutonomousSystems(host: SkillHost, dt: number): void {
   if (host.phase !== 'playing' && host.phase !== 'finale_p1') return;
 
-  // 1. 铁拳燃芯：自动节奏拳风（贴身无需狂点，点左键还能主动提前重击！）
-  if (!host.usesScarf) {
-    host.ironFistAutoCd -= dt;
-    const hasCloseTarget =
-      host.enemies.some((e) => e.hp > 0 && dist(e, host.player) < 118) ||
-      host.villagers.some((v) => !v.saved && !v.frozenLost && dist(v, host.player) < 105);
-    if (host.ironFistAutoCd <= 0 && hasCloseTarget) {
-      const interval = host.doctrineTier >= 2 ? 0.42 : 0.54;
-      host.ironFistAutoCd = interval;
-      host.ironFistCombo++;
-      const heavyEvery = host.doctrineTier >= 3 ? 2 : 3;
-      const isHeavy = host.ironFistCombo % heavyEvery === 0;
-      resolveIronFistStrike(host, isHeavy, false);
-    }
+  if (host.weapon === 'shuttle_needle') {
+    updateShuttleNeedles(host, dt);
   }
 
-  // 2. 八音盒觉醒副武（任意流派通用，含铁拳流！）
+  if (host.delayedEchoes.length > 0) {
+    const stillWaiting = [];
+    for (const ec of host.delayedEchoes) {
+      ec.timer -= dt;
+      if (ec.timer <= 0) {
+        pushShockwave(host, {
+          x: ec.x,
+          y: ec.y,
+          radius: 16,
+          maxRadius: ec.radius,
+          color: ec.color,
+          life: 0.36,
+          maxLife: 0.36,
+        });
+        for (const e of host.enemies) {
+          if (e.hp > 0 && dist(e, ec) <= ec.radius + e.radius) {
+            if (ec.isFire) applyBurn(e, 2.5, 20);
+            if (ec.applyPaint) e.paintMarked = true;
+            applyDamageToEnemy(host, e, ec.damage, {
+              armorPierce: 1,
+              tag: ec.isFire ? 'burn' : ec.applyPaint ? 'paint' : 'impact',
+            });
+          }
+        }
+        if (host.activeDuos.includes('domino_echo')) {
+          for (const z of host.paintedZones) {
+            if (!z.chainTriggered && z.alpha > 0.15 && dist(z.centroid, ec) < 210) {
+              z.chainTriggered = true;
+              pushShockwave(host, {
+                x: z.centroid.x,
+                y: z.centroid.y,
+                radius: 14,
+                maxRadius: 145,
+                color: '#c77dff',
+                life: 0.3,
+                maxLife: 0.3,
+              });
+              for (const foe of host.enemies) {
+                if (foe.hp > 0 && dist(foe, z.centroid) < 145) {
+                  applyDamageToEnemy(host, foe, Math.round(ec.damage * 0.72), { armorPierce: 1, tag: 'paint' });
+                }
+              }
+            }
+          }
+        }
+        addPopup(host, ec.x, ec.y - 16, `回响副震 ${ec.damage}`, ec.color, 0.96);
+      } else {
+        stillWaiting.push(ec);
+      }
+    }
+    host.delayedEchoes = stillWaiting;
+  }
+
   for (let idx = 0; idx < host.knots.length; idx++) {
     const knot = host.knots[idx];
     if (knot.pulseTimer > 0) knot.pulseTimer = Math.max(0, knot.pulseTimer - dt);
@@ -230,7 +263,7 @@ export function updateAutonomousDoctrines(host: SkillHost, dt: number): void {
 
     knot.autoFireCd -= dt;
     if (knot.autoFireCd <= 0 && host.enemies.length > 0) {
-      knot.autoFireCd = 0.8;
+      knot.autoFireCd = 1.15;
       knot.pulseTimer = 0.35;
       let pos = host.player;
       if (host.usesScarf && host.trail.length > 3) {
@@ -240,69 +273,26 @@ export function updateAutonomousDoctrines(host: SkillHost, dt: number): void {
         );
         pos = host.trail[anchorIdx] ?? host.player;
       }
-      fireHomingBolts(host, pos, 2 + knot.stars, 24 * knot.stars, '#ffd166', 0.25, {
+      fireHomingBolts(host, pos, 1 + knot.stars, Math.round(18 + knot.stars * 6), '#ffd166', 0.2, {
         sparkApply: true,
         pierce: 1,
       });
     }
   }
 
-  // 3. 【发条浮游·星阵弹幕】流派：伙伴星体绕身旋转、齐射元素弹、Lv2 切割挡弹！
-  if (host.doctrine === 'clockwork_turret') {
-    if (host.turretOverdriveTimer > 0) {
-      host.turretOverdriveTimer = Math.max(0, host.turretOverdriveTimer - dt);
-    }
-    const orbitSpeed = host.turretOverdriveTimer > 0 ? 4.8 : 2.6;
-    host.turretOrbitAngle += orbitSpeed * dt;
-    const starCount = Math.max(1, host.knots.length) + (host.doctrineTier >= 3 ? 2 : 0);
-    const orbitR = 62;
-
-    // Lv2+ 实体旋转切割：撞伤贴身怪 + 拦截冰锥弹幕！
-    if (host.doctrineTier >= 2) {
-      for (let i = 0; i < starCount; i++) {
-        const a = host.turretOrbitAngle + (i / starCount) * Math.PI * 2;
-        const sx = host.player.x + Math.cos(a) * orbitR;
-        const sy = host.player.y + Math.sin(a) * orbitR;
-        host.enemyProjectiles = host.enemyProjectiles.filter((ep) => dist(ep, { x: sx, y: sy }) > 22);
-        for (const e of host.enemies) {
-          if (e.hp > 0 && e.grazeCd <= 0 && dist(e, { x: sx, y: sy }) < e.radius + 14) {
-            e.grazeCd = 0.38;
-            applyDamageToEnemy(host, e, 22 + host.doctrineTier * 8, { armorPierce: 0, tag: 'spark' });
-            addSparkStacks(host, e, 1, 48);
-            spawnParticles(host, sx, sy, '#ffd166', 4, 95, 3.2);
-          }
-        }
-      }
-    }
-
-    host.turretFireCd -= dt;
-    const fireCd = host.turretOverdriveTimer > 0 ? 0.45 : 1.05;
-    if (host.turretFireCd <= 0 && host.enemies.length > 0) {
-      host.turretFireCd = fireCd;
-      const hasBurn = host.knots.some((k) => k.keepsakeId === 'lantern' || k.companionId === 'match_girl');
-      const hasPaint = host.knots.some((k) => k.keepsakeId === 'palette' || k.companionId === 'painter');
-      const hasChill = host.knots.some((k) => k.keepsakeId === 'mirror' || k.companionId === 'grandpa');
-
-      for (let i = 0; i < starCount; i++) {
-        const a = host.turretOrbitAngle + (i / starCount) * Math.PI * 2;
-        const pos = {
-          x: host.player.x + Math.cos(a) * orbitR,
-          y: host.player.y + Math.sin(a) * orbitR,
-        };
-        fireHomingBolts(
-          host,
-          pos,
-          1,
-          24 + host.doctrineTier * 10,
-          hasBurn ? '#ff8c42' : hasPaint ? '#ff5d8f' : '#ffd166',
-          hasChill ? 0.9 : 0.2,
-          {
-            burnSec: hasBurn ? 3.0 : undefined,
-            paintApply: hasPaint,
-            sparkApply: true,
-            pierce: host.doctrineTier >= 3 ? 2 : 1,
-          }
-        );
+  // 【发条伴星】改件：仅旋转并拦截贴身冰锥，齐射严格随玩家核心爆破同步触发！
+  if (host.relics.has('clockwork_stars')) {
+    host.turretOrbitAngle += 2.8 * dt;
+    const starCount = Math.max(1, host.knots.length);
+    const orbitR = 58;
+    for (let i = 0; i < starCount; i++) {
+      const a = host.turretOrbitAngle + (i / starCount) * Math.PI * 2;
+      const sx = host.player.x + Math.cos(a) * orbitR;
+      const sy = host.player.y + Math.sin(a) * orbitR;
+      const before = host.enemyProjectiles.length;
+      host.enemyProjectiles = host.enemyProjectiles.filter((ep) => dist(ep, { x: sx, y: sy }) > 22);
+      if (host.enemyProjectiles.length < before) {
+        spawnParticles(host, sx, sy, '#ffd166', 5, 95, 3.2);
       }
     }
   }

@@ -1,11 +1,13 @@
 import { sound } from '../audio/soundEngine';
+import { WEAPON_FORM_MAP, collectActiveSynergyTags } from '../data/buildTree';
 import { COMPANION_MAP } from '../data/roguelikeData';
 import { ClosedLoopResult, dist, pointInPolygon } from '../math/loopGeometry';
 import {
   BoundKnot,
-  BuildDoctrineId,
   CampfireProp,
   CompanionId,
+  DelayedEchoBurst,
+  DuoResonanceId,
   Enemy,
   EnemyProjectile,
   FlyingFlower,
@@ -22,9 +24,13 @@ import {
   ShockwaveRing,
   StageDef,
   SystemLogEntry,
+  TetheredNeedle,
+  ThreadSlashVfx,
   TrappedVillager,
   TutorialStep,
   Vec2,
+  WeaponFormId,
+  WeaveRelicId,
 } from '../types';
 
 export const CAPS = {
@@ -37,15 +43,25 @@ export const CAPS = {
   FLYING_THREADS: 32,
   MELEE_ARCS: 10,
   LIGHTNING_BOLTS: 12,
+  THREAD_SLASHES: 14,
 };
 
 export interface LoopWorldContext {
   player: Vec2;
   playerAngle: number;
   playerVel: Vec2;
+  mousePos: Vec2;
   stage: StageDef;
-  doctrine: BuildDoctrineId;
-  doctrineTier: number;
+  weapon: WeaponFormId;
+  relics: Set<WeaveRelicId>;
+  activeDuos: DuoResonanceId[];
+  yarnShieldTimer: number;
+  yarnShieldCd: number;
+  yarnTension: number;
+  tetheredNeedles: TetheredNeedle[];
+  threadSlashes: ThreadSlashVfx[];
+  delayedEchoes: DelayedEchoBurst[];
+  turretOrbitAngle: number;
   bodyKeepsakes: Set<KeepsakeId>;
   knots: BoundKnot[];
   enemies: Enemy[];
@@ -69,7 +85,7 @@ export interface LoopWorldContext {
   comboCount: number;
   comboTimer: number;
   ghostSpeedTimer: number;
-  turretOverdriveTimer: number;
+  dashTimer: number;
   dashCd: number;
   hitstopTimer: number;
   shakeMag: number;
@@ -126,9 +142,43 @@ export function pushLightningBolt(ctx: LoopWorldContext, bolt: LightningBoltVfx)
 }
 
 export function pushPaintedZone(ctx: LoopWorldContext, zone: PaintedLoopZone): void {
-  const maxZones = ctx.doctrine === 'prism_canvas' && ctx.doctrineTier >= 2 ? 7 : 5;
+  const maxZones = ctx.relics.has('prism_canvas') ? 7 : 5;
   while (ctx.paintedZones.length >= maxZones) ctx.paintedZones.shift();
   ctx.paintedZones.push(zone);
+}
+
+/**
+ * 地形/环境互动限时【织绒护盾】（Spec 006）：
+ * - 上限严格 1 层、默认持续 4.5s（圆规借力 6.0s）、冷却 6.0s（荆棘织铠 4.0s）
+ * - 仅在绕柱/顺风带/借篝火且至少命中 1 只敌人时触发，杜绝原地绕空柱无限刷盾！
+ */
+export function tryGrantTerrainYarnShield(world: LoopWorldContext, reasonLabel: string): boolean {
+  if (world.yarnShieldCd > 0) return false;
+  const duration = world.relics.has('pillar_compass') ? 6.0 : 4.5;
+  const cd = world.relics.has('thorn_weave') ? 4.0 : 6.0;
+  world.yarnShieldTimer = Math.max(world.yarnShieldTimer, duration);
+  world.yarnShieldCd = cd;
+  pushShockwave(world, {
+    x: world.player.x,
+    y: world.player.y,
+    radius: 14,
+    maxRadius: 72,
+    color: '#ffd166',
+    life: 0.34,
+    maxLife: 0.34,
+  });
+  spawnParticles(world, world.player.x, world.player.y, '#ffd166', 10, 140, 4.2);
+  addPopup(
+    world,
+    world.player.x,
+    world.player.y - 34,
+    `织绒护盾 (${duration.toFixed(1)}s)`,
+    '#ffd166',
+    1.04,
+    reasonLabel
+  );
+  world.onHudDirty?.();
+  return true;
 }
 
 export function addPopup(
@@ -228,32 +278,36 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
     addPopup(world, foe.x, foe.y - 16, '雪团分裂 ×3！', '#90e0ef', 0.92);
   }
 
-  // 焚焰锁链 Lv3：灼烧致死炸成烈焰新星传染灼烧并破甲
-  if (world.doctrine === 'ember_chain' && world.doctrineTier >= 3 && foe.burnTimer > 0) {
+  // 【寒霜编丝】改件：冰冻怪阵亡时炸裂 3 枚穿透寒冰碎刺！
+  if (world.relics.has('frost_braid') && foe.frozenTimer > 0) {
+    fireHomingBolts(world, foe, 3, 28, '#72efdd', 0.85, { pierce: 1 });
+  }
+
+  // 【余烬线芯】改件：灼烧致死向周围 115px 传染灼烧余烬
+  if (world.relics.has('ember_thread') && foe.burnTimer > 0) {
     pushShockwave(world, {
       x: foe.x,
       y: foe.y,
-      radius: 12,
-      maxRadius: 125,
+      radius: 10,
+      maxRadius: 115,
       color: '#ff6b35',
-      life: 0.3,
-      maxLife: 0.3,
+      life: 0.28,
+      maxLife: 0.28,
     });
     for (const near of world.enemies) {
-      if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < 125) {
-        applyBurn(near, 4.0, 28);
-        if (near.armorShells > 0) near.armorShells--;
+      if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < 115) {
+        applyBurn(near, 3.5, 22);
       }
     }
   }
 
   // 彩墨易伤怪死亡或调色盘觉醒：彩墨连环尸爆溅射！
   const hasPaletteKnot = world.knots.some((k) => k.keepsakeId === 'palette');
-  if (foe.paintMarked && (hasPaletteKnot || world.doctrine === 'prism_canvas')) {
-    const splashDmg = hasPaletteKnot ? 58 : 38;
+  if (foe.paintMarked && (hasPaletteKnot || world.relics.has('prism_canvas'))) {
+    const splashDmg = hasPaletteKnot ? 48 : 34;
     spawnParticles(world, foe.x, foe.y, '#ff5d8f', 10, 180, 5);
     for (const near of world.enemies) {
-      if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < 112) {
+      if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < 110) {
         near.paintMarked = true;
         applyDamageToEnemy(world, near, splashDmg, { armorPierce: 0, tag: 'paint' });
       }
@@ -295,19 +349,19 @@ export function applyBurn(foe: Enemy, sec: number, dps: number): void {
 /**
  * 施加电弧层数：满 3 层自动触发【连锁高压落雷】，破 1 层冰甲并跳跃 2 只怪！
  */
-export function addSparkStacks(world: LoopWorldContext, foe: Enemy, stacks: number, baseDmg = 62): void {
+export function addSparkStacks(world: LoopWorldContext, foe: Enemy, stacks: number, baseDmg = 56): void {
   if (foe.hp <= 0) return;
   foe.sparkStacks += stacks;
   if (foe.sparkStacks < 3) return;
 
   foe.sparkStacks -= 3;
-  // 冰冻 + 电弧 → 【超导碎甲】额外破甲 + 增伤！
   const isSuperconduct = foe.frozenTimer > 0;
-  const boltDmg = isSuperconduct ? Math.round(baseDmg * 1.55) : baseDmg;
-  const pierce = isSuperconduct ? 2 : 1;
+  const hasSuperDuo = world.activeDuos.includes('superconduct_shatter');
+  const boltDmg = Math.round(baseDmg * (isSuperconduct ? (hasSuperDuo ? 1.45 : 1.3) : 1.0));
+  const pierce = isSuperconduct && hasSuperDuo ? 2 : 1;
 
-  if (world.doctrine === 'volt_cutter' && world.doctrineTier >= 2) {
-    world.dashCd = 0; // 刷新轻跃冷却！
+  if (world.relics.has('volt_spool')) {
+    world.dashCd = Math.max(0, world.dashCd * 0.5);
   }
 
   applyDamageToEnemy(world, foe, boltDmg, { armorPierce: pierce, tag: 'spark' });
@@ -321,14 +375,14 @@ export function addSparkStacks(world: LoopWorldContext, foe: Enemy, stacks: numb
     maxLife: 0.24,
   });
   if (isSuperconduct) {
-    addPopup(world, foe.x, foe.y - 26, '超导碎甲！', '#72efdd', 1.05);
+    addPopup(world, foe.x, foe.y - 26, hasSuperDuo ? '超导碎甲 ★' : '超导落雷！', '#72efdd', 1.05);
   }
 
-  // 连锁跳跃至 2 只附近敌人
+  const maxJumps = isSuperconduct && hasSuperDuo ? 3 : 2;
   const jumps = world.enemies
     .filter((other) => other.id !== foe.id && other.hp > 0 && dist(other, foe) < 210)
     .sort((a, b) => dist(a, foe) - dist(b, foe))
-    .slice(0, 2);
+    .slice(0, maxJumps);
   for (const j of jumps) {
     pushLightningBolt(world, {
       x1: foe.x,
@@ -339,18 +393,19 @@ export function addSparkStacks(world: LoopWorldContext, foe: Enemy, stacks: numb
       life: 0.22,
       maxLife: 0.22,
     });
-    applyDamageToEnemy(world, j, Math.round(boltDmg * 0.68), { armorPierce: 1, tag: 'spark' });
+    applyDamageToEnemy(world, j, Math.round(boltDmg * 0.65), { armorPierce: 1, tag: 'spark' });
   }
 }
 
 export interface DamageOpts {
-  armorPierce?: number; // 本次攻击最多打破几层冰甲（默认 1）
+  armorPierce?: number;
   bypassArmor?: boolean;
   tag?: 'burn' | 'paint' | 'chill' | 'spark' | 'impact' | 'loop';
+  skipThermalSplash?: boolean;
 }
 
 /**
- * 统一伤害与冰甲/元素反应结算：彻底终结“一圈秒重坦”，并放大元素混搭化学反应！
+ * 统一伤害、多段冰甲与【硬上限独立乘区 ≤ 1.50×】元素反应结算（杜绝数值崩坏）
  */
 export function applyDamageToEnemy(
   world: LoopWorldContext,
@@ -361,34 +416,53 @@ export function applyDamageToEnemy(
   if (foe.hp <= 0) return 0;
   let dmg = rawDamage;
 
-  // 霜铃歌者护盾减伤
   if (foe.shieldedTimer > 0) {
-    dmg *= 0.6;
-  }
-  // 彩墨易伤
-  if (foe.paintMarked) {
-    dmg *= 1.45;
-  }
-  // 小 Boss 虚弱易伤窗口
-  if (foe.vulnerableTimer > 0) {
-    dmg *= 1.8;
-  }
-  // 怀表/冰冻碎冰增伤
-  const hasWatchKnot = world.knots.some((k) => k.keepsakeId === 'watch');
-  if (foe.frozenTimer > 0 && (hasWatchKnot || opts.tag === 'impact')) {
-    dmg *= 1.45;
-  }
-  // 元素反应：热胀融裂（火打冰 或 冰打火）
-  if ((opts.tag === 'burn' && foe.frozenTimer > 0) || (opts.tag === 'chill' && foe.burnTimer > 0)) {
-    dmg *= 1.5;
-    spawnParticles(world, foe.x, foe.y, '#ff9f1c', 8, 160, 4.5);
-  }
-  // 元素反应：霓虹燃爆（火 + 彩墨）
-  if (opts.tag === 'burn' && foe.paintMarked) {
-    dmg *= 1.3;
+    dmg *= 0.62;
   }
 
-  // 多段厚冰甲判定（A 霜壳重犀、小 Boss 护甲）
+  // 独立乘区 ②：元素反应 / 易伤 / 虚弱（合并计算，严格硬封顶 1.50×！）
+  let reactionMult = 1.0;
+  if (foe.paintMarked) reactionMult += 0.24;
+  if (foe.vulnerableTimer > 0) reactionMult += 0.45;
+
+  const hasWatchKnot = world.knots.some((k) => k.keepsakeId === 'watch');
+  if ((foe.frozenTimer > 0 || (foe.stunTimer ?? 0) > 0) && (hasWatchKnot || opts.tag === 'impact')) {
+    reactionMult += 0.24;
+  }
+
+  const isThermal =
+    (opts.tag === 'burn' && foe.frozenTimer > 0) || (opts.tag === 'chill' && foe.burnTimer > 0);
+  if (isThermal) {
+    reactionMult += 0.28;
+    spawnParticles(world, foe.x, foe.y, '#ff9f1c', 7, 150, 4.2);
+    if (world.activeDuos.includes('thermal_shock') && !opts.skipThermalSplash) {
+      pushShockwave(world, {
+        x: foe.x,
+        y: foe.y,
+        radius: 14,
+        maxRadius: 125,
+        color: '#ffb703',
+        life: 0.3,
+        maxLife: 0.3,
+      });
+      for (const near of world.enemies) {
+        if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < 125) {
+          applyDamageToEnemy(world, near, Math.round(rawDamage * 0.35), {
+            armorPierce: 1,
+            tag: 'impact',
+            skipThermalSplash: true,
+          });
+        }
+      }
+    }
+  }
+
+  if (opts.tag === 'burn' && foe.paintMarked) {
+    reactionMult += world.activeDuos.includes('neon_blaze') ? 0.34 : 0.18;
+  }
+
+  dmg *= Math.min(1.5, reactionMult);
+
   const pierce = opts.armorPierce ?? 1;
   if (!opts.bypassArmor && foe.armorShells > 0) {
     if (pierce > 0) {
@@ -402,8 +476,7 @@ export function applyDamageToEnemy(
         addPopup(world, foe.x, foe.y - 22, `破甲！(剩${foe.armorShells}层)`, '#caf0f8', 0.9);
       }
     }
-    // 仍有冰甲保护时只透入 32% 伤害，防止数值溢出秒杀重甲
-    dmg *= foe.armorShells > 0 ? 0.32 : 0.72;
+    dmg *= foe.armorShells > 0 ? 0.34 : 0.74;
   }
 
   const finalDmg = Math.max(4, Math.round(dmg));
@@ -611,122 +684,161 @@ export function triggerCampfireTacticalBoost(
   return true;
 }
 
+export interface SynergyBurstOpts {
+  polygon: Vec2[];
+  centroid: Vec2;
+  area: number;
+  perimeter: number;
+  targets: Enemy[];
+  campfireBoosted: boolean;
+  pillarWrapped: boolean;
+  windBoosted: boolean;
+  isLightningCut: boolean;
+  burstKind: 'loop' | 'taut_slam' | 'shuttle_recall';
+  wallSlamCount?: number;
+  recalledNeedleCount?: number;
+}
+
 /**
- * 通用核心触发引擎：无论是「红线画圈」还是「铁拳燃芯·热核震地拳」，全部走同一套伙伴/信物/元素化学反应管线！
+ * 统一核心爆发结算器（Spec 006 防崩坏数学契约）：
+ * finalDamage = round(baseChips * additivePool * skillMult(<=1.35) * procCoeff)
+ * 其中 reactionMult(<=1.50) 在 applyDamageToEnemy 中独立封顶结算！
+ * - 织环绕圈：1.0× 满额触发系数 + 清弹幕 + 全圈状态传染 + 地形互动限时织绒护盾
+ * - 绷弦红拳突进重砸：0.85× 触发系数 + 撞柱眩晕破甲
+ * - 飞梭织针猛扯收线：0.75× 触发系数 + 拔针额外破甲
  */
-function executeSynergyBurst(
-  world: LoopWorldContext,
-  opts: {
-    polygon: Vec2[];
-    centroid: Vec2;
-    area: number;
-    perimeter: number;
-    targets: Enemy[];
-    campfireBoosted: boolean;
-    pillarWrapped: boolean;
-    isLightningCut: boolean;
-    isIronFistBurst: boolean;
-  }
-): void {
-  const { polygon, centroid, area, perimeter, targets, campfireBoosted, pillarWrapped } = opts;
+export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstOpts): void {
+  const { polygon, centroid, area, perimeter, targets, campfireBoosted, pillarWrapped, windBoosted } = opts;
   const enemyCount = targets.length;
+  const isLoop = opts.burstKind === 'loop';
+  const isSlam = opts.burstKind === 'taut_slam';
+  const isRecall = opts.burstKind === 'shuttle_recall';
 
   if (world.comboTimer > 0) world.comboCount++;
   else world.comboCount = 1;
   world.comboTimer = 3.4;
 
-  // 发条浮游流：每次合环/重拳触发 2.4s 浮游星体超频齐射！
-  if (world.doctrine === 'clockwork_turret') {
-    world.turretOverdriveTimer = Math.max(world.turretOverdriveTimer, 2.4);
+  // 地形/环境互动限时【织绒护盾】：严格要求命中至少 1 只敌人（绝不允许绕空柱无限刷盾！）
+  if (enemyCount >= 1) {
+    if (pillarWrapped) {
+      tryGrantTerrainYarnShield(world, '绕柱借力护盾');
+    } else if (windBoosted) {
+      tryGrantTerrainYarnShield(world, '顺风疾驰护盾');
+    } else if (campfireBoosted) {
+      tryGrantTerrainYarnShield(world, '借火御寒护盾');
+    }
   }
 
+  const procCoeff = WEAPON_FORM_MAP[world.weapon].procCoeff;
   const emptySlots = 8 - world.bodyKeepsakes.size;
-  let chips = 22 + enemyCount * 14 + world.grazeBonusChips + (campfireBoosted ? 38 : 0);
+
+  // 1. 基础底伤池（严格收敛）
+  let baseChips =
+    30 + Math.min(8, enemyCount) * 8 + Math.min(36, world.grazeBonusChips) + (campfireBoosted ? 24 : 0);
   world.grazeBonusChips = 0;
 
-  let mult = 1 + enemyCount * 0.18 + emptySlots * 0.28 + (world.comboCount - 1) * 0.22;
-  let armorPierce = 1;
-  let lingerDuration = world.doctrine === 'prism_canvas' ? 8.0 : campfireBoosted ? 4.4 : 2.6;
-  let isFireZone = campfireBoosted || world.doctrine === 'ember_chain';
-  let applyPaintToTargets = world.doctrine === 'prism_canvas';
-  let applyBurnToTargets = campfireBoosted || world.doctrine === 'ember_chain';
-  let applySparkCount = world.doctrine === 'volt_cutter' ? 2 : 0;
-  let painterAmplifyActive = false;
-  let bonusTagNote = '';
+  // 2. 唯一加算增伤池（伙伴/信物/星级/连击/拆件全并入加算，杜绝多乘区指数爆炸！）
+  let additiveBonus = emptySlots * 0.18 + Math.min(4, Math.max(0, world.comboCount - 1)) * 0.10;
+  if (world.relics.has('harmonic_tether')) {
+    additiveBonus += collectActiveSynergyTags(world.knots, world.relics).size * 0.14;
+  }
+  if (isRecall && world.relics.has('barbed_recall')) {
+    additiveBonus += 0.22;
+  }
 
-  // 大小圈力学差异化反馈！
-  if (!opts.isIronFistBurst) {
+  let armorPierce = isSlam ? 2 : 1;
+  let lingerDuration = world.relics.has('prism_canvas') ? 7.5 : campfireBoosted ? 4.4 : 2.8;
+  let isFireZone = campfireBoosted || world.relics.has('ember_thread') || world.activeDuos.includes('neon_blaze');
+  let applyPaintToTargets = world.relics.has('prism_canvas');
+  let applyBurnToTargets = campfireBoosted || world.relics.has('ember_thread');
+  let applyChillToTargets = world.relics.has('frost_braid');
+  let applySparkCount = world.relics.has('volt_spool') ? 1 : 0;
+  let painterAmplifyActive = false;
+  let bonusTagNote = isSlam ? '绷弦重砸' : isRecall ? `扯线收割 ×${opts.recalledNeedleCount ?? 1}` : '';
+
+  // 3. 独立乘区 ①：操作 / 几何奖赏（严格硬封顶 1.35×！）
+  let skillMult = 1.0;
+  if (isLoop) {
     if (perimeter > 0 && perimeter < 340) {
-      mult *= world.doctrine === 'weaver' ? 1.38 : 1.24;
+      skillMult *= 1.22;
       armorPierce += 1;
       bonusTagNote = '精巧快切破甲';
     } else if (perimeter > 680) {
-      // 广域大圈额外牵引边缘敌人向圈内微拢
       for (const e of world.enemies) {
-        if (e.hp > 0 && dist(e, centroid) < 260) {
-          e.vx += (centroid.x - e.x) * 1.1;
-          e.vy += (centroid.y - e.y) * 1.1;
+        if (e.hp > 0 && dist(e, centroid) < 275) {
+          e.vx += (centroid.x - e.x) * 1.15;
+          e.vy += (centroid.y - e.y) * 1.15;
         }
       }
       bonusTagNote = '广域聚束';
     }
-  } else {
-    armorPierce += 1;
-    bonusTagNote = '热核震地拳';
   }
-
   if (pillarWrapped) {
-    mult *= 1.25;
-    bonusTagNote = bonusTagNote ? `${bonusTagNote}·绕柱+25%` : '绕柱借力 +25%';
+    const hasCompass = world.relics.has('pillar_compass');
+    skillMult *= hasCompass ? 1.28 : 1.18;
+    if (hasCompass) world.dashCd = 0;
+    bonusTagNote = bonusTagNote ? `${bonusTagNote}·绕柱借力` : '绕柱借力';
   }
-
+  if (windBoosted && isLoop) {
+    skillMult *= 1.12;
+    bonusTagNote = bonusTagNote ? `${bonusTagNote}·顺风成环` : '顺风成环';
+  }
+  if (opts.wallSlamCount && opts.wallSlamCount > 0) {
+    skillMult *= 1.22;
+    bonusTagNote = '绷弦撞柱重砸';
+  }
   if (opts.isLightningCut) {
     const hasPenAwakened = world.knots.some((k) => k.keepsakeId === 'pen');
-    mult *= hasPenAwakened ? 1.65 : 1.32;
+    skillMult *= hasPenAwakened ? 1.28 : 1.18;
     applySparkCount += hasPenAwakened ? 2 : 1;
     armorPierce += 1;
   }
-  if (campfireBoosted) mult *= 1.35;
+  if (campfireBoosted) skillMult *= 1.14;
+  skillMult = Math.min(1.35, skillMult);
 
-  // 彩墨画布流：检测是否触碰旧画布 → 连锁二次爆炸（Lv3 多米诺传导）！
+  // 【叠影画布】改件 / 调色盘：新爆破触及旧画布 → 连锁二次爆炸！
   const overlappingZones = world.paintedZones.filter(
-    (z) => z.alpha > 0.12 && dist(z.centroid, centroid) < 210
+    (z) => z.alpha > 0.14 && dist(z.centroid, centroid) < 210
   );
-  if (overlappingZones.length > 0 && (world.doctrine === 'prism_canvas' || world.knots.some((k) => k.keepsakeId === 'palette'))) {
-    const chainBonus = world.doctrine === 'prism_canvas' && world.doctrineTier >= 2 ? 0.35 : 0.22;
-    mult *= 1 + Math.min(3, overlappingZones.length) * chainBonus;
+  if (
+    overlappingZones.length > 0 &&
+    (world.relics.has('prism_canvas') || world.knots.some((k) => k.keepsakeId === 'palette'))
+  ) {
+    const chainRate = world.activeDuos.includes('domino_echo') ? 0.28 : 0.2;
+    additiveBonus += Math.min(3, overlappingZones.length) * chainRate;
     for (let zi = 0; zi < overlappingZones.length; zi++) {
       const z = overlappingZones[zi];
+      z.chainTriggered = true;
       pushShockwave(world, {
         x: z.centroid.x,
         y: z.centroid.y,
         radius: 16,
-        maxRadius: 165,
-        color: z.isFireZone ? '#ff6b35' : '#e056fd',
+        maxRadius: 160,
+        color: z.isFireZone || world.activeDuos.includes('neon_blaze') ? '#ff6b35' : '#e056fd',
         life: 0.34,
         maxLife: 0.34,
       });
-      const chainDmg = Math.round((46 + chips * 0.55) * (1 + zi * chainBonus));
+      const chainDmg = Math.round((38 + baseChips * 0.42) * (1 + zi * 0.18) * procCoeff);
       for (const foe of world.enemies) {
-        if (foe.hp > 0 && dist(foe, z.centroid) < 165) {
+        if (foe.hp > 0 && dist(foe, z.centroid) < 160) {
           foe.paintMarked = true;
-          if (isFireZone) applyBurn(foe, 3.5, 24);
+          if (isFireZone || world.activeDuos.includes('neon_blaze')) applyBurn(foe, 3.2, 22);
           applyDamageToEnemy(world, foe, chainDmg, { armorPierce: 1, tag: isFireZone ? 'burn' : 'paint' });
         }
       }
-      addPopup(world, z.centroid.x, z.centroid.y - 18, `画布连爆 ${chainDmg}!`, '#e056fd', 1.05);
+      addPopup(world, z.centroid.x, z.centroid.y - 18, `画布连爆 ${chainDmg}`, '#e056fd', 1.02);
     }
   }
 
-  // 依次触发 1▸5 号护符（信物觉醒 + 伙伴效果）
+  // 依次触发 1▸5 号同行伙伴（全并入加算池 + 机制特效，彻底终结指数膨胀！）
   for (let idx = 0; idx < world.knots.length; idx++) {
     const knot = world.knots[idx];
     knot.pulseTimer = 0.6 + idx * 0.08;
-    const starBonus = 1 + (knot.stars - 1) * 0.35;
+    const starBonus = 1 + (knot.stars - 1) * 0.25;
 
     let effectiveCompanion: CompanionId = knot.companionId;
     if (knot.companionId === 'diviner') {
-      armorPierce += 1; // 占卜师额外破甲
+      armorPierce += 1;
       for (let prev = idx - 1; prev >= 0; prev--) {
         if (world.knots[prev].companionId !== 'diviner') {
           effectiveCompanion = world.knots[prev].companionId;
@@ -743,14 +855,14 @@ function executeSynergyBurst(
         armorPierce += 1;
         break;
       case 'palette':
-        mult *= 1.55;
+        additiveBonus += 0.24;
         applyPaintToTargets = true;
         break;
       case 'diary':
-        mult *= Math.min(2.0, 1.32 + (area / 140000) * 0.68);
+        additiveBonus += Math.min(0.42, 0.18 + (area / 160000) * 0.24);
         break;
       case 'mirror':
-        fireHomingBolts(world, centroid, 8, Math.round(28 * starBonus), '#90e0ef', 1.1, {
+        fireHomingBolts(world, centroid, 6, Math.round(22 * starBonus * procCoeff), '#90e0ef', 1.0, {
           pierce: 1,
         });
         break;
@@ -759,154 +871,183 @@ function executeSynergyBurst(
           x: centroid.x,
           y: centroid.y,
           radius: 20,
-          maxRadius: 340,
+          maxRadius: 320,
           color: '#72efdd',
           life: 0.36,
           maxLife: 0.36,
         });
         for (const foe of world.enemies) {
-          foe.frozenTimer = Math.max(foe.frozenTimer, 1.2 * starBonus);
+          foe.frozenTimer = Math.max(foe.frozenTimer, 1.15 * starBonus);
         }
         break;
       case 'map':
-        fireCrossStarBeam(world, centroid, Math.round(48 * starBonus));
+        fireCrossStarBeam(world, centroid, Math.round(38 * starBonus * procCoeff));
         applySparkCount += 1;
         break;
     }
 
-    const painterBoost = painterAmplifyActive ? 1.55 : 1.0;
+    const painterAddBoost = painterAmplifyActive ? 1.3 : 1.0;
     switch (effectiveCompanion) {
       case 'painter':
         painterAmplifyActive = true;
         lingerDuration = Math.max(lingerDuration, 5.4);
         applyPaintToTargets = true;
-        mult *= 1.25 * starBonus;
+        additiveBonus += 0.16 * starBonus;
         break;
       case 'match_girl':
         isFireZone = true;
         applyBurnToTargets = true;
-        chips += Math.round(55 * starBonus * painterBoost);
+        baseChips += Math.round(28 * starBonus * painterAddBoost);
         armorPierce += 1;
         break;
       case 'shiba':
-        mult *= (1.35 + enemyCount * 0.16) * starBonus * (painterAmplifyActive ? 1.15 : 1);
+        additiveBonus += (0.18 + Math.min(5, enemyCount) * 0.05) * starBonus * painterAddBoost;
         for (const e of world.enemies) {
           if (e.hp > 0 && dist(e, centroid) < 250) {
-            e.vx += (centroid.x - e.x) * 2.5;
-            e.vy += (centroid.y - e.y) * 2.5;
+            e.vx += (centroid.x - e.x) * 2.4;
+            e.vy += (centroid.y - e.y) * 2.4;
           }
         }
         break;
       case 'grandpa':
-        chips += Math.round(32 * starBonus);
-        // 清除附近敌方冰锥弹幕并大范围冰封！
-        world.enemyProjectiles = world.enemyProjectiles.filter((ep) => dist(ep, centroid) > 250);
+        baseChips += Math.round(20 * starBonus);
+        world.enemyProjectiles = world.enemyProjectiles.filter((ep) => dist(ep, centroid) > 240);
         for (const e of world.enemies) {
-          if (e.hp > 0 && dist(e, centroid) < 275) {
-            e.frozenTimer = Math.max(e.frozenTimer, 1.8 * starBonus);
+          if (e.hp > 0 && dist(e, centroid) < 265) {
+            e.frozenTimer = Math.max(e.frozenTimer, 1.6 * starBonus);
           }
         }
         break;
       case 'postman':
-        world.ghostSpeedTimer = Math.max(world.ghostSpeedTimer, 1.8 * starBonus);
+        world.ghostSpeedTimer = Math.max(world.ghostSpeedTimer, 1.6 * starBonus);
         applySparkCount += 1;
-        mult *= 1.32 * starBonus;
+        additiveBonus += 0.16 * starBonus;
         break;
       case 'forester':
         armorPierce += 1;
-        mult *= (opts.isIronFistBurst ? 1.4 : 1.28) * starBonus * (painterAmplifyActive ? 1.15 : 1);
+        additiveBonus += 0.18 * starBonus * painterAddBoost;
         break;
       case 'sculptor':
       case 'diviner':
-        mult *= 1.32 * starBonus * (painterAmplifyActive ? 1.15 : 1);
+        additiveBonus += 0.18 * starBonus * painterAddBoost;
         break;
     }
   }
 
-  // 焚焰锁链 Lv2：合环路过熄灭灰烬篝火可强行复燃 1 次！
-  if (world.doctrine === 'ember_chain' && world.doctrineTier >= 2) {
+  // 【余灰复燃】改件：爆破路过熄灭灰烬篝火强行复燃 +1 薪！
+  if (world.relics.has('campfire_rekindle')) {
     for (const c of world.campfires) {
-      if (c.extinguished && dist(c, centroid) < 190) {
+      if (c.extinguished && dist(c, centroid) < 195) {
         c.extinguished = false;
         c.usesLeft = 1;
         c.cooldown = 0;
-        addPopup(world, c.x, c.y - 26, '焚焰复燃灰烬！', '#ff6b35', 1.05);
+        addPopup(world, c.x, c.y - 26, '余灰复燃 +1 薪！', '#ff6b35', 1.05);
       }
     }
   }
 
-  const finalDamage = Math.max(22, Math.round(chips * mult));
+  // 【发条伴星】改件：不再 AFK 挂机，随每次玩家主动核心爆破同步齐射追踪元素星弹！
+  if (world.relics.has('clockwork_stars') && world.enemies.length > 0) {
+    const starCount = Math.max(1, world.knots.length);
+    const orbitR = 58;
+    const boltDmg = Math.round((24 + starCount * 4) * procCoeff);
+    for (let i = 0; i < starCount; i++) {
+      const a = world.turretOrbitAngle + (i / starCount) * Math.PI * 2;
+      const pos = {
+        x: world.player.x + Math.cos(a) * orbitR,
+        y: world.player.y + Math.sin(a) * orbitR,
+      };
+      fireHomingBolts(
+        world,
+        pos,
+        1,
+        boltDmg,
+        applyBurnToTargets ? '#ff8c42' : applyPaintToTargets ? '#ff5d8f' : '#ffd166',
+        applyChillToTargets ? 0.85 : 0.2,
+        {
+          burnSec: applyBurnToTargets ? 3.0 : undefined,
+          paintApply: applyPaintToTargets,
+          sparkApply: applySparkCount > 0,
+          pierce: 1,
+        }
+      );
+    }
+  }
+
+  const additivePool = 1 + Math.min(2.2, additiveBonus);
+  const finalDamage = Math.max(18, Math.round(baseChips * additivePool * skillMult * procCoeff));
   world.maxSingleLoopDamage = Math.max(world.maxSingleLoopDamage, finalDamage);
 
   let killCount = 0;
-  const tag: DamageOpts['tag'] = opts.isIronFistBurst
+  const tag: DamageOpts['tag'] = isSlam
     ? 'impact'
     : applyBurnToTargets
     ? 'burn'
     : applyPaintToTargets
     ? 'paint'
+    : applyChillToTargets
+    ? 'chill'
     : 'loop';
+
+  // 织环绕圈专属统治力：全圈元素状态传染（只要圈内 1 只怪带火/彩墨/冰冻，闭合瞬间染遍全圈！）
+  if (isLoop && targets.length >= 2) {
+    const spreadBurn = targets.some((e) => e.burnTimer > 0);
+    const spreadPaint = targets.some((e) => e.paintMarked);
+    const spreadChill = targets.some((e) => e.frozenTimer > 0);
+    if (spreadBurn || spreadPaint || spreadChill) {
+      for (const e of targets) {
+        if (spreadBurn) applyBurn(e, 3.0, 22);
+        if (spreadPaint) e.paintMarked = true;
+        if (spreadChill) e.frozenTimer = Math.max(e.frozenTimer, 1.0);
+      }
+    }
+  }
 
   for (const e of targets) {
     if (e.hp <= 0) continue;
     if (applyPaintToTargets) e.paintMarked = true;
+    if (applyChillToTargets) e.frozenTimer = Math.max(e.frozenTimer, 1.2);
 
-    // 焚焰锁链：引爆敌人身上已有的灼烧层数造成融爆！
     let extraBurnDetonate = 0;
-    if (world.doctrine === 'ember_chain' && e.burnTimer > 0) {
-      extraBurnDetonate = Math.round(e.burnTimer * e.burnDps * 1.45);
-      e.burnTimer = 0.5;
-      addPopup(world, e.x, e.y - 20, `灼烧融爆 +${extraBurnDetonate}`, '#ff6b35', 0.95);
+    if (world.relics.has('ember_thread') && e.burnTimer > 0) {
+      extraBurnDetonate = Math.min(120, Math.round(e.burnTimer * e.burnDps * 0.9 * procCoeff));
+      e.burnTimer = 0.6;
+      addPopup(world, e.x, e.y - 20, `余烬融爆 +${extraBurnDetonate}`, '#ff6b35', 0.92);
     }
     if (applyBurnToTargets) {
-      applyBurn(e, 4.2, 26 + world.doctrineTier * 8);
-    }
-
-    // 铁拳 Lv2：击中带异常状态的怪引爆元素重击！
-    let ironReactionMult = 1.0;
-    if (
-      opts.isIronFistBurst &&
-      world.doctrine === 'iron_fist' &&
-      world.doctrineTier >= 2 &&
-      (e.burnTimer > 0 || e.paintMarked || e.frozenTimer > 0)
-    ) {
-      ironReactionMult = 1.55;
+      applyBurn(e, 4.0, 24);
     }
 
     const beforeHp = e.hp;
-    applyDamageToEnemy(world, e, Math.round((finalDamage + extraBurnDetonate) * ironReactionMult), {
+    applyDamageToEnemy(world, e, finalDamage + extraBurnDetonate, {
       armorPierce,
       tag,
     });
 
     if (applySparkCount > 0 && e.hp > 0) {
-      addSparkStacks(world, e, applySparkCount, Math.round(finalDamage * 0.55));
+      addSparkStacks(world, e, applySparkCount, Math.round(finalDamage * 0.48));
     }
     if (beforeHp > 0 && e.hp <= 0) killCount++;
   }
 
-  // Weaver Lv2 延迟回响副环（简化为立刻补一记小范围二次破甲震波）
-  if (world.doctrine === 'weaver' && world.doctrineTier >= 2 && enemyCount > 0) {
-    pushShockwave(world, {
+  // 【回响双结】改件：0.55s 后于原地再爆发一次 42% 延迟副震 + 破甲！
+  if (world.relics.has('echo_knot') && enemyCount > 0) {
+    world.delayedEchoes.push({
       x: centroid.x,
       y: centroid.y,
-      radius: 18,
-      maxRadius: 150,
-      color: '#ff8fa3',
-      life: 0.42,
-      maxLife: 0.42,
+      radius: isSlam ? 150 : 140,
+      damage: Math.max(16, Math.round(finalDamage * 0.42)),
+      timer: 0.55,
+      color: '#c77dff',
+      isFire: isFireZone,
+      applyPaint: applyPaintToTargets,
     });
-    for (const e of targets) {
-      if (e.hp > 0) {
-        applyDamageToEnemy(world, e, Math.round(finalDamage * 0.38), { armorPierce: 1, tag: 'loop' });
-      }
-    }
   }
 
   if (killCount > 0 && world.tutorialStep === 0) world.tutorialStep = 1;
 
-  if (world.isFinale && (enemyCount > 0 || area > 22000 || opts.isIronFistBurst)) {
-    const bossHit = Math.min(240, Math.round(finalDamage * 0.34));
+  if (world.isFinale && (enemyCount > 0 || area > 22000 || isSlam || isRecall)) {
+    const bossHit = Math.min(180, Math.round(finalDamage * 0.36));
     world.bossHp = Math.max(10, world.bossHp - bossHit);
   }
 
@@ -921,9 +1062,9 @@ function executeSynergyBurst(
     alpha: 1.0,
   });
 
-  const isMega = finalDamage >= 260 || enemyCount >= 4 || campfireBoosted || opts.isIronFistBurst;
-  world.hitstopTimer = isMega ? 0.045 : 0.024;
-  world.shakeMag = Math.min(13, 3.8 + enemyCount * 1.0 + (campfireBoosted ? 2.5 : 0));
+  const isMega = finalDamage >= 200 || enemyCount >= 4 || campfireBoosted;
+  world.hitstopTimer = isMega ? 0.042 : 0.022;
+  world.shakeMag = Math.min(12, 3.6 + enemyCount * 0.9 + (campfireBoosted ? 2.2 : 0));
   sound.playLoopSnap(
     world.knots.length,
     isMega,
@@ -933,10 +1074,10 @@ function executeSynergyBurst(
     world,
     centroid.x,
     centroid.y,
-    isFireZone ? '#ff9f1c' : opts.isIronFistBurst ? '#ffd166' : '#ff5d8f',
-    isMega ? 22 : 12,
-    210,
-    5.2
+    isFireZone ? '#ff9f1c' : isRecall ? '#00f5d4' : isSlam ? '#ffd166' : '#ff5d8f',
+    isMega ? 20 : 12,
+    205,
+    5.0
   );
 
   addPopup(
@@ -945,8 +1086,8 @@ function executeSynergyBurst(
     centroid.y,
     `${finalDamage.toLocaleString()}!`,
     isMega ? '#ffd166' : '#fff3b0',
-    isMega ? 1.48 : 1.18,
-    `${bonusTagNote || `${Math.round(chips)} × ${mult.toFixed(1)}`}`
+    isMega ? 1.42 : 1.15,
+    bonusTagNote || `${Math.round(baseChips)} × ${(additivePool * skillMult * procCoeff).toFixed(2)}`
   );
 }
 
@@ -957,7 +1098,19 @@ export function resolveClosedLoop(
 ): void {
   const { polygon, centroid, area, perimeter } = loop;
 
-  // 1. 破冰救旅人
+  // 1. 织环绕圈专属统治力：闭合瞬间蒸发圈内（及中心近距）全部敌方冰锥弹幕！
+  const clearR = world.relics.has('shepherd_cord') ? 115 : 65;
+  const beforeBullets = world.enemyProjectiles.length;
+  world.enemyProjectiles = world.enemyProjectiles.filter(
+    (ep) => !pointInPolygon(ep, polygon) && dist(ep, centroid) > clearR
+  );
+  const clearedBullets = beforeBullets - world.enemyProjectiles.length;
+  if (clearedBullets > 0) {
+    spawnParticles(world, centroid.x, centroid.y, '#72efdd', 8, 150, 3.8);
+    addPopup(world, centroid.x, centroid.y - 34, `结界消弹 ×${clearedBullets}`, '#72efdd', 0.92);
+  }
+
+  // 2. 破冰救旅人
   let rescuedInThisLoop = 0;
   for (const v of world.villagers) {
     if (!v.saved && !v.frozenLost && pointInPolygon(v, polygon)) {
@@ -966,13 +1119,21 @@ export function resolveClosedLoop(
     }
   }
 
-  // 2. 筛选圈内敌人
+  // 3. 筛选圈内敌人
   const trappedEnemies = world.enemies.filter((e) => e.hp > 0 && pointInPolygon(e, polygon));
 
-  // 3. 检测是否绕柱合环（松林/古桥地形奖励！）
+  // 4. 检测地形互动：绕柱合环（松林/古桥） & 顺风带合环（暗裂冰湖/绝岭）
   const pillarWrapped = world.stage.pillars.some((p) => pointInPolygon(p, polygon));
+  const windBoosted = world.stage.windZones.some(
+    (wz) =>
+      (centroid.x >= wz.x && centroid.x <= wz.x + wz.w && centroid.y >= wz.y && centroid.y <= wz.y + wz.h) ||
+      (world.player.x >= wz.x &&
+        world.player.x <= wz.x + wz.w &&
+        world.player.y >= wz.y &&
+        world.player.y <= wz.y + wz.h)
+  );
 
-  // 4. 检测圈住【有余薪且就绪】的随机篝火（不再发射追踪秒杀弹！）
+  // 5. 检测圈住【有余薪且就绪】的随机篝火
   let campfireBoosted = false;
   for (const c of world.campfires) {
     if (!c.extinguished && c.cooldown <= 0 && c.usesLeft > 0 && pointInPolygon(c, polygon)) {
@@ -986,14 +1147,14 @@ export function resolveClosedLoop(
   }
   if (campfireBoosted && world.tutorialStep === 2) world.tutorialStep = 3;
 
-  // 若圈内空无目标且非终局
+  // 若圈内空无目标且非终局：不触发护盾（防原地绕空柱无限刷盾！）
   if (trappedEnemies.length === 0 && rescuedInThisLoop === 0 && !campfireBoosted && !world.isFinale) {
     pushPaintedZone(world, {
       id: world.nextEntityId++,
       polygon,
       centroid,
       createdAt: performance.now(),
-      duration: world.doctrine === 'prism_canvas' ? 6.0 : 1.0,
+      duration: world.relics.has('prism_canvas') ? 6.0 : 1.2,
       isFireZone: false,
       isFullColor: true,
       alpha: 0.65,
@@ -1011,150 +1172,8 @@ export function resolveClosedLoop(
     targets: trappedEnemies,
     campfireBoosted,
     pillarWrapped,
+    windBoosted,
     isLightningCut,
-    isIronFistBurst: false,
+    burstKind: 'loop',
   });
-}
-
-/**
- * 【铁拳燃芯·弃线近战流】轻/重拳挥击与 3 连热核震地拳！
- */
-export function resolveIronFistStrike(
-  world: LoopWorldContext,
-  isHeavyFinisher: boolean,
-  isFlashPunch = false
-): void {
-  const hasDiaryKnot = world.knots.some((k) => k.keepsakeId === 'diary');
-  const rangeMult = hasDiaryKnot ? 1.38 : 1.0;
-  const radius = (isHeavyFinisher ? 158 : 112) * rangeMult;
-  const arcSpan = isHeavyFinisher ? Math.PI * 2 : Math.PI * 0.85;
-  const ang = world.playerAngle;
-
-  if (world.meleeArcs.length >= CAPS.MELEE_ARCS) world.meleeArcs.shift();
-  world.meleeArcs.push({
-    x: world.player.x,
-    y: world.player.y,
-    angle: ang,
-    radius,
-    arcSpan,
-    color: isFlashPunch ? '#00f5d4' : isHeavyFinisher ? '#ff9f1c' : '#ffd166',
-    life: isHeavyFinisher ? 0.34 : 0.2,
-    maxLife: isHeavyFinisher ? 0.34 : 0.2,
-    isHeavy: isHeavyFinisher,
-  });
-
-  // Lv2 拳风或重拳击碎沿途敌方冰锥弹幕与冰丝封锁墙！
-  if (world.doctrineTier >= 2 || isHeavyFinisher) {
-    world.enemyProjectiles = world.enemyProjectiles.filter((ep) => dist(ep, world.player) > radius);
-    if (isHeavyFinisher && world.iceSilkWalls.length > 0) {
-      const before = world.iceSilkWalls.length;
-      world.iceSilkWalls = world.iceSilkWalls.filter((w) => {
-        const midX = (w.x1 + w.x2) * 0.5;
-        const midY = (w.y1 + w.y2) * 0.5;
-        return dist({ x: midX, y: midY }, world.player) > radius + 65;
-      });
-      if (world.iceSilkWalls.length < before) {
-        addPopup(world, world.player.x, world.player.y - 34, '铁拳碎冰丝！', '#ffd166', 1.05);
-      }
-    }
-  }
-
-  // 救冰封旅人：一拳破冰！
-  for (const v of world.villagers) {
-    if (!v.saved && !v.frozenLost && dist(v, world.player) <= radius + 16) {
-      rescueVillager(world, v);
-    }
-  }
-
-  // 筛选命中敌人
-  const hitTargets: Enemy[] = [];
-  for (const e of world.enemies) {
-    if (e.hp <= 0) continue;
-    const d = dist(e, world.player);
-    if (d > radius + e.radius) continue;
-    if (!isHeavyFinisher) {
-      const toAng = Math.atan2(e.y - world.player.y, e.x - world.player.x);
-      let diff = toAng - ang;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      if (Math.abs(diff) > arcSpan * 0.58 && d > 42) continue;
-    }
-    hitTargets.push(e);
-  }
-
-  // 重击可引燃邻近篝火
-  let campfireBoosted = false;
-  if (isHeavyFinisher) {
-    for (const c of world.campfires) {
-      if (!c.extinguished && c.cooldown <= 0 && c.usesLeft > 0 && dist(c, world.player) <= radius + 24) {
-        if (triggerCampfireTacticalBoost(world, c, hitTargets)) {
-          campfireBoosted = true;
-        }
-      }
-    }
-  }
-
-  if (isHeavyFinisher) {
-    // 构造圆形多边形交给统一协同引擎，完整触发全部伙伴/信物/元素反应！
-    const poly: Vec2[] = [];
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      poly.push({
-        x: world.player.x + Math.cos(a) * radius,
-        y: world.player.y + Math.sin(a) * radius,
-      });
-    }
-    pushShockwave(world, {
-      x: world.player.x,
-      y: world.player.y,
-      radius: 20,
-      maxRadius: radius,
-      color: '#ff9f1c',
-      life: 0.36,
-      maxLife: 0.36,
-    });
-    // 铁拳 Lv3：重拳把周围怪吸近后轰飞
-    if (world.doctrineTier >= 3) {
-      for (const e of hitTargets) {
-        const d = dist(e, world.player) || 1;
-        e.vx += ((e.x - world.player.x) / d) * 320;
-        e.vy += ((e.y - world.player.y) / d) * 320;
-      }
-    }
-    executeSynergyBurst(world, {
-      polygon: poly,
-      centroid: { x: world.player.x, y: world.player.y },
-      area: Math.PI * radius * radius,
-      perimeter: Math.PI * 2 * radius,
-      targets: hitTargets,
-      campfireBoosted,
-      pillarWrapped: false,
-      isLightningCut: isFlashPunch,
-      isIronFistBurst: true,
-    });
-    return;
-  }
-
-  // 轻拳快打：短 CD 高爽感近战连击 + 携带信物单件状态（单件即有趣！）
-  sound.playChargeImpact();
-  const baseJabDmg = 34 + world.doctrineTier * 14 + world.knots.length * 8;
-  const hasLantern = world.knots.some((k) => k.keepsakeId === 'lantern');
-  const hasPalette = world.knots.some((k) => k.keepsakeId === 'palette');
-  const hasWatch = world.knots.some((k) => k.keepsakeId === 'watch');
-  const hasPen = world.knots.some((k) => k.keepsakeId === 'pen');
-
-  for (const e of hitTargets) {
-    if (hasLantern) applyBurn(e, 3.0, 22);
-    if (hasPalette) e.paintMarked = true;
-    if (hasWatch) e.frozenTimer = Math.max(e.frozenTimer, 0.7);
-    const dmg = applyDamageToEnemy(world, e, baseJabDmg, { armorPierce: 1, tag: 'impact' });
-    if (hasPen) addSparkStacks(world, e, 1, 45);
-    const d = dist(e, world.player) || 1;
-    e.vx += ((e.x - world.player.x) / d) * 185;
-    e.vy += ((e.y - world.player.y) / d) * 185;
-    spawnParticles(world, e.x, e.y, '#ffd166', 5, 130, 3.8);
-    if (hitTargets.length <= 3) {
-      addPopup(world, e.x, e.y - 16, `-${dmg}`, '#ffd166', 0.92);
-    }
-  }
 }

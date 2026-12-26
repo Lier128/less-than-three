@@ -1,5 +1,5 @@
 import { sound } from '../audio/soundEngine';
-import { DOCTRINE_MAP } from '../data/buildTree';
+import { DUO_RESONANCE_MAP, WEAPON_FORM_MAP } from '../data/buildTree';
 import {
   COMPANION_MAP,
   KEEPSAKES,
@@ -7,7 +7,8 @@ import {
   maskTextWithLovePreserved,
 } from '../data/roguelikeData';
 import { GameWorld } from '../game/gameWorld';
-import { BuildDoctrineId, KeepsakeId } from '../types';
+import { getMaxShuttlePins } from '../game/weaponActions';
+import { KeepsakeId, WeaponFormId, WeaveRelicId } from '../types';
 import {
   DraftTabId,
   buildDraftPreviewRibbonContent,
@@ -20,7 +21,8 @@ export class HudController {
   private world: GameWorld;
   private hoveredKeepsake: KeepsakeId | null = null;
   private selectedKnotForSwap: number | null = null;
-  private draftTab: DraftTabId = 'gift';
+  private draftTab: DraftTabId = 'relics';
+  private lastPhase = '';
 
   constructor(root: HTMLElement, world: GameWorld) {
     this.root = root;
@@ -77,14 +79,27 @@ export class HudController {
     const spoolEl = this.root.querySelector('#live-spool-growth');
     if (spoolEl) {
       const spdBonus = Math.round(Math.min(36, w.killSpeedPct));
-      if (w.usesScarf) {
+      if (w.weapon === 'loop_scarf' || w.usesScarf) {
         spoolEl.textContent =
           spdBonus > 0
-            ? `${w.getMaxScarfLength()}px · 提速 +${spdBonus}%`
+            ? `${w.getMaxScarfLength()}px · +${spdBonus}%`
             : `红线 ${w.getMaxScarfLength()}px`;
+      } else if (w.weapon === 'taut_fist') {
+        const pct = Math.round(w.yarnTension);
+        spoolEl.textContent = pct >= 65 ? `张力 ${pct}% ★重砸` : `滑行攒张力 ${pct}%`;
       } else {
-        spoolEl.textContent =
-          spdBonus > 0 ? `铁拳蓄势 · 提速 +${spdBonus}%` : `铁拳燃芯 · 弃线重拳`;
+        const maxPins = getMaxShuttlePins(w);
+        spoolEl.textContent = `牵引针 ${w.tetheredNeedles.length}/${maxPins}`;
+      }
+    }
+
+    const shieldEl = this.root.querySelector('#yarn-shield-box') as HTMLElement | null;
+    if (shieldEl) {
+      if (w.yarnShieldTimer > 0.05) {
+        shieldEl.style.display = 'flex';
+        shieldEl.textContent = `织绒护盾 ${w.yarnShieldTimer.toFixed(1)}s`;
+      } else {
+        shieldEl.style.display = 'none';
       }
     }
 
@@ -179,6 +194,10 @@ export class HudController {
 
   public render(): void {
     const w = this.world;
+    if (w.phase === 'draft' && this.lastPhase !== 'draft') {
+      this.draftTab = w.draftRelicPicksLeft > 0 ? 'relics' : 'gift';
+    }
+    this.lastPhase = w.phase;
     const emptyCount = 8 - w.bodyKeepsakes.size;
     const spdBonus = Math.round(Math.min(36, w.killSpeedPct));
 
@@ -235,7 +254,7 @@ export class HudController {
         </div>`;
     }).join('');
 
-    const docDef = DOCTRINE_MAP[w.doctrine];
+    const weaponDef = WEAPON_FORM_MAP[w.weapon];
     const latestLog = w.systemLogs[w.systemLogs.length - 1];
     const showLogNow =
       !!latestLog &&
@@ -257,6 +276,29 @@ export class HudController {
         : Math.min(1, Math.max(0, 1 - w.waveTimer / Math.max(1, w.waveDuration)));
     const hasBossMarker = !w.isFinale && !!w.stage.miniBossKind;
     const stageStars = '★'.repeat(w.stage.difficultyStars);
+    const liveWeaponMetric =
+      w.weapon === 'loop_scarf' || w.usesScarf
+        ? spdBonus > 0
+          ? `${w.getMaxScarfLength()}px · +${spdBonus}%`
+          : `红线 ${w.getMaxScarfLength()}px`
+        : w.weapon === 'taut_fist'
+        ? w.yarnTension >= 65
+          ? `张力 ${Math.round(w.yarnTension)}% ★重砸`
+          : `滑行攒张力 ${Math.round(w.yarnTension)}%`
+        : `牵引针 ${w.tetheredNeedles.length}/${getMaxShuttlePins(w)}`;
+
+    const duoHudRow =
+      w.activeDuos.length > 0 || w.relics.size > 0
+        ? `<div class="relic-hud-row">
+             <span class="relic-hud-count">改件 ×${w.relics.size}</span>
+             ${w.activeDuos
+               .map(
+                 (id) =>
+                   `<span class="duo-mini-tag" title="${DUO_RESONANCE_MAP[id].desc}">★${DUO_RESONANCE_MAP[id].name}</span>`
+               )
+               .join('')}
+           </div>`
+        : '';
 
     const combatHudHtml =
       w.phase === 'title'
@@ -266,21 +308,21 @@ export class HudController {
         <div class="oak-panel status-badge">
           <div class="status-top-line">
             <div class="hearts-px-row" title="心灯生命 ${w.hearts}/${w.maxHearts}">${heartsHtml}</div>
-            <div class="flower-purse-badge" title="冬日干花：击败精英(+1)/小Boss(+3)/高温救人(+1)掉落，在篝火【干花工坊】兑换回血、升星、机芯升级与心灯扩容">
+            <div class="flower-purse-badge" title="冬日干花：击败精英(+1)/小Boss(+3)/高温救人(+1)掉落，在篝火【干花工坊】兑换回血、升星、追加改件与心灯扩容">
               ${pxImg('flower', 15)}<span>×${w.driedFlowers}</span>
             </div>
           </div>
           <div class="status-mid-line">
-            <span class="doctrine-crest" title="${docDef.name} Lv.${w.doctrineTier}">
-              ${pxImg(docDef.icon, 13)} ${docDef.badge} Lv.${w.doctrineTier}
+            <span class="doctrine-crest" title="${weaponDef.name}（触发系数 ${weaponDef.procCoeff}×）">
+              ${pxImg(weaponDef.icon, 13)} ${weaponDef.name.split('·')[0].trim()}
             </span>
-            <span class="spool-metric" id="live-spool-growth">${
-              w.usesScarf
-                ? spdBonus > 0
-                  ? `${w.getMaxScarfLength()}px · +${spdBonus}%`
-                  : `红线 ${w.getMaxScarfLength()}px`
-                : '铁拳燃芯'
-            }</span>
+            <span class="spool-metric" id="live-spool-growth">${liveWeaponMetric}</span>
+          </div>
+          ${duoHudRow}
+          <div class="yarn-shield-pill" id="yarn-shield-box" style="display:${
+            w.yarnShieldTimer > 0.05 ? 'flex' : 'none'
+          };">
+            织绒护盾 ${w.yarnShieldTimer.toFixed(1)}s
           </div>
           <div class="silk-immunity-pill" id="silk-immunity-box" style="display:${
             w.yarnCutImmunityTimer > 0 ? 'flex' : 'none'
@@ -405,6 +447,11 @@ export class HudController {
       el.addEventListener('click', () => this.confirmGiftKeepsake(ksId));
     });
 
+    this.root.querySelectorAll('[data-weapon-id]').forEach((el) => {
+      const id = el.getAttribute('data-weapon-id') as WeaponFormId;
+      el.addEventListener('click', () => w.selectWeaponForm(id));
+    });
+
     const switchTab = (tab: DraftTabId) => {
       this.draftTab = tab;
       if (tab !== 'gift') {
@@ -414,24 +461,35 @@ export class HudController {
       }
       this.render();
     };
+    this.root.querySelector('#tab-draft-relics')?.addEventListener('click', () => switchTab('relics'));
     this.root.querySelector('#tab-draft-gift')?.addEventListener('click', () => switchTab('gift'));
-    this.root.querySelector('#tab-draft-doctrine')?.addEventListener('click', () => switchTab('doctrine'));
     this.root.querySelector('#tab-draft-workshop')?.addEventListener('click', () => switchTab('workshop'));
 
-    this.root.querySelectorAll('[data-doctrine-id]').forEach((el) => {
-      const id = el.getAttribute('data-doctrine-id') as BuildDoctrineId;
+    this.root.querySelectorAll('[data-relic-id]').forEach((el) => {
+      const id = el.getAttribute('data-relic-id') as WeaveRelicId;
       el.addEventListener('click', () => {
-        w.selectOrUpgradeDoctrine(id);
-        this.advanceAfterDraft();
+        if (w.selectWeaveRelic(id)) {
+          if (w.draftRelicPicksLeft <= 0) {
+            this.draftTab = 'gift';
+          }
+          this.render();
+        }
       });
+    });
+
+    this.root.querySelector('#btn-reroll-relics')?.addEventListener('click', () => {
+      w.rerollCampfireRelics();
     });
 
     // 干花工坊真实扣费交互（购买后留在篝火，不占用本夜主选！）
     this.root.querySelector('#btn-ws-heal')?.addEventListener('click', () => {
       w.spendFlowerHeal();
     });
-    this.root.querySelector('#btn-ws-doctrine')?.addEventListener('click', () => {
-      w.spendFlowerUpgradeDoctrine();
+    this.root.querySelector('#btn-ws-extra-relic')?.addEventListener('click', () => {
+      if (w.spendFlowerExtraRelic()) {
+        this.draftTab = 'relics';
+        this.render();
+      }
     });
     this.root.querySelector('#btn-ws-expand')?.addEventListener('click', () => {
       w.spendFlowerExpandHeart();

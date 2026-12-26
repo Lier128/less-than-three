@@ -22,12 +22,13 @@
 | `src/types.ts` | 全部核心类型：`KeepsakeId`、`CompanionId`、`BoundKnot`、`Enemy`、`SpawnTelegraph`、`FlyingThread`、`PaintedLoopZone`、`GamePhase` 等 | **共享契约红线** |
 | `src/data/roguelikeData.ts` | 8 件可拆模块信物（含机械警告/覆写日志与元素标签）与 8 位伙伴护符（含终局归还台词） | 赛道 A · 玩法数值 |
 | `src/data/stages.ts` | 5 夜多场景舞台定义（松林灯柱、冰湖顺风带、钟楼石桥墩、安全随机刷点与柱体碰撞） | 赛道 A · 玩法数值 |
-| `src/data/buildTree.ts` | 6 大核心机芯技能树（Lv1~3，含弃线近战【铁拳燃芯】与跨流派元素混搭定义） | 赛道 A · 玩法数值 |
+| `src/data/buildTree.ts` | 3 把纯红毛线开局武器（`WEAPON_FORMS`）、16 枚编织改件（`WEAVE_RELICS`）、4 组隐藏双元素共鸣（`DUO_RESONANCES`）与篝火 3 选 1 抽取器 | 赛道 A · 玩法数值 |
 | `src/math/loopGeometry.ts` + `.test.ts` | 纯数学几何引擎：`segmentIntersectionExact`、`computePolygonMetrics`、`detectSelfLoop`、`pointInPolygon`、`distToSegment`、`generateHeartPolygon` | 赛道 A · 玩法数值 |
-| `src/game/gameWorld.ts` + `.test.ts` | 主状态机与物理编排器（已拆解瘦身，调度 `loopResolver` / `enemyBehaviors` / `finaleDirector` / `playerSkills`） | 赛道 A · 玩法数值 |
-| `src/game/loopResolver.ts` | 闭合环与铁拳震地统一协同结算器：有限燃料战术篝火、多段冰甲门控、灼烧/彩墨/冰缓/电弧跨流派反应、画布连爆与大小圈差异 | 赛道 A · 玩法数值 |
-| `src/game/enemyBehaviors.ts` | 全 10 类敌人（含 A 霜壳重犀 / B 霜铃歌者 / D 裂影雪团 / E 霜锥投射灵）与 ① 裁缝蛛王 / ② 吞火霜兽小 Boss AI 与弹幕/冰丝墙更新 | 赛道 A · 玩法数值 |
-| `src/game/playerSkills.ts` | 1~8 主动信物技、闪电封口/铁拳闪现雷拳、发条浮游炮星阵与铁拳自动节奏拳更新 | 赛道 A · 玩法数值 |
+| `src/game/gameWorld.ts` + `.test.ts` | 主状态机与物理编排器，调度 `loopResolver` / `weaponActions` / `enemyBehaviors` / `finaleDirector` / `playerSkills`，管理地形限时护盾、干花工坊与改件/共鸣状态 | 赛道 A · 玩法数值 |
+| `src/game/loopResolver.ts` | 统一核心爆发结算器：加算增伤池 + 硬封顶双乘区（≤1.35× / ≤1.50×）× 武器触发系数、织环消弹幕/元素传染、地形限时护盾与有限燃料篝火 | 赛道 A · 玩法数值 |
+| `src/game/weaponActions.ts` | 绷弦红拳（溜冰攒张力 → 突进重砸 + 撞柱崩甲眩晕）与飞梭牵线织针（穿透钉场 + 猛扯收线割裂 + 五针绊网）武器逻辑模块 | 赛道 A · 玩法数值 |
+| `src/game/enemyBehaviors.ts` | 全 10 类敌人与 ① 裁缝蛛王 / ② 吞火霜兽小 Boss AI、平滑转向步态、实体冰丝墙减速/劈碎、织环软墙围牧与弹幕更新 | 赛道 A · 玩法数值 |
+| `src/game/playerSkills.ts` | 1~8 主动信物技、三武器适配的 `[E]` 闪电特技、回响双结延迟副震队列、发条伴星拦弹与飞梭针帧更新 | 赛道 A · 玩法数值 |
 | `src/game/finaleDirector.ts` | 山顶三幕机器人交互式终局导演：P1 暴雪寒潮挡风 → P2 沉重缩线与长按 1.5s 卸载 `<3` 核心 + 2.2s 寂静 → P3 旅人归还感官 + 玩家亲手滑行织心 + `<3` 旋转解码 | 赛道 A · 玩法数值 |
 | `src/render/assets.ts` | `preloadAllAssets()` 异步预加载双态底图与 Banana 精灵（含 v4 全部新场景与新怪/机器人/苏醒女孩槽位） | 赛道 B · 视觉渲染 |
 | `src/render/stageAndVfxRenderer.ts` | 多场景底图映射、风带/灯柱/石桥墩/冰丝墙、浮游星阵/铁拳弧光/落雷、小 Boss 血甲条与终局三幕交互特效（含 `<3` 90° 旋转解码） | 赛道 B · 视觉渲染 |
@@ -35,7 +36,7 @@
 | `src/render/scarfRenderer.ts` | 16-bit 像素绘风手织红毛线围巾渲染器：亚像素平滑裁尾、Chaikin 曲线切片贴合无缝编织贴图（`scarf_tile`/`scarf_tail` 及暗夜烈焰版）、真 3D 螺旋金丝护盾与平滑弧长木雕吊牌 | 赛道 B · 视觉渲染 |
 | `src/render/topDownSprites.ts` | 统一 16-bit 像素精灵与动作渲染器：3×2 三朝向行走帧切片驱动（主角/吞火兽/歌者/史莱姆/雪团/雪灵）、纯俯视怪 360° 实转向（重犀/蛛王/剪刀蟹/投射灵）、像素篝火、冰晶旅人与暖木胶囊标签 | 赛道 B · 视觉渲染 |
 | `src/render/pixelIcons.ts` | 24+ 枚 `12×12` 像素矩阵图标生成器（含 `heart` / `heart_empty`、`knot_seal` 红线同心结、`gear` 黄铜齿轮、`shield_ice` 冰甲盾、`flower` 专属干花、8 信物与 8 伙伴） | 赛道 B · 视觉渲染 |
-| `src/ui/hud.ts` + `src/ui/hudModals.ts` + `src/styles/stardew.css` + `src/styles/modals.css` | 统一「冬日木刻 × 暖羊皮纸 × 黄铜发条」DOM 叠层：左上发条心灯仪（纯像素心与干花袋）、轻盈黄铜红线扣点与实木护符牌、右上破晓月晷进度条、底部复古黄铜打字纸带、贴底 `48px` 红线同心结物品栏、三页签篝火整备与干花工坊真实消费 | 赛道 C · UI/HUD |
+| `src/ui/hud.ts` + `src/ui/hudModals.ts` + `src/styles/{stardew,modals}.css` | 统一「冬日木刻 × 暖羊皮纸 × 黄铜发条」DOM 叠层：标题页 3 武器选择卡、左上像素心灯/干花/武器槽/织绒护盾与共鸣徽章、轻盈黄铜扣点与实木护符牌、右上破晓月晷进度条、底部黄铜打字纸带与红线同心结物品栏、篝火 3 页签（编织改件 3 选 1 / 赠出信物 / 干花工坊） | 赛道 C · UI/HUD |
 | `src/audio/soundEngine.ts` | 纯 WebAudio 合成器（带频控护栏）：五声八音盒多声部循环、拆八音盒水底闷响与 `1-4-3` 低频心跳、伙伴多音色合奏、终局冻短碎冰与逆序逐件归还升调钟鸣 | 赛道 D · 音频手感 |
 
 ## 核心运行流与状态机
@@ -45,7 +46,7 @@
 4. **双层输出**：Canvas 每帧重绘舞台与特效；DOM HUD 采用事件驱动 `onHudDirty` 全量渲染 + `0.2s` 轻量 `tickClockOnly()` 局部刷新数值；音频通过 `syncAudioSense()` 实时联动 `[3] 发条八音盒` 状态与伙伴数量。
 
 ## 常用已验证命令（均于本仓库实测通过）
-- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 3/3 + `gameWorld.test.ts` 11/11，合计 14/14 通过）
+- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 3/3 + `gameWorld.test.ts` 14/14，合计 17/17 通过）
 - 类型检查与生产构建：`npm run build`（`tsc && vite build`，产出 `dist/`）
 - 本地开发预览：`npm run dev`（`vite --port 5173`，多 worktree 可用 `npx vite --port 5174`）
 - Worktree 管理：`npm run wt:list` / `npm run wt:new <branch>` / `npm run wt:sync <branch>` / `npm run wt:land <branch>` / `npm run wt:checkpoint <label>`

@@ -7,8 +7,9 @@
 - **项目形态**：`engineering`
 - **长期目标**：交付高完成度、易上手且具备强视觉/情感反差的 1280×720 黑客松可玩成品（5 波风雪救援 + 3 波评委速通模式 + 山顶天文台三阶段终局战）。
 - **当前阶段与短期规划**：
-  - [已完成] **v4.5 UI 全面重塑 + 6 套三朝向行走帧精灵表 + 五夜难度阶梯 + 干花工坊闭环（Spec 005 `Verified`）**：毙掉全部赛博黑框/虚线占位框/粗糙矢量圆，统一至「冬日木刻 × 黄铜发条」美学；6 张 3×2 多朝向行走帧精灵表 + 纯俯视怪 360° 平滑实转向；拉升五夜难度阶梯（守门小 Boss 极夜加时、真·冰丝封锁墙、薄冰裂隙、古桥真窄道）；干花实体掉落飞行 + 篝火独立【干花工坊】4 项真实扣费强化。已过 `14/14` 单测、生产构建、`impeccable` 零告警及两轮全舞台实机截图精修。
-  - [下一步] 视实机游玩反馈继续微调终局节奏或打包发布。
+  - [已完成] **v4.5 木刻像素 UI 重塑 + 6 套三朝向行走精灵表 + 五夜难度阶梯 + 干花工坊（Spec 005 `Verified`，已落盘 `main`）**。
+  - [已完成] **v4.6 Hades 式红毛线三形态武器 + 16 枚编织改件 3 选 1 + 4 组隐藏双元素共鸣 + 地形限时护盾与防崩坏数值体系（Spec 006 `Verified`，已线性 rebase 至最新 `main`）**：全员红色毛线（织环围巾 `1.0×` / 绷弦突进红拳 `0.85×` / 飞梭牵线织针 `0.75×`），通过加算池 + 独立双乘区硬上限杜绝数值崩坏，并完整继承 v4.5 UI 精修、立体灯柱/桥墩与 Boss 血条避让。
+  - [下一步] 确认实机体验后执行 `npm run wt:land feat/hades-weapons-relics` 线性合入 `main`。
 
 ## 核心文档导航
 | 文档 | 用途 | 何时阅读 |
@@ -25,6 +26,7 @@
 | 003 | [003-love-theme-expression.md](./specs/003-love-theme-expression.md) | `Verified` | 「我爱你」主题全流程显影、1-4-3 心跳/终局逐件归还与极薄贴底 HUD 精修 |
 | 004 | [004-v4-arenas-builds-monsters-finale.md](./specs/004-v4-arenas-builds-monsters-finale.md) | `Verified` | v4.0 多场景地形、6 大混搭流派（含弃线铁拳）、新怪/小 Boss 与机器人三幕交互终局 |
 | 005 | [005-ui-redesign-monster-anim-difficulty-flowers.md](./specs/005-ui-redesign-monster-anim-difficulty-flowers.md) | `Verified` | v4.5 冬日木刻/黄铜发条 UI 重塑、3 朝向行走帧精灵表、五夜难度阶梯与干花工坊闭环 |
+| 006 | [006-hades-weapons-relics-and-balance.md](./specs/006-hades-weapons-relics-and-balance.md) | `Verified` | v4.6 Hades 式红毛线三武器、16 枚编织改件 3 选 1、隐藏双元素共鸣、地形限时护盾与防崩坏数值 |
 
 ## 外部参考文档（仓库既有）
 - [docs/GDD_V3_RED_SCARF_LOOP_ROGUELIKE.md](../GDD_V3_RED_SCARF_LOOP_ROGUELIKE.md)：v3.0 玩法总案（含部分未落地设想，现状以代码与 Spec 为准）。
