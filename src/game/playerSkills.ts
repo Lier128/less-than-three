@@ -162,7 +162,7 @@ export function castLightningSpecial(host: SkillHost): boolean {
   if (host.weapon === 'taut_fist') {
     host.activeCds.pen = cd;
     sound.playGadgetCast(8);
-    resolveTautFistHeavySlam(host, true);
+    resolveTautFistHeavySlam(host, 1.0, true);
     host.onHudDirty?.();
     return true;
   }

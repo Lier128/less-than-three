@@ -278,11 +278,11 @@ export class CanvasRenderer {
       targetX = world.enemies[0].x;
       targetY = world.enemies[0].y;
       if (world.weapon === 'taut_fist') {
-        msg = '① 滑行或按[空格]拉满脚下红线张力 ➔ 左键向光标突进重砸！';
+        msg = '① 按住左键减速拉弦蓄力 ➔ 松手向前方窄扇形突进重拳（撞柱/撞怪破甲）！';
       } else if (world.weapon === 'shuttle_needle') {
-        msg = '① 左键连射 3 根牵线织针 ➔ 再点或长按左键猛扯回抽割裂！';
-      } else if (!world.hasDashedInWave1) {
-        msg = '① 绕寒影滑一圈首尾相撞合环 · 左键/空格穿线可瞬封';
+        msg = '① WASD 独立走位 · 鼠标瞄准左键射针 ➔ 右键随时一键猛扯收线割裂！';
+      } else {
+        msg = '① 绕寒影画圈一锅端 · 左键【织步滑闪】与红线闭环即瞬斩闪烁！';
       }
     } else if (world.tutorialStep === 1) {
       const v = world.villagers.find((x) => !x.saved && !x.frozenLost);
@@ -296,10 +296,10 @@ export class CanvasRenderer {
       col = '#ffd166';
       msg =
         world.weapon === 'taut_fist'
-          ? '② 攒满张力靠近冰晶突进重砸 ➔ 破冰救出同行旅人'
+          ? '② 对准冰晶按住左键拉弦蓄力重拳 ➔ 破冰救出同行旅人'
           : world.weapon === 'shuttle_needle'
-          ? '② 射织针钉中冰晶后猛扯收线 ➔ 破冰救出同行旅人'
-          : '② 绕冰晶画圈破冰 ➔ 旅人即刻系上红围巾与你同行';
+          ? '② 鼠标瞄准冰晶左键钉针后右键收线 ➔ 破冰救出同行旅人'
+          : '② 绕冰晶画圈（或左键织步闭环瞬斩）➔ 旅人即刻系上红围巾同行';
     } else if (world.tutorialStep === 2 && world.campfires.length > 0) {
       targetX = world.campfires[0].x;
       targetY = world.campfires[0].y;
@@ -499,7 +499,7 @@ export class CanvasRenderer {
       world.player,
       world.playerVel,
       timeSec,
-      world.dashTimer > 0 || isChargeRushing,
+      world.dashTimer > 0 || isChargeRushing || world.weaveSlideDashTimer > 0,
       world.playerFrozenStatue,
       world.invulnTimer > 0 && !isChargeRushing && Math.floor(timeSec * 16) % 2 === 0,
       world.weapon === 'taut_fist',

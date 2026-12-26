@@ -160,6 +160,64 @@ export function detectSelfLoop(
 }
 
 /**
+ * 织环【织步滑闪】闭环判定（Spec 007）：
+ * 判定从当前出线口 start 滑步至终点 end 的线段是否与既有红毛线相交，
+ * 或终点 end 落入早段红毛线 snapRadius 吸附半径内，形成有效闭合多边形。
+ */
+export function detectSlideLoopClosure(
+  trail: Vec2[],
+  start: Vec2,
+  end: Vec2,
+  minPerimeter = 115,
+  snapRadius = 42
+): ClosedLoopResult | null {
+  const n = trail.length;
+  if (n < 6) return null;
+
+  const appendStart = dist(trail[n - 1], start) > 2;
+
+  // 1. 优先扫描滑步线段 start -> end 与历史轨迹旧段的精确交点（从老到新，优先围出最大有效环）
+  for (let i = 0; i <= n - 6; i++) {
+    const hit = segmentIntersectionExact(trail[i], trail[i + 1], start, end);
+    if (!hit) continue;
+    const poly: Vec2[] = [hit, ...trail.slice(i + 1)];
+    if (appendStart) poly.push(start);
+    poly.push(hit);
+    const metrics = computePolygonMetrics(poly);
+    if (metrics.perimeter >= minPerimeter && metrics.area >= 720) {
+      return {
+        polygon: poly,
+        intersection: hit,
+        cutIndex: i,
+        ...metrics,
+      };
+    }
+  }
+
+  // 2. 若未交叉，检测终点 end 是否吸附到早段红毛线（留出至少 7 段避免原地自吸）
+  if (snapRadius > 0 && n >= 9) {
+    for (let i = 0; i <= n - 8; i++) {
+      if (dist(end, trail[i]) <= snapRadius) {
+        const poly: Vec2[] = [trail[i], ...trail.slice(i + 1)];
+        if (appendStart) poly.push(start);
+        poly.push(end, trail[i]);
+        const metrics = computePolygonMetrics(poly);
+        if (metrics.perimeter >= minPerimeter && metrics.area >= 850) {
+          return {
+            polygon: poly,
+            intersection: trail[i],
+            cutIndex: i,
+            ...metrics,
+          };
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * 奇偶射线法：判定点是否在闭合红毛线环内
  */
 export function pointInPolygon(pt: Vec2, poly: Vec2[]): boolean {

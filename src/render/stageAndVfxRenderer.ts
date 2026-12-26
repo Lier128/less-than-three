@@ -1,6 +1,7 @@
 import { COMPANION_MAP } from '../data/roguelikeData';
 import { getStageBounds } from '../data/stages';
 import { GameWorld } from '../game/gameWorld';
+import { computeLoopWeaveSlideTarget } from '../game/weaponActions';
 import { sprites } from './assets';
 import { getPixelIconCanvas } from './pixelIcons';
 import { getPlayerSpoolAnchor } from './topDownSprites';
@@ -357,16 +358,21 @@ export function drawCombatVfxLayer(
       }
     }
 
+    const flashBoost = world.shuttleFullPinFlash > 0 ? 1 : 0;
     for (const n of world.tetheredNeedles) {
-      // 从主角线轴连向织针的绷紧红毛线
-      ctx.strokeStyle = 'rgba(66, 16, 28, 0.72)';
-      ctx.lineWidth = 5.2;
+      // 从主角线轴连向织针的绷紧红毛线（满针脉冲时泛青金亮提示右键收线！）
+      ctx.strokeStyle = flashBoost ? 'rgba(0, 245, 212, 0.72)' : 'rgba(66, 16, 28, 0.72)';
+      ctx.lineWidth = flashBoost ? 6.4 : 5.2;
       ctx.beginPath();
       ctx.moveTo(spool.x, spool.y);
       ctx.lineTo(n.x, n.y);
       ctx.stroke();
 
-      ctx.strokeStyle = world.relics.has('ember_thread') ? '#ff6b35' : '#e84855';
+      ctx.strokeStyle = flashBoost
+        ? '#ffd166'
+        : world.relics.has('ember_thread')
+        ? '#ff6b35'
+        : '#e84855';
       ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.moveTo(spool.x, spool.y);
@@ -450,31 +456,131 @@ export function drawCombatVfxLayer(
     ctx.restore();
   }
 
-  // 0.9 【绷弦 · 缠臂红拳】脚下实时红线张力弧条（>=65% 亮金脉冲提示突进重砸就绪！）
+  // 0.85 【织环 · 织步滑闪】实时闭环瞬斩预览：就绪且当前光标方向可闭环时亮起金红虚线与闪烁终点光环！
   if (
-    world.weapon === 'taut_fist' &&
+    world.weapon === 'loop_scarf' &&
+    world.weaveSlideCd <= 0 &&
     !world.playerFrozenStatue &&
     (world.phase === 'playing' || world.phase === 'finale_p1')
   ) {
-    const ratio = Math.max(0, Math.min(1, world.yarnTension / 100));
-    const ready = world.yarnTension >= 65;
-    ctx.save();
-    ctx.translate(world.player.x, world.player.y + 22);
-    ctx.fillStyle = 'rgba(42, 18, 11, 0.72)';
-    ctx.beginPath();
-    ctx.roundRect(-22, -3, 44, 6, 3);
-    ctx.fill();
-    ctx.fillStyle = ready ? '#ffd166' : '#e84855';
-    ctx.beginPath();
-    ctx.roundRect(-21, -2, 42 * ratio, 4, 2);
-    ctx.fill();
-    if (ready) {
-      ctx.strokeStyle = 'rgba(255, 209, 102, 0.75)';
-      ctx.lineWidth = 1.6;
+    const preview = computeLoopWeaveSlideTarget(world);
+    if (preview.closedLoop) {
+      const poly = preview.closedLoop.polygon;
+      ctx.save();
+      if (poly.length >= 3) {
+        ctx.fillStyle = 'rgba(255, 209, 102, 0.11)';
+        ctx.beginPath();
+        ctx.moveTo(poly[0].x, poly[0].y);
+        for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([7, 5]);
       ctx.beginPath();
-      ctx.roundRect(-23, -4, 46, 8, 4);
+      ctx.moveTo(preview.start.x, preview.start.y);
+      ctx.lineTo(preview.end.x, preview.end.y);
       ctx.stroke();
+      ctx.setLineDash([]);
+
+      const pulse = 1 + Math.sin(timeSec * 14) * 0.14;
+      ctx.translate(preview.end.x, preview.end.y);
+      ctx.fillStyle = 'rgba(255, 209, 102, 0.25)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 14 * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffd166';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 11 * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#fff8e7';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
+  }
+
+  // 0.9 【绷弦 · 缠臂红拳】按住左键拉弦蓄力：实时绘制前方 110° 窄扇形瞄准域与满蓄金光提示！
+  if (
+    world.weapon === 'taut_fist' &&
+    world.isChargingFist &&
+    world.fistChargeTime >= 0.08 &&
+    !world.playerFrozenStatue &&
+    (world.phase === 'playing' || world.phase === 'finale_p1')
+  ) {
+    const ratio = world.fistChargeRatio;
+    const isFull = ratio >= 0.99;
+    const ang = world.fistAimAngle;
+    const arcSpan = Math.PI * 0.61;
+    const previewR = 104 + Math.max(0.25, ratio) * 32;
+
+    ctx.save();
+    ctx.translate(world.player.x, world.player.y);
+    ctx.fillStyle = isFull ? 'rgba(255, 77, 109, 0.22)' : 'rgba(255, 159, 28, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, previewR, ang - arcSpan * 0.5, ang + arcSpan * 0.5);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = isFull ? '#ffd166' : 'rgba(255, 159, 28, 0.85)';
+    ctx.lineWidth = isFull ? 3.2 : 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, previewR, ang - arcSpan * 0.5, ang + arcSpan * 0.5);
+    ctx.closePath();
+    ctx.stroke();
+
+    // 脚下紧绷蓄力进度条
+    ctx.fillStyle = 'rgba(42, 18, 11, 0.78)';
+    ctx.beginPath();
+    ctx.roundRect(-22, 20, 44, 6, 3);
+    ctx.fill();
+    ctx.fillStyle = isFull ? '#ffd166' : '#ff5d8f';
+    ctx.beginPath();
+    ctx.roundRect(-21, 21, 42 * Math.min(1, world.fistChargeTime / world.fistChargeMaxHold), 4, 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 0.95 【飞梭 · 牵线织针】纯双摇杆 360° 精准红金准星与微淡引线！
+  if (world.isShuttleDualStick && !world.playerFrozenStatue) {
+    const spool = getPlayerSpoolAnchor(world.player, world.playerVel);
+    const mx = world.mousePos.x;
+    const my = world.mousePos.y;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 209, 102, 0.28)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(spool.x, spool.y);
+    ctx.lineTo(mx, my);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.translate(mx, my);
+    ctx.strokeStyle = world.tetheredNeedles.length > 0 ? '#00f5d4' : '#ffd166';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-15, 0);
+    ctx.lineTo(-6, 0);
+    ctx.moveTo(6, 0);
+    ctx.lineTo(15, 0);
+    ctx.moveTo(0, -15);
+    ctx.lineTo(0, -6);
+    ctx.moveTo(0, 6);
+    ctx.lineTo(0, 15);
+    ctx.stroke();
+    ctx.fillStyle = '#ff4d6d';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -520,35 +626,26 @@ export function drawCombatVfxLayer(
     ctx.restore();
   }
 
-  // 2. 铁拳燃芯近战拳风弧光
+  // 2. 绷弦红拳近战定向扇形拳风弧光（与 110° 真实判定完全一致！）
   for (const ma of world.meleeArcs) {
     const p = 1 - ma.life / ma.maxLife;
     const alpha = Math.max(0, ma.life / ma.maxLife);
+    const drawR = ma.isHeavy ? ma.radius * (0.62 + p * 0.38) : ma.radius;
     ctx.save();
     ctx.translate(ma.x, ma.y);
-    ctx.globalAlpha = alpha * 0.35;
+    ctx.globalAlpha = alpha * (ma.isHeavy ? 0.38 : 0.3);
     ctx.fillStyle = ma.color;
     ctx.beginPath();
-    if (ma.isHeavy) {
-      ctx.arc(0, 0, ma.radius * (0.45 + p * 0.55), 0, Math.PI * 2);
-    } else {
-      ctx.moveTo(0, 0);
-      ctx.arc(0, 0, ma.radius, ma.angle - ma.arcSpan * 0.5, ma.angle + ma.arcSpan * 0.5);
-      ctx.closePath();
-    }
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, drawR, ma.angle - ma.arcSpan * 0.5, ma.angle + ma.arcSpan * 0.5);
+    ctx.closePath();
     ctx.fill();
 
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = ma.isHeavy ? '#fff3b0' : ma.color;
-    ctx.lineWidth = ma.isHeavy ? 6 : 5;
+    ctx.lineWidth = ma.isHeavy ? 6 : 4.5;
     ctx.beginPath();
-    ctx.arc(
-      0,
-      0,
-      ma.radius * (ma.isHeavy ? 0.55 + p * 0.45 : 0.94),
-      ma.angle - ma.arcSpan * 0.5,
-      ma.angle + ma.arcSpan * 0.5
-    );
+    ctx.arc(0, 0, drawR * 0.95, ma.angle - ma.arcSpan * 0.5, ma.angle + ma.arcSpan * 0.5);
     ctx.stroke();
     ctx.restore();
   }

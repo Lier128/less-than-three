@@ -78,18 +78,25 @@ export class HudController {
 
     const spoolEl = this.root.querySelector('#live-spool-growth');
     if (spoolEl) {
-      const spdBonus = Math.round(Math.min(36, w.killSpeedPct));
       if (w.weapon === 'loop_scarf' || w.usesScarf) {
-        spoolEl.textContent =
-          spdBonus > 0
-            ? `${w.getMaxScarfLength()}px · +${spdBonus}%`
-            : `红线 ${w.getMaxScarfLength()}px`;
+        const slideState =
+          w.weaveSlideCd > 0.08 ? `织步 ${w.weaveSlideCd.toFixed(1)}s` : '织步就绪';
+        spoolEl.textContent = `${w.getMaxScarfLength()}px · ${slideState}`;
       } else if (w.weapon === 'taut_fist') {
-        const pct = Math.round(w.yarnTension);
-        spoolEl.textContent = pct >= 65 ? `张力 ${pct}% ★重砸` : `滑行攒张力 ${pct}%`;
+        if (w.isChargingFist) {
+          const pct = Math.round(
+            Math.min(1, w.fistChargeTime / Math.max(0.1, w.fistChargeMaxHold)) * 100
+          );
+          spoolEl.textContent = pct >= 100 ? '★ 满蓄重拳！松手' : `拉弦蓄力 ${pct}%`;
+        } else {
+          spoolEl.textContent = w.fistAttackCd > 0.08 ? `收拳 ${w.fistAttackCd.toFixed(1)}s` : '按住左键蓄力';
+        }
       } else {
         const maxPins = getMaxShuttlePins(w);
-        spoolEl.textContent = `牵引针 ${w.tetheredNeedles.length}/${maxPins}`;
+        spoolEl.textContent =
+          w.tetheredNeedles.length > 0
+            ? `针 ${w.tetheredNeedles.length}/${maxPins} · 右键收线`
+            : `WASD · 针 0/${maxPins}`;
       }
     }
 
@@ -199,7 +206,6 @@ export class HudController {
     }
     this.lastPhase = w.phase;
     const emptyCount = 8 - w.bodyKeepsakes.size;
-    const spdBonus = Math.round(Math.min(36, w.killSpeedPct));
 
     // 纯像素红心（彻底告别系统字符 ♥♡！）
     let heartsHtml = '';
@@ -278,14 +284,18 @@ export class HudController {
     const stageStars = '★'.repeat(w.stage.difficultyStars);
     const liveWeaponMetric =
       w.weapon === 'loop_scarf' || w.usesScarf
-        ? spdBonus > 0
-          ? `${w.getMaxScarfLength()}px · +${spdBonus}%`
-          : `红线 ${w.getMaxScarfLength()}px`
+        ? w.weaveSlideCd > 0.08
+          ? `${w.getMaxScarfLength()}px · 织步 ${w.weaveSlideCd.toFixed(1)}s`
+          : `${w.getMaxScarfLength()}px · 织步就绪`
         : w.weapon === 'taut_fist'
-        ? w.yarnTension >= 65
-          ? `张力 ${Math.round(w.yarnTension)}% ★重砸`
-          : `滑行攒张力 ${Math.round(w.yarnTension)}%`
-        : `牵引针 ${w.tetheredNeedles.length}/${getMaxShuttlePins(w)}`;
+        ? w.isChargingFist
+          ? `拉弦蓄力 ${Math.round(
+              Math.min(1, w.fistChargeTime / Math.max(0.1, w.fistChargeMaxHold)) * 100
+            )}%`
+          : '按住左键蓄力'
+        : w.tetheredNeedles.length > 0
+        ? `针 ${w.tetheredNeedles.length}/${getMaxShuttlePins(w)} · 右键收线`
+        : `WASD · 针 0/${getMaxShuttlePins(w)}`;
 
     const duoHudRow =
       w.activeDuos.length > 0 || w.relics.size > 0

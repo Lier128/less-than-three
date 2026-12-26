@@ -82,67 +82,211 @@ describe('v4.0 Multi-stage arenas, limited tactical campfire, and balanced Wave 
   });
 });
 
-describe('v4.6 Hades Red-Yarn 3 Weapons, Terrain Yarn Shield, Emergent Relics & Anti-Inflation Math', () => {
-  it('enforces Taut-Fist (taut_fist) skating tension -> lunge heavy slam with NO auto-punch', () => {
+describe('v4.7 Weapon Forms Rework (Spec 007): Weave-Slide Loop, Charge-Cone Fist, Dual-Stick RMB Shuttle', () => {
+  it('reworks Taut-Fist into hold-to-charge slowdown + 110deg frontal cone only (back enemies safe, bowling/wall slam bonus)', () => {
     const world = new GameWorld();
     world.startNewRun(false, 'taut_fist');
 
     expect(world.weapon).toBe('taut_fist');
     expect(world.usesScarf).toBe(false);
-    expect(world.trail.length).toBe(0);
+    expect(world.getCurrentSpeedMultiplier()).toBe(1); // 移除免费 +8% 移速
 
-    // 无自动出拳：怪贴脸运行若干帧不会自动扣血！
-    const rhino = createEnemyFromSpec(901, 'frost_rhino', world.player.x + 56, world.player.y, 1, 1);
-    world.enemies = [rhino];
-    const hpBefore = rhino.hp;
-    world.invulnTimer = 2.0;
-    for (let i = 0; i < 20; i++) world.update(0.04);
-    expect(rhino.hp).toBe(hpBefore);
+    // 无自动出拳：怪贴脸运行若干帧不会自动扣血
+    const frontRhino = createEnemyFromSpec(901, 'frost_rhino', world.player.x + 115, world.player.y, 1, 1);
+    const backSlime = createEnemyFromSpec(902, 'slime', world.player.x - 65, world.player.y, 1, 1);
+    world.enemies = [frontRhino, backSlime];
+    const frontHp0 = frontRhino.hp;
+    const backHp0 = backSlime.hp;
+    world.invulnTimer = 3.0;
+    for (let i = 0; i < 10; i++) world.update(0.03);
+    expect(frontRhino.hp).toBe(frontHp0);
 
-    // 低张力左键：只出刮痧快拳（不破厚甲、不触发伙伴大结算！）
-    world.yarnTension = 10;
-    world.mousePos = { x: rhino.x, y: rhino.y };
-    world.giftKeepsakeToCompanion('painter', 'lantern');
-    world.triggerTautFistPrimary();
-    expect(rhino.armorShells).toBe(2);
+    // 1. 轻点左键（< 0.16s）：低伤快拳，不破甲、不触发大结算
+    world.player = { x: 520, y: 360 };
+    frontRhino.x = 585;
+    frontRhino.y = 360;
+    backSlime.x = 460;
+    backSlime.y = 360;
+    world.mousePos = { x: 680, y: 360 };
+    world.giftKeepsakeToCompanion('painter', 'palette');
+    world.handlePrimaryMouseDown();
+    world.update(0.04);
+    world.handlePrimaryMouseUp();
+    expect(frontRhino.armorShells).toBe(2);
     expect(world.paintedZones.length).toBe(0);
 
-    // 空格冲刺攒张力 -> 满张力向光标突进重砸（触发 0.85× 协同结算 + 破甲 + 彩墨灼烧 + 救旅人）
-    world.yarnTension = 80;
+    // 2. 长按左键拉弦蓄力：蓄力期间显著减速（< 0.5× 常速）！
+    world.villagers = [];
+    world.campfires = [];
     world.fistAttackCd = 0;
-    const v = world.villagers[0];
-    v.x = rhino.x + 15;
-    v.y = rhino.y;
-    const oldX = world.player.x;
-    world.triggerTautFistPrimary();
-    expect(world.player.x).toBeGreaterThan(oldX); // 向前突进
-    expect(world.yarnTension).toBe(0); // 消耗张力
-    expect(rhino.paintMarked).toBe(true);
-    expect(rhino.burnTimer).toBeGreaterThan(0);
-    expect(rhino.armorShells).toBe(0);
-    expect(v.saved).toBe(true);
+    world.player = { x: 500, y: 360 };
+    frontRhino.x = 640;
+    frontRhino.y = 360;
+    backSlime.x = 435;
+    backSlime.y = 360;
+    backSlime.hp = backHp0;
+    world.mousePos = { x: 750, y: 360 };
+
+    world.handlePrimaryMouseDown();
+    for (let i = 0; i < 14; i++) world.update(0.045); // ~0.63s 满蓄！
+    expect(world.fistChargeRatio).toBeGreaterThanOrEqual(0.95);
+    const movedWhileCharging = world.player.x - 500;
+    // 常速 288*0.63 ≈ 181px，减速蓄力 0.42× 应远低于 115px
+    expect(movedWhileCharging).toBeLessThan(120);
+
+    // 3. 松手轰出前方 110° 窄扇形重拳：仅命中前方重犀（空地只破 1 层甲），背后史莱姆完全安全！
+    const beforeReleaseX = world.player.x;
+    frontRhino.x = beforeReleaseX + 145;
+    frontRhino.y = world.player.y;
+    backSlime.x = beforeReleaseX - 55;
+    backSlime.y = world.player.y;
+    const backHpBeforeRelease = backSlime.hp;
+    world.handlePrimaryMouseUp();
+
+    expect(world.player.x).toBeGreaterThan(beforeReleaseX + 70);
+    expect(frontRhino.armorShells).toBe(1); // 普通重拳只破 1 层甲！
+    expect(frontRhino.paintMarked).toBe(true);
+    expect(backSlime.hp).toBe(backHpBeforeRelease); // 背后不吃伤害！
+
+    // 4. 保龄球撞怪：把重犀轰撞到身后的另一只怪身上 -> 触发额外破甲与眩晕！
+    world.fistAttackCd = 0;
+    world.player = { x: 500, y: 360 };
+    frontRhino.armorShells = 2;
+    const pinTarget = createEnemyFromSpec(903, 'slime', 740, 360, 1, 1);
+    world.enemies = [frontRhino, pinTarget];
+    world.mousePos = { x: 760, y: 360 };
+    world.handlePrimaryMouseDown();
+    for (let i = 0; i < 14; i++) world.update(0.045);
+    frontRhino.x = world.player.x + 135;
+    frontRhino.y = world.player.y;
+    pinTarget.x = frontRhino.x + 68;
+    pinTarget.y = world.player.y;
+    world.handlePrimaryMouseUp();
+    expect(frontRhino.armorShells).toBe(0); // 基础 1 层 + 保龄撞击额外 1 层 = 破 2 层！
+    expect(frontRhino.stunTimer ?? 0).toBeGreaterThan(0.8);
   });
 
-  it('fires tethered Shuttle Needles (shuttle_needle) and slices enemies with armor-rip on Yank Recall', () => {
+  it('enforces Shuttle Needle R2 pure WASD dual-stick movement, NO forced auto-recall at max pins, and instant RMB recall', () => {
     const world = new GameWorld();
     world.startNewRun(false, 'shuttle_needle');
-    const rhino = createEnemyFromSpec(902, 'frost_rhino', world.player.x + 140, world.player.y, 1, 1);
+    world.enemies = [];
+
+    // 1. 纯双摇杆：鼠标指到最右侧，不按 WASD 角色绝不会被拉向鼠标！
+    world.player = { x: 640, y: 360 };
+    world.mousePos = { x: 1100, y: 360 };
+    for (let i = 0; i < 10; i++) world.update(0.04);
+    expect(Math.abs(world.player.x - 640)).toBeLessThan(1);
+
+    // 按住 A 向左滑行风筝，同时鼠标仍瞄准最右侧！
+    world.keys.add('KeyA');
+    for (let i = 0; i < 10; i++) world.update(0.04);
+    world.keys.delete('KeyA');
+    expect(world.player.x).toBeLessThan(580);
+
+    // 2. 左键射满 3 针后再点左键：绝不强迫自动收回！
+    world.player = { x: 520, y: 360 };
+    const rhino = createEnemyFromSpec(905, 'frost_rhino', 660, 360, 1, 1);
     world.enemies = [rhino];
-    world.mousePos = { x: rhino.x + 30, y: rhino.y };
+    world.mousePos = { x: 720, y: 360 };
 
     expect(fireShuttleNeedle(world)).toBe(true);
-    expect(world.tetheredNeedles.length).toBe(1);
-
-    // 推进飞行穿过并钉扎在重犀身上
-    for (let i = 0; i < 12; i++) world.update(0.03);
+    for (let i = 0; i < 8; i++) world.update(0.03);
     expect(world.tetheredNeedles[0].pinnedEnemyId).toBe(rhino.id);
-    expect(rhino.armorShells).toBe(2); // 单针穿透不直接碎甲
 
-    // 猛扯收线：拔针额外破甲 + 0.75× 协同爆发！
-    expect(recallShuttleNeedles(world, false)).toBe(true);
+    // 仅插 1 根针时，右键直接秒收并拔针破甲！
+    world.handleSecondaryMouseDown();
     expect(world.tetheredNeedles.length).toBe(0);
+    expect(rhino.armorShells).toBe(0); // 拔针 1 层 + 回抽 1 层 = 碎甲
+    expect(world.mouseRightDown).toBe(false); // 飞梭右键专职收线，不冲突慢放
+
+    // 连续射满 3 针后再点左键，保持 3 针不强制回收并触发满针闪烁提示
+    world.mousePos = { x: 720, y: 300 };
+    expect(fireShuttleNeedle(world)).toBe(true);
+    world.mousePos = { x: 720, y: 360 };
+    expect(fireShuttleNeedle(world)).toBe(true);
+    world.mousePos = { x: 720, y: 420 };
+    expect(fireShuttleNeedle(world)).toBe(true);
+    expect(world.tetheredNeedles.length).toBe(3);
+
+    expect(fireShuttleNeedle(world)).toBe(false);
+    expect(world.tetheredNeedles.length).toBe(3);
+    expect(world.shuttleFullPinFlash).toBeGreaterThan(0);
+
+    // 右键一键收回全部 3 针
+    world.handleSecondaryMouseDown();
+    expect(world.tetheredNeedles.length).toBe(0);
+    expect(recallShuttleNeedles(world, false)).toBe(false);
+  });
+
+  it('implements Loop-Scarf Weave-Slide (blink-close loop damage vs directional dash) and strong multi-enemy loop rewards', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    world.weaveSlideCd = 0;
+
+    // 1. 构造围绕一只重犀的 C 形未闭合红线，鼠标指向早段红线对侧 -> 左键触发【闭环瞬斩并闪烁到终点】！
+    world.trail = [
+      { x: 520, y: 260 },
+      { x: 580, y: 260 },
+      { x: 640, y: 260 },
+      { x: 700, y: 260 },
+      { x: 700, y: 320 },
+      { x: 700, y: 380 },
+      { x: 700, y: 440 },
+      { x: 640, y: 440 },
+      { x: 580, y: 440 },
+      { x: 540, y: 410 },
+    ];
+    world.player = { x: 540, y: 410 };
+    const rhino = createEnemyFromSpec(910, 'frost_rhino', 625, 350, 1, 1);
+    world.enemies = [rhino];
+    world.mousePos = { x: 555, y: 230 }; // 跨越 y=260 早段红线！
+
+    world.handlePrimaryMouseDown();
+    // 已瞬间闪烁到终点附近，立即结算闭环破 2 层甲，并返还 35% 冷却（< 1.6s）！
+    expect(world.player.y).toBeLessThan(260);
     expect(rhino.armorShells).toBe(0);
-    expect(world.threadSlashes.length).toBeGreaterThan(0);
+    expect(world.weaveSlideCd).toBeGreaterThan(0.8);
+    expect(world.weaveSlideCd).toBeLessThan(1.65);
+
+    // 2. 不形成闭环时，左键向该方向发动定向滑步冲锋（不瞬移，进完整 CD）
+    world.weaveSlideCd = 0;
+    world.trail = [
+      { x: 640, y: 360 },
+      { x: 640, y: 380 },
+    ];
+    world.player = { x: 640, y: 380 };
+    world.mousePos = { x: 840, y: 380 };
+    world.handlePrimaryMouseDown();
+    expect(world.player.x).toBe(640); // 不瞬移
+    expect(world.weaveSlideDashTimer).toBeGreaterThan(0.15);
+    expect(world.weaveSlideCd).toBeCloseTo(2.4, 1);
+
+    // 3. 织环「一锅端」5 怪阶梯收益：立刻刷满织步 CD 并赋予冰舞心流加速，伤害显著高于同配近战！
+    const pack = Array.from({ length: 5 }, (_, idx) =>
+      createEnemyFromSpec(920 + idx, 'slime', 610 + (idx % 3) * 28, 340 + Math.floor(idx / 3) * 28, 1, 1)
+    );
+    world.enemies = pack;
+    world.weaveSlideCd = 2.0;
+    resolveClosedLoop(
+      world,
+      {
+        polygon: [
+          { x: 560, y: 300 },
+          { x: 720, y: 300 },
+          { x: 720, y: 420 },
+          { x: 560, y: 420 },
+        ],
+        intersection: { x: 560, y: 300 },
+        cutIndex: 0,
+        area: 19200,
+        perimeter: 560,
+        centroid: { x: 640, y: 360 },
+      },
+      false
+    );
+    expect(world.weaveSlideCd).toBe(0); // 一锅端刷满织步冷却！
+    expect(world.loopFlowTimer).toBeGreaterThan(2.0);
+    expect(world.maxSingleLoopDamage).toBeGreaterThan(140);
   });
 
   it('grants timed 1-layer Terrain Yarn Shield ONLY when terrain-boosted loop hits >=1 enemy, absorbing 1 hit', () => {

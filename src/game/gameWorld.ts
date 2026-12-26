@@ -90,6 +90,7 @@ import {
   recallShuttleNeedles,
   resolveTautFistHeavySlam,
   resolveTautFistJab,
+  triggerLoopWeaveSlide,
 } from './weaponActions';
 
 const ALL_KEEPSAKE_IDS: KeepsakeId[] = [
@@ -132,12 +133,20 @@ export class GameWorld {
 
   public yarnShieldTimer = 0;
   public yarnShieldCd = 0;
-  public yarnTension = 0;
+  public weaveSlideCd = 0;
+  public weaveSlideMaxCd = 2.2;
+  public weaveSlideDashTimer = 0;
+  public weaveSlideAngle = -Math.PI / 2;
+  public loopFlowTimer = 0;
+  public isChargingFist = false;
+  public fistChargeTime = 0;
+  public readonly fistChargeMinHold = 0.16;
+  public fistAimAngle = -Math.PI / 2;
+  public fistChargeFullNotified = false;
   public fistAttackCd = 0;
   public needleFireCd = 0;
-  public isPrimaryMouseHeld = false;
-  public primaryMouseHoldTime = 0;
-  public shuttleHoldRecalled = false;
+  public shuttleFullPinFlash = 0;
+  public shuttleMoveVel: Vec2 = { x: 0, y: 0 };
   public tetheredNeedles: TetheredNeedle[] = [];
   public threadSlashes: ThreadSlashVfx[] = [];
   public delayedEchoes: DelayedEchoBurst[] = [];
@@ -299,7 +308,27 @@ export class GameWorld {
   }
 
   public get isInvincibleDashing(): boolean {
-    return this.dashTimer > 0 || this.chargeDashTimer > 0;
+    return this.dashTimer > 0 || this.chargeDashTimer > 0 || this.weaveSlideDashTimer > 0;
+  }
+
+  public get fistChargeMaxHold(): number {
+    return this.relics.has('spring_coil_fist') ? 0.45 : 0.62;
+  }
+
+  public get fistChargeRatio(): number {
+    if (!this.isChargingFist || this.fistChargeTime < this.fistChargeMinHold) return 0;
+    return Math.min(
+      1,
+      (this.fistChargeTime - this.fistChargeMinHold) /
+        Math.max(0.05, this.fistChargeMaxHold - this.fistChargeMinHold)
+    );
+  }
+
+  public get isShuttleDualStick(): boolean {
+    return (
+      this.weapon === 'shuttle_needle' &&
+      (this.phase === 'playing' || this.phase === 'finale_p1')
+    );
   }
 
   public getWaveBalanceConfig(waveNum: number) {
@@ -480,8 +509,13 @@ export class GameWorld {
 
   public getCurrentSpeedMultiplier(): number {
     const swiftBonus = this.relics.has('swift_shuttle') ? 0.16 : 0;
-    const fistBonus = this.weapon === 'taut_fist' ? 0.08 : 0;
-    return 1 + Math.min(0.36, this.killSpeedPct / 100) + swiftBonus + fistBonus;
+    const loopFlowBonus =
+      this.weapon === 'loop_scarf' && this.loopFlowTimer > 0
+        ? this.loopFlowTimer > 1.8
+          ? 0.22
+          : 0.16
+        : 0;
+    return 1 + Math.min(0.36, this.killSpeedPct / 100) + swiftBonus + loopFlowBonus;
   }
 
   public startNewRun(quickMode: boolean, weapon?: WeaponFormId): void {
@@ -498,9 +532,17 @@ export class GameWorld {
     this.draftRelicPicksLeft = 0;
     this.yarnShieldTimer = 0;
     this.yarnShieldCd = 0;
-    this.yarnTension = 0;
+    this.weaveSlideCd = 0;
+    this.weaveSlideMaxCd = 2.2;
+    this.weaveSlideDashTimer = 0;
+    this.loopFlowTimer = 0;
+    this.isChargingFist = false;
+    this.fistChargeTime = 0;
+    this.fistChargeFullNotified = false;
     this.fistAttackCd = 0;
     this.needleFireCd = 0;
+    this.shuttleFullPinFlash = 0;
+    this.shuttleMoveVel = { x: 0, y: 0 };
     this.tetheredNeedles = [];
     this.threadSlashes = [];
     this.delayedEchoes = [];
@@ -562,12 +604,17 @@ export class GameWorld {
     this.delayedEchoes = [];
     this.yarnShieldTimer = 0;
     this.yarnShieldCd = 0;
-    this.yarnTension = 0;
+    this.weaveSlideCd = 0;
+    this.weaveSlideMaxCd = 2.2;
+    this.weaveSlideDashTimer = 0;
+    this.loopFlowTimer = 0;
+    this.isChargingFist = false;
+    this.fistChargeTime = 0;
+    this.fistChargeFullNotified = false;
     this.fistAttackCd = 0;
     this.needleFireCd = 0;
-    this.isPrimaryMouseHeld = false;
-    this.primaryMouseHoldTime = 0;
-    this.shuttleHoldRecalled = false;
+    this.shuttleFullPinFlash = 0;
+    this.shuttleMoveVel = { x: 0, y: 0 };
     this.enemies = [];
     this.enemyProjectiles = [];
     this.iceSilkWalls = [];
@@ -677,7 +724,10 @@ export class GameWorld {
   }
 
   /**
-   * 鼠标左键主动作分流（按当前红毛线武器形态精准响应，不与右键慢放或空格冲刺冲突！）
+   * 鼠标左键主动作分流（Spec 007 按当前红毛线武器形态精准响应）：
+   * - 织环围巾：发动【织步滑闪】（终点/线段与红毛线形成闭环即瞬斩闪烁，否则向该方向冲锋）
+   * - 绷弦红拳：进入拉弦蓄力（短按快拳 / 按住减速拉弦 → 松手定向 110° 扇形重拳）
+   * - 飞梭织针：向鼠标 360° 精准射出牵线织针（绝不强制满针收回）
    */
   public handlePrimaryMouseDown(): void {
     if (this.phase === 'finale_p2_knot') {
@@ -691,69 +741,102 @@ export class GameWorld {
     if (this.playerFrozenStatue) return;
 
     if (this.weapon === 'loop_scarf') {
-      this.startDashCharge();
+      const res = triggerLoopWeaveSlide(this);
+      if (res && this.wave === 1) this.hasDashedInWave1 = true;
       return;
     }
 
     if (this.weapon === 'taut_fist') {
-      this.triggerTautFistPrimary();
+      if (this.fistAttackCd <= 0) {
+        this.isChargingFist = true;
+        this.fistChargeTime = 0;
+        this.fistChargeFullNotified = false;
+        this.updateFistAimDirection();
+      }
       return;
     }
 
     if (this.weapon === 'shuttle_needle') {
-      this.isPrimaryMouseHeld = true;
-      this.primaryMouseHoldTime = 0;
-      this.shuttleHoldRecalled = false;
       if (this.needleFireCd <= 0) {
         this.needleFireCd = 0.16;
-        const hadFullPins = this.tetheredNeedles.length >= (this.relics.has('five_needle_loom') ? 5 : 3);
         fireShuttleNeedle(this);
-        if (hadFullPins) this.shuttleHoldRecalled = true;
       }
     }
   }
 
   public handlePrimaryMouseUp(): void {
     this.isConfirmHeld = false;
-    this.isPrimaryMouseHeld = false;
-    this.primaryMouseHoldTime = 0;
-    if (this.weapon === 'loop_scarf') {
-      this.releaseDashCharge();
+    if (this.weapon === 'taut_fist' && this.isChargingFist) {
+      const held = this.fistChargeTime;
+      const ratio = this.fistChargeRatio;
+      this.isChargingFist = false;
+      this.fistChargeTime = 0;
+      this.fistChargeFullNotified = false;
+
+      if (
+        (this.phase === 'playing' || this.phase === 'finale_p1') &&
+        !this.playerFrozenStatue &&
+        this.fistAttackCd <= 0
+      ) {
+        if (held < this.fistChargeMinHold) {
+          this.fistAttackCd = 0.25;
+          resolveTautFistJab(this);
+        } else {
+          this.fistAttackCd = 0.56;
+          resolveTautFistHeavySlam(this, Math.max(0.25, ratio), false);
+        }
+      }
     }
   }
 
   /**
-   * 绷弦红拳左键主动触发：
-   * - 张力 >= 65：消耗张力向光标发动【突进重砸】（0.85× 协同爆发 + 撞柱破甲）
-   * - 张力 < 65：仅出轻快缠线拳（低伤、0.2× 叠层、绝不白嫖大结算！）
+   * 鼠标右键分流（Spec 007）：
+   * - 飞梭织针：专属【一键猛扯收线】，只要场上有 ≥1 根针即可随时秒收！
+   * - 织环 / 红拳：按住触发怀表慢放（亦可通过 Shift 触发）
    */
-  public triggerTautFistPrimary(): boolean {
-    if (this.fistAttackCd > 0 || this.playerFrozenStatue) return false;
-    if (this.phase !== 'playing' && this.phase !== 'finale_p1') return false;
-    if (this.yarnTension >= 65) {
-      this.fistAttackCd = 0.48;
-      resolveTautFistHeavySlam(this, false);
-    } else {
-      this.fistAttackCd = 0.26;
-      resolveTautFistJab(this);
+  public handleSecondaryMouseDown(): void {
+    if (
+      this.weapon === 'shuttle_needle' &&
+      (this.phase === 'playing' || this.phase === 'finale_p1') &&
+      !this.playerFrozenStatue
+    ) {
+      recallShuttleNeedles(this, false);
+      return;
     }
-    return true;
+    this.mouseRightDown = true;
+  }
+
+  public handleSecondaryMouseUp(): void {
+    this.mouseRightDown = false;
   }
 
   public triggerDash(): void {
     if (this.dashCd > 0 || this.playerFrozenStatue) return;
     if (this.wave === 1) this.hasDashedInWave1 = true;
 
+    // 飞梭双摇杆模式：空格轻跃严格沿当前 WASD 方向冲刺（静止时朝鼠标方向），绝不乱飞！
+    if (this.isShuttleDualStick) {
+      let kx = 0;
+      let ky = 0;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) ky -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) ky += 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kx -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kx += 1;
+      if (kx !== 0 || ky !== 0) {
+        this.playerAngle = Math.atan2(ky, kx);
+      } else {
+        const dx = this.mousePos.x - this.player.x;
+        const dy = this.mousePos.y - this.player.y;
+        if (Math.hypot(dx, dy) > 8) this.playerAngle = Math.atan2(dy, dx);
+      }
+      this.playerVel.x = Math.cos(this.playerAngle);
+      this.playerVel.y = Math.sin(this.playerAngle);
+    }
+
     const hasPostman = this.knots.some((k) => k.companionId === 'postman');
     const swiftMult = this.relics.has('swift_shuttle') ? 0.72 : 1.0;
     this.dashTimer = 0.28;
     this.dashCd = (hasPostman ? 0.72 : 1.08) * swiftMult;
-
-    // 绷弦红拳：空格溜冰冲刺立刻大幅拉紧双臂红线张力！
-    if (this.weapon === 'taut_fist') {
-      const gain = this.relics.has('spring_coil_fist') ? 46 : 34;
-      this.yarnTension = Math.min(100, this.yarnTension + gain);
-    }
 
     sound.playDash();
     spawnParticles(this, this.player.x, this.player.y, '#ffffff', 9, 145, 4);
@@ -796,8 +879,9 @@ export class GameWorld {
 
   public cancelDashCharge(): void {
     this.isConfirmHeld = false;
-    this.isPrimaryMouseHeld = false;
-    this.primaryMouseHoldTime = 0;
+    this.isChargingFist = false;
+    this.fistChargeTime = 0;
+    this.fistChargeFullNotified = false;
     this.isChargingDash = false;
     this.chargeTime = 0;
     this.chargeFullNotified = false;
@@ -822,16 +906,30 @@ export class GameWorld {
     this.chargeRamHitIds.clear();
     this.shakeMag = Math.max(this.shakeMag, 4 + p * 5);
 
-    if (this.weapon === 'taut_fist') {
-      this.yarnTension = 100;
-    }
-
     sound.playChargeRush(p);
     spawnParticles(this, this.player.x, this.player.y, '#ffd166', Math.round(12 + p * 12), 200, 5);
     addPopup(this, this.player.x, this.player.y - 26, p >= 0.92 ? '满蓄破阵冲锋！' : '蓄力破阵冲锋！', '#ffd166', 1.12);
   }
 
+  private updateFistAimDirection(): void {
+    const dx = this.mousePos.x - this.player.x;
+    const dy = this.mousePos.y - this.player.y;
+    this.fistAimAngle = Math.hypot(dx, dy) > 8 ? Math.atan2(dy, dx) : this.playerAngle;
+  }
+
   private updateChargeAimDirection(): void {
+    if (this.isShuttleDualStick) {
+      let kx = 0;
+      let ky = 0;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) ky -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) ky += 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kx -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kx += 1;
+      if (kx !== 0 || ky !== 0) {
+        this.chargeAimAngle = Math.atan2(ky, kx);
+        return;
+      }
+    }
     const dx = this.mousePos.x - this.player.x;
     const dy = this.mousePos.y - this.player.y;
     this.chargeAimAngle = Math.hypot(dx, dy) > 8 ? Math.atan2(dy, dx) : this.playerAngle;
@@ -872,20 +970,31 @@ export class GameWorld {
 
     if (this.invulnTimer > 0) this.invulnTimer -= rawDt;
     if (this.dashTimer > 0) this.dashTimer -= rawDt;
+    if (this.weaveSlideCd > 0) this.weaveSlideCd = Math.max(0, this.weaveSlideCd - rawDt);
+    if (this.weaveSlideDashTimer > 0) this.weaveSlideDashTimer = Math.max(0, this.weaveSlideDashTimer - rawDt);
+    if (this.loopFlowTimer > 0) this.loopFlowTimer = Math.max(0, this.loopFlowTimer - dt);
+    if (this.shuttleFullPinFlash > 0) this.shuttleFullPinFlash = Math.max(0, this.shuttleFullPinFlash - rawDt);
     if (this.yarnShieldTimer > 0) this.yarnShieldTimer = Math.max(0, this.yarnShieldTimer - rawDt);
     if (this.yarnShieldCd > 0) this.yarnShieldCd = Math.max(0, this.yarnShieldCd - rawDt);
     if (this.fistAttackCd > 0) this.fistAttackCd = Math.max(0, this.fistAttackCd - rawDt);
     if (this.needleFireCd > 0) this.needleFireCd = Math.max(0, this.needleFireCd - rawDt);
-    if (
-      this.weapon === 'shuttle_needle' &&
-      this.isPrimaryMouseHeld &&
-      !this.shuttleHoldRecalled &&
-      (this.phase === 'playing' || this.phase === 'finale_p1')
-    ) {
-      this.primaryMouseHoldTime += rawDt;
-      if (this.primaryMouseHoldTime >= 0.3 && this.tetheredNeedles.length > 0) {
-        this.shuttleHoldRecalled = true;
-        recallShuttleNeedles(this, false);
+    if (this.isChargingFist) {
+      if (
+        this.weapon !== 'taut_fist' ||
+        this.playerFrozenStatue ||
+        (this.phase !== 'playing' && this.phase !== 'finale_p1')
+      ) {
+        this.isChargingFist = false;
+        this.fistChargeTime = 0;
+        this.fistChargeFullNotified = false;
+      } else {
+        this.fistChargeTime += rawDt;
+        this.updateFistAimDirection();
+        if (this.fistChargeRatio >= 1 && !this.fistChargeFullNotified) {
+          this.fistChargeFullNotified = true;
+          sound.playChargeFull();
+          spawnParticles(this, this.player.x, this.player.y, '#ffd166', 10, 130, 4.2);
+        }
       }
     }
     if (this.yarnCutImmunityTimer > 0) this.yarnCutImmunityTimer = Math.max(0, this.yarnCutImmunityTimer - rawDt);
@@ -980,6 +1089,91 @@ export class GameWorld {
   private updatePlayerSkating(dt: number): void {
     if (this.playerFrozenStatue) return;
 
+    const prevX = this.player.x;
+    const prevY = this.player.y;
+    const bounds = getStageBounds(this.stage);
+    const baseSpeed = (this.hasSenseActive('musicbox') ? 288 : 256) * this.getCurrentSpeedMultiplier();
+
+    // 分支 A：飞梭织针纯双摇杆操控（R2）——WASD/方向键 8 向冰面滑行，鼠标 100% 独立瞄准不吸人！
+    if (this.isShuttleDualStick) {
+      let kx = 0;
+      let ky = 0;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) ky -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) ky += 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kx -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kx += 1;
+
+      let speed = baseSpeed;
+      if (this.ghostSpeedTimer > 0) speed *= 1.32;
+      if (this.iceSilkSlowTimer > 0) {
+        this.iceSilkSlowTimer = Math.max(0, this.iceSilkSlowTimer - dt);
+        speed *= 0.52;
+      }
+
+      if (this.chargeDashTimer > 0) {
+        const rushSpd = speed * (2.05 + this.chargeDashPower * 0.72);
+        this.shuttleMoveVel.x = this.playerVel.x * rushSpd;
+        this.shuttleMoveVel.y = this.playerVel.y * rushSpd;
+      } else if (this.dashTimer > 0) {
+        const dashSpd = speed * 1.88;
+        this.shuttleMoveVel.x = this.playerVel.x * dashSpd;
+        this.shuttleMoveVel.y = this.playerVel.y * dashSpd;
+      } else if (kx !== 0 || ky !== 0) {
+        const len = Math.hypot(kx, ky) || 1;
+        const targetVx = (kx / len) * speed;
+        const targetVy = (ky / len) * speed;
+        const blend = Math.min(1, 16 * dt);
+        this.shuttleMoveVel.x += (targetVx - this.shuttleMoveVel.x) * blend;
+        this.shuttleMoveVel.y += (targetVy - this.shuttleMoveVel.y) * blend;
+        this.playerAngle = Math.atan2(ky, kx);
+        this.playerVel.x = kx / len;
+        this.playerVel.y = ky / len;
+      } else {
+        // 松开 WASD 后轻盈冰面滑停（~0.12s 停稳，不乱漂！）
+        const damp = Math.exp(-14 * dt);
+        this.shuttleMoveVel.x *= damp;
+        this.shuttleMoveVel.y *= damp;
+        if (Math.hypot(this.shuttleMoveVel.x, this.shuttleMoveVel.y) < 8) {
+          this.shuttleMoveVel.x = 0;
+          this.shuttleMoveVel.y = 0;
+        }
+      }
+
+      let windPushX = 0;
+      let windPushY = 0;
+      for (const wz of this.stage.windZones) {
+        if (
+          this.player.x >= wz.x &&
+          this.player.x <= wz.x + wz.w &&
+          this.player.y >= wz.y &&
+          this.player.y <= wz.y + wz.h
+        ) {
+          windPushX += wz.fx * 68;
+          windPushY += wz.fy * 68;
+        }
+      }
+
+      this.player.x = Math.max(
+        bounds.minX,
+        Math.min(bounds.maxX, this.player.x + (this.shuttleMoveVel.x + windPushX) * dt)
+      );
+      this.player.y = Math.max(
+        bounds.minY,
+        Math.min(bounds.maxY, this.player.y + (this.shuttleMoveVel.y + windPushY) * dt)
+      );
+      resolvePillarCollisions(this.player, 15, this.stage);
+
+      const movedStep = Math.hypot(this.player.x - prevX, this.player.y - prevY);
+      if (movedStep > 0.4) {
+        this.playerAnimPhase += Math.max(4 * dt, movedStep * 0.14);
+      }
+      if (movedStep > 2.5) {
+        if (this.skateTracks.length >= MAX_SKATE_TRACKS) this.skateTracks.shift();
+        this.skateTracks.push({ x1: prevX, y1: prevY + 9, x2: this.player.x, y2: this.player.y + 9, life: 1.0 });
+      }
+      return;
+    }
+
     let desiredAngle = this.playerAngle;
     let cursorDist = 999;
     let kx = 0;
@@ -989,8 +1183,12 @@ export class GameWorld {
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kx -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kx += 1;
 
-    if (kx !== 0 || ky !== 0) desiredAngle = Math.atan2(ky, kx);
-    else {
+    if (this.weaveSlideDashTimer > 0) {
+      desiredAngle = this.weaveSlideAngle;
+      this.playerAngle = this.weaveSlideAngle;
+    } else if (kx !== 0 || ky !== 0) {
+      desiredAngle = Math.atan2(ky, kx);
+    } else {
       const dx = this.mousePos.x - this.player.x;
       const dy = this.mousePos.y - this.player.y;
       cursorDist = Math.hypot(dx, dy);
@@ -1007,18 +1205,29 @@ export class GameWorld {
     this.playerVel.x = Math.cos(this.playerAngle);
     this.playerVel.y = Math.sin(this.playerAngle);
 
-    let speed = (this.hasSenseActive('musicbox') ? 288 : 256) * this.getCurrentSpeedMultiplier();
+    let speed = baseSpeed;
     if (this.phase === 'finale_p2_knot') {
       // 终局 P2 能源耗尽的沉重阻力感！
       const drain = Math.min(1, this.finaleShrinkElapsed / this.finaleShrinkDuration);
       speed *= 0.85 - drain * 0.36;
     } else if (this.phase === 'finale_p3_heart') {
       speed = 355; // 满血全彩极速画爱心！
-    } else if (this.chargeDashTimer > 0) speed *= 2.05 + this.chargeDashPower * 0.72;
-    else if (this.dashTimer > 0) speed *= 1.82;
-    else if (this.isChargingDash && this.chargeTime >= this.chargeMinHold) speed *= 0.56;
-    else if (cursorDist < 32 && kx === 0 && ky === 0) speed *= Math.max(0.35, cursorDist / 32);
-    else if (Math.abs(diff) > 1.15) speed *= 0.84;
+    } else if (this.weaveSlideDashTimer > 0) {
+      speed *= 2.15; // 织步未闭环时的定向滑步冲锋！
+    } else if (this.chargeDashTimer > 0) {
+      speed *= 2.05 + this.chargeDashPower * 0.72;
+    } else if (this.dashTimer > 0) {
+      speed *= 1.82;
+    } else if (this.isChargingFist && this.fistChargeTime >= 0.12) {
+      // 绷弦红拳拉弦蓄力：显著减速暴露破绽（超压发条拳缓和至 0.66×）！
+      speed *= this.relics.has('spring_coil_fist') ? 0.66 : 0.42;
+    } else if (this.isChargingDash && this.chargeTime >= this.chargeMinHold) {
+      speed *= 0.56;
+    } else if (cursorDist < 32 && kx === 0 && ky === 0) {
+      speed *= Math.max(0.35, cursorDist / 32);
+    } else if (Math.abs(diff) > 1.15) {
+      speed *= 0.84;
+    }
     if (this.ghostSpeedTimer > 0) speed *= 1.32;
     if (this.iceSilkSlowTimer > 0) {
       this.iceSilkSlowTimer = Math.max(0, this.iceSilkSlowTimer - dt);
@@ -1053,9 +1262,6 @@ export class GameWorld {
       }
     }
 
-    const prevX = this.player.x;
-    const prevY = this.player.y;
-    const bounds = getStageBounds(this.stage);
     this.player.x = Math.max(
       bounds.minX,
       Math.min(bounds.maxX, this.player.x + (this.playerVel.x * speed + windPushX) * dt)
@@ -1069,16 +1275,6 @@ export class GameWorld {
     const movedStep = Math.hypot(this.player.x - prevX, this.player.y - prevY);
     if (movedStep > 0.4) {
       this.playerAnimPhase += Math.max(4 * dt, movedStep * 0.14);
-    }
-
-    // 【绷弦 · 缠臂红拳】：高速滑行拉紧双臂红线积攒张力，原地站撸缓慢回落！
-    if (this.weapon === 'taut_fist' && (this.phase === 'playing' || this.phase === 'finale_p1')) {
-      const rate = this.relics.has('spring_coil_fist') ? 0.28 : 0.19;
-      if (movedStep > 1.2) {
-        this.yarnTension = Math.min(100, this.yarnTension + movedStep * rate);
-      } else {
-        this.yarnTension = Math.max(0, this.yarnTension - 7 * dt);
-      }
     }
 
     if (movedStep > 2.5) {
@@ -1101,8 +1297,11 @@ export class GameWorld {
       this.trimTrailToMaxLength();
 
       let snapRadius = this.hasSenseActive('mirror') ? 48 : 24;
-      // 织环专属【冲刺斩环】：轻跃/冲刺穿回自己红线时大幅放宽封口吸附，顺滑斩合！
-      if (this.weapon === 'loop_scarf' && (this.dashTimer > 0 || this.chargeDashTimer > 0)) {
+      // 织环专属【冲刺斩环】：轻跃/滑步穿回自己红线时大幅放宽封口吸附，顺滑斩合！
+      if (
+        this.weapon === 'loop_scarf' &&
+        (this.dashTimer > 0 || this.chargeDashTimer > 0 || this.weaveSlideDashTimer > 0)
+      ) {
         snapRadius = Math.max(snapRadius, 68);
       }
       const closed = detectSelfLoop(this.trail, 118, snapRadius);

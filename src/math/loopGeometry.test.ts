@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computePolygonMetrics,
   detectSelfLoop,
+  detectSlideLoopClosure,
   generateHeartPolygon,
   pointInPolygon,
 } from './loopGeometry';
@@ -39,6 +40,37 @@ describe('Red-Scarf Snake-Loop Geometry Engine', () => {
       { x: 8, y: 2 },
     ];
     expect(detectSelfLoop(jitter, 120, 0)).toBeNull();
+  });
+
+  it('detects Weave-Slide closure when slide segment crosses or snaps to early trail, and returns null otherwise', () => {
+    const cTrail = [
+      { x: 200, y: 200 },
+      { x: 260, y: 200 },
+      { x: 320, y: 200 },
+      { x: 380, y: 200 },
+      { x: 380, y: 260 },
+      { x: 380, y: 320 },
+      { x: 380, y: 380 },
+      { x: 320, y: 380 },
+      { x: 260, y: 380 },
+      { x: 220, y: 340 },
+    ];
+    const start = { x: 220, y: 340 };
+
+    // 1. 滑步线段穿过 y=200 早段红线 -> 判定闭环！
+    const crossEnd = { x: 240, y: 160 };
+    const crossed = detectSlideLoopClosure(cTrail, start, crossEnd, 115, 42);
+    expect(crossed).not.toBeNull();
+    expect(pointInPolygon({ x: 310, y: 290 }, crossed!.polygon)).toBe(true);
+
+    // 2. 终点落在早段线尾 (200, 200) 的 42px 吸附半径内 -> 亦判定闭环！
+    const snapEnd = { x: 215, y: 228 };
+    const snapped = detectSlideLoopClosure(cTrail, start, snapEnd, 115, 42);
+    expect(snapped).not.toBeNull();
+
+    // 3. 朝外侧滑步远离红线 -> 不构成闭环，返回 null
+    const awayEnd = { x: 100, y: 440 };
+    expect(detectSlideLoopClosure(cTrail, start, awayEnd, 115, 42)).toBeNull();
   });
 
   it('generates screen-spanning <3 heart polygon centered on Her', () => {

@@ -52,9 +52,9 @@ export interface DoctrineDef {
 }
 
 export type WeaponFormId =
-  | 'loop_scarf'      // 织环 · 冰舞围巾（经典绕圈 + 软墙围牧 + 冲刺斩环 + 满额 1.0× 协同）
-  | 'taut_fist'       // 绷弦 · 缠臂红拳（红毛线缠双臂：溜冰攒张力 → 满张力突进重砸 0.85× + 撞柱破甲）
-  | 'shuttle_needle'; // 飞梭 · 牵线织针（红线弹弓射穿透织针钉场 → 猛扯回抽割裂 0.75× + 拔针破甲）
+  | 'loop_scarf'      // 织环 · 冰舞围巾（绕圈统治 1.20× + 左键织步滑闪闭环瞬斩 + 一锅端阶梯收益）
+  | 'taut_fist'       // 绷弦 · 缠臂红拳（按住左键减速拉弦蓄力 → 松手定向 110° 扇形重拳 + 撞柱保龄球）
+  | 'shuttle_needle'; // 飞梭 · 牵线织针（纯 WASD 双摇杆走位 + 鼠标瞄准左键射针 + 右键随时秒扯收线）
 
 export type WeaveRelicId =
   // 10 枚通用机制改件（跨所有红毛线武器通用，通过组合涌现流派）

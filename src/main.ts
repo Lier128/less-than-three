@@ -65,7 +65,7 @@ async function bootstrap(): Promise<void> {
     if (e.button === 0) {
       world.handlePrimaryMouseDown();
     } else if (e.button === 2) {
-      world.mouseRightDown = true;
+      world.handleSecondaryMouseDown();
     }
   });
 
@@ -73,7 +73,7 @@ async function bootstrap(): Promise<void> {
     if (e.button === 0) {
       world.handlePrimaryMouseUp();
     } else if (e.button === 2) {
-      world.mouseRightDown = false;
+      world.handleSecondaryMouseUp();
     }
   });
 

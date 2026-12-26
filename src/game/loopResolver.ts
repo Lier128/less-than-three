@@ -57,12 +57,21 @@ export interface LoopWorldContext {
   activeDuos: DuoResonanceId[];
   yarnShieldTimer: number;
   yarnShieldCd: number;
-  yarnTension: number;
+  trail: Vec2[];
+  yarnBrokenTimer: number;
+  invulnTimer: number;
+  weaveSlideCd: number;
+  weaveSlideMaxCd: number;
+  weaveSlideDashTimer: number;
+  weaveSlideAngle: number;
+  loopFlowTimer: number;
+  shuttleFullPinFlash: number;
   tetheredNeedles: TetheredNeedle[];
   threadSlashes: ThreadSlashVfx[];
   delayedEchoes: DelayedEchoBurst[];
   turretOrbitAngle: number;
   bodyKeepsakes: Set<KeepsakeId>;
+  hasSenseActive: (id: KeepsakeId) => boolean;
   knots: BoundKnot[];
   enemies: Enemy[];
   enemyProjectiles: EnemyProjectile[];
@@ -694,18 +703,21 @@ export interface SynergyBurstOpts {
   pillarWrapped: boolean;
   windBoosted: boolean;
   isLightningCut: boolean;
+  isWeaveSnap?: boolean;
   burstKind: 'loop' | 'taut_slam' | 'shuttle_recall';
+  procOverride?: number;
   wallSlamCount?: number;
   recalledNeedleCount?: number;
+  crossSlashCount?: number;
 }
 
 /**
- * 统一核心爆发结算器（Spec 006 防崩坏数学契约）：
+ * 统一核心爆发结算器（Spec 006 / 007 防崩坏与风险收益重定契约）：
  * finalDamage = round(baseChips * additivePool * skillMult(<=1.35) * procCoeff)
  * 其中 reactionMult(<=1.50) 在 applyDamageToEnemy 中独立封顶结算！
- * - 织环绕圈：1.0× 满额触发系数 + 清弹幕 + 全圈状态传染 + 地形互动限时织绒护盾
- * - 绷弦红拳突进重砸：0.85× 触发系数 + 撞柱眩晕破甲
- * - 飞梭织针猛扯收线：0.75× 触发系数 + 拔针额外破甲
+ * - 织环绕圈：1.20× 顶格协同 + 默认 2 层破甲 + 多怪一锅端阶梯奖赏 + 清弹幕 + 全圈传染 + 织步瞬斩
+ * - 绷弦红拳定向重拳：蓄力 0.38×~0.65× 协同 + 默认 1 层破甲（撞柱/撞墙/保龄球撞怪触发额外破甲与眩晕）
+ * - 飞梭织针右键收线：按针数阶梯 0.48×~0.95× 协同 + 拔针破甲 + 多线交织割裂
  */
 export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstOpts): void {
   const { polygon, centroid, area, perimeter, targets, campfireBoosted, pillarWrapped, windBoosted } = opts;
@@ -729,12 +741,15 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     }
   }
 
-  const procCoeff = WEAPON_FORM_MAP[world.weapon].procCoeff;
+  const procCoeff = opts.procOverride ?? WEAPON_FORM_MAP[world.weapon].procCoeff;
   const emptySlots = 8 - world.bodyKeepsakes.size;
 
-  // 1. 基础底伤池（严格收敛）
+  // 1. 基础底伤池（织环冒险多包怪享受每只 +12 底伤，显著高于近战/飞梭的 +6！）
   let baseChips =
-    30 + Math.min(8, enemyCount) * 8 + Math.min(36, world.grazeBonusChips) + (campfireBoosted ? 24 : 0);
+    30 +
+    Math.min(8, enemyCount) * (isLoop ? 12 : 6) +
+    Math.min(36, world.grazeBonusChips) +
+    (campfireBoosted ? 24 : 0);
   world.grazeBonusChips = 0;
 
   // 2. 唯一加算增伤池（伙伴/信物/星级/连击/拆件全并入加算，杜绝多乘区指数爆炸！）
@@ -746,7 +761,8 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     additiveBonus += 0.22;
   }
 
-  let armorPierce = isSlam ? 2 : 1;
+  // 织环默认 2 层破甲（小圈 3 层），近战与飞梭默认 1 层（靠撞柱/拔针/交织叠加）
+  let armorPierce = isLoop ? 2 : 1;
   let lingerDuration = world.relics.has('prism_canvas') ? 7.5 : campfireBoosted ? 4.4 : 2.8;
   let isFireZone = campfireBoosted || world.relics.has('ember_thread') || world.activeDuos.includes('neon_blaze');
   let applyPaintToTargets = world.relics.has('prism_canvas');
@@ -754,7 +770,32 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
   let applyChillToTargets = world.relics.has('frost_braid');
   let applySparkCount = world.relics.has('volt_spool') ? 1 : 0;
   let painterAmplifyActive = false;
-  let bonusTagNote = isSlam ? '绷弦重砸' : isRecall ? `扯线收割 ×${opts.recalledNeedleCount ?? 1}` : '';
+  let bonusTagNote = isSlam ? '绷弦重拳' : isRecall ? `扯线收割 ×${opts.recalledNeedleCount ?? 1}` : '';
+
+  // 织环专属「一锅端」多怪阶梯奖赏 + 冰舞心流提速！
+  if (isLoop && enemyCount >= 1) {
+    if (enemyCount >= 5) {
+      additiveBonus += 0.42;
+      world.weaveSlideCd = 0;
+      world.dashCd = Math.min(world.dashCd, 0.25);
+      world.loopFlowTimer = Math.max(world.loopFlowTimer, 2.2);
+      for (const e of world.enemies) {
+        if (e.hp > 0 && dist(e, centroid) < 290) {
+          e.vx += (centroid.x - e.x) * 1.45;
+          e.vy += (centroid.y - e.y) * 1.45;
+        }
+      }
+      bonusTagNote = '一锅端 · 星穹收网！';
+    } else if (enemyCount >= 3) {
+      additiveBonus += 0.22;
+      world.weaveSlideCd *= 0.65;
+      world.dashCd *= 0.65;
+      world.loopFlowTimer = Math.max(world.loopFlowTimer, 1.8);
+      bonusTagNote = '满载绞杀！';
+    } else {
+      world.loopFlowTimer = Math.max(world.loopFlowTimer, 1.5);
+    }
+  }
 
   // 3. 独立乘区 ①：操作 / 几何奖赏（严格硬封顶 1.35×！）
   let skillMult = 1.0;
@@ -762,7 +803,7 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     if (perimeter > 0 && perimeter < 340) {
       skillMult *= 1.22;
       armorPierce += 1;
-      bonusTagNote = '精巧快切破甲';
+      bonusTagNote = bonusTagNote ? `${bonusTagNote}·快切破甲` : '精巧快切破甲';
     } else if (perimeter > 680) {
       for (const e of world.enemies) {
         if (e.hp > 0 && dist(e, centroid) < 275) {
@@ -770,8 +811,12 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
           e.vy += (centroid.y - e.y) * 1.15;
         }
       }
-      bonusTagNote = '广域聚束';
+      bonusTagNote = bonusTagNote || '广域聚束';
     }
+  }
+  if (opts.isWeaveSnap) {
+    skillMult *= 1.15;
+    bonusTagNote = bonusTagNote ? `${bonusTagNote}·织步瞬斩` : '织步瞬斩';
   }
   if (pillarWrapped) {
     const hasCompass = world.relics.has('pillar_compass');
@@ -784,8 +829,13 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     bonusTagNote = bonusTagNote ? `${bonusTagNote}·顺风成环` : '顺风成环';
   }
   if (opts.wallSlamCount && opts.wallSlamCount > 0) {
-    skillMult *= 1.22;
-    bonusTagNote = '绷弦撞柱重砸';
+    skillMult *= 1.26;
+    bonusTagNote = '绷弦撞击处决';
+  }
+  if (opts.crossSlashCount && opts.crossSlashCount > 0) {
+    skillMult *= 1.18;
+    armorPierce += 1;
+    bonusTagNote = bonusTagNote ? `${bonusTagNote}·交织割裂` : '交织割裂';
   }
   if (opts.isLightningCut) {
     const hasPenAwakened = world.knots.some((k) => k.keepsakeId === 'pen');
@@ -1094,8 +1144,9 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
 export function resolveClosedLoop(
   world: LoopWorldContext,
   loop: ClosedLoopResult,
-  isLightningCut = false
-): void {
+  isLightningCut = false,
+  isWeaveSnap = false
+): number {
   const { polygon, centroid, area, perimeter } = loop;
 
   // 1. 织环绕圈专属统治力：闭合瞬间蒸发圈内（及中心近距）全部敌方冰锥弹幕！
@@ -1161,7 +1212,7 @@ export function resolveClosedLoop(
     });
     spawnParticles(world, loop.intersection.x, loop.intersection.y, '#ff758f', 6, 95, 4);
     sound.playGraze();
-    return;
+    return 0;
   }
 
   executeSynergyBurst(world, {
@@ -1174,6 +1225,8 @@ export function resolveClosedLoop(
     pillarWrapped,
     windBoosted,
     isLightningCut,
+    isWeaveSnap,
     burstKind: 'loop',
   });
+  return trappedEnemies.length;
 }

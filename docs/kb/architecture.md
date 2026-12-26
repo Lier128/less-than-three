@@ -23,10 +23,10 @@
 | `src/data/roguelikeData.ts` | 8 件可拆模块信物（含机械警告/覆写日志与元素标签）与 8 位伙伴护符（含终局归还台词） | 赛道 A · 玩法数值 |
 | `src/data/stages.ts` | 5 夜多场景舞台定义（松林灯柱、冰湖顺风带、钟楼石桥墩、安全随机刷点与柱体碰撞） | 赛道 A · 玩法数值 |
 | `src/data/buildTree.ts` | 3 把纯红毛线开局武器（`WEAPON_FORMS`）、16 枚编织改件（`WEAVE_RELICS`）、4 组隐藏双元素共鸣（`DUO_RESONANCES`）与篝火 3 选 1 抽取器 | 赛道 A · 玩法数值 |
-| `src/math/loopGeometry.ts` + `.test.ts` | 纯数学几何引擎：`segmentIntersectionExact`、`computePolygonMetrics`、`detectSelfLoop`、`pointInPolygon`、`distToSegment`、`generateHeartPolygon` | 赛道 A · 玩法数值 |
-| `src/game/gameWorld.ts` + `.test.ts` | 主状态机与物理编排器，调度 `loopResolver` / `weaponActions` / `enemyBehaviors` / `finaleDirector` / `playerSkills`，管理地形限时护盾、干花工坊与改件/共鸣状态 | 赛道 A · 玩法数值 |
-| `src/game/loopResolver.ts` | 统一核心爆发结算器：加算增伤池 + 硬封顶双乘区（≤1.35× / ≤1.50×）× 武器触发系数、织环消弹幕/元素传染、地形限时护盾与有限燃料篝火 | 赛道 A · 玩法数值 |
-| `src/game/weaponActions.ts` | 绷弦红拳（溜冰攒张力 → 突进重砸 + 撞柱崩甲眩晕）与飞梭牵线织针（穿透钉场 + 猛扯收线割裂 + 五针绊网）武器逻辑模块 | 赛道 A · 玩法数值 |
+| `src/math/loopGeometry.ts` + `.test.ts` | 纯数学几何引擎：`segmentIntersectionExact`、`computePolygonMetrics`、`detectSelfLoop`、`detectSlideLoopClosure`（织步闭环判定）、`pointInPolygon`、`distToSegment`、`generateHeartPolygon` | 赛道 A · 玩法数值 |
+| `src/game/gameWorld.ts` + `.test.ts` | 主状态机与物理编排器，调度 `loopResolver` / `weaponActions` / `enemyBehaviors` / `finaleDirector` / `playerSkills`，管理织环织步滑闪、红拳拉弦蓄力、飞梭纯 WASD 双摇杆、地形限时护盾与改件/共鸣状态 | 赛道 A · 玩法数值 |
+| `src/game/loopResolver.ts` | 统一核心爆发结算器：加算增伤池 + 硬封顶双乘区（≤1.35× / ≤1.50×）× 武器触发系数（织环 `1.20×` / 红拳 `0.38~0.65×` / 飞梭 `0.48~0.95×`）、织环一锅端阶梯/消弹幕/传染、地形限时护盾与有限燃料篝火 | 赛道 A · 玩法数值 |
+| `src/game/weaponActions.ts` | 三武器专属操作模块：织环【织步滑闪】闭环瞬斩/定向冲锋、绷弦红拳 `110°` 窄扇形蓄力重拳 + 保龄球撞柱、飞梭织针精准钉场与右键随时阶梯回抽 | 赛道 A · 玩法数值 |
 | `src/game/enemyBehaviors.ts` | 全 10 类敌人与 ① 裁缝蛛王 / ② 吞火霜兽小 Boss AI、平滑转向步态、实体冰丝墙减速/劈碎、织环软墙围牧与弹幕更新 | 赛道 A · 玩法数值 |
 | `src/game/playerSkills.ts` | 1~8 主动信物技、三武器适配的 `[E]` 闪电特技、回响双结延迟副震队列、发条伴星拦弹与飞梭针帧更新 | 赛道 A · 玩法数值 |
 | `src/game/finaleDirector.ts` | 山顶三幕机器人交互式终局导演：P1 暴雪寒潮挡风 → P2 沉重缩线与长按 1.5s 卸载 `<3` 核心 + 2.2s 寂静 → P3 旅人归还感官 + 玩家亲手滑行织心 + `<3` 旋转解码 | 赛道 A · 玩法数值 |
@@ -46,7 +46,7 @@
 4. **双层输出**：Canvas 每帧重绘舞台与特效；DOM HUD 采用事件驱动 `onHudDirty` 全量渲染 + `0.2s` 轻量 `tickClockOnly()` 局部刷新数值；音频通过 `syncAudioSense()` 实时联动 `[3] 发条八音盒` 状态与伙伴数量。
 
 ## 常用已验证命令（均于本仓库实测通过）
-- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 3/3 + `gameWorld.test.ts` 14/14，合计 17/17 通过）
+- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 4/4 + `gameWorld.test.ts` 15/15，合计 19/19 通过）
 - 类型检查与生产构建：`npm run build`（`tsc && vite build`，产出 `dist/`）
 - 本地开发预览：`npm run dev`（`vite --port 5173`，多 worktree 可用 `npx vite --port 5174`）
 - Worktree 管理：`npm run wt:list` / `npm run wt:new <branch>` / `npm run wt:sync <branch>` / `npm run wt:land <branch>` / `npm run wt:checkpoint <label>`

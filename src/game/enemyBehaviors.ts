@@ -764,15 +764,21 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       host.damagePlayerHeart();
     }
 
-    // 碰线博弈（织环围巾专属：软墙围牧 + 余烬/电弧擦线 + 剪刀蟹博弈）
+    // 碰线博弈（织环围巾专属：强化软墙围牧 + 余烬/电弧擦线 + 剪刀蟹博弈）
     if (host.usesScarf && host.yarnBrokenTimer <= 0 && host.trail.length > 5) {
-      const shepherdSlow = host.relics.has('shepherd_cord') ? 0.62 : 0.38;
+      const shepherdSlow = host.relics.has('shepherd_cord') ? 0.74 : 0.52;
+      const midPt = host.trail[Math.floor(host.trail.length * 0.5)];
       for (let i = 0; i < host.trail.length - 4; i += 2) {
         if (distToSegment(e, host.trail[i], host.trail[i + 1]) < e.radius + 7) {
-          // 织环【软墙围牧】：普通小怪碰红线受柔和阻力与减速，不易溜出半闭合圈！
+          // 织环【软墙围牧】：普通小怪碰红线受显著阻力并向红线弧内侧轻拉，防止合口前溜走！
           if (!e.isMiniBoss && e.kind !== 'scissor_crab') {
             e.x -= (dx / d) * e.speed * shepherdSlow * dt;
             e.y -= (dy / d) * e.speed * shepherdSlow * dt;
+            const inX = (midPt.x + host.player.x) * 0.5 - e.x;
+            const inY = (midPt.y + host.player.y) * 0.5 - e.y;
+            const inD = Math.hypot(inX, inY) || 1;
+            e.x += (inX / inD) * e.speed * (host.relics.has('shepherd_cord') ? 0.34 : 0.2) * dt;
+            e.y += (inY / inD) * e.speed * (host.relics.has('shepherd_cord') ? 0.34 : 0.2) * dt;
           }
           if (hasSculptor) {
             e.x -= (dx / d) * e.speed * 0.45 * dt;
