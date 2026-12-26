@@ -976,7 +976,7 @@
 
 .finale-whisper-bar {
   position: absolute;
-  bottom: 62px;
+  bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
   padding: 10px 22px;
@@ -1702,7 +1702,7 @@
 .gift-ceremony-bar {
   position: absolute;
   left: 50%;
-  bottom: 72px;
+  bottom: 22px;
   transform: translateX(-50%);
   width: 780px;
   padding: 10px 16px;

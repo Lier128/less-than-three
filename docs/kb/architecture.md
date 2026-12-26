@@ -6,10 +6,10 @@
 - `src/`：全部游戏源码（TypeScript 严格模式，无重型游戏引擎依赖，Vite 打包至 `dist/`）。
 - `public/assets/`：静态底图与切片精灵资产：
   - 12 张 `1280×720` 六大舞台双态底图（雪镇、松林、冰湖、古桥、**独立第 5 夜绝岭风雪前哨**、山顶天文台全彩 + 复古炭笔素描）。
-  - `public/assets/sprites/*.png`：全套统一高精细 16/32-bit 像素精灵，含 **12 张 3×2 三朝向行走循环精灵表**（主角 `UNIT-143` + 全部 11 种立绘型 Boss/生态怪：史莱姆、裂影雪团、雪灵、v5.2 重绘的吞火霜兽与霜铃歌者，以及 v5.3 补齐的永冬雪崩巨像、镜像残躯 `UNIT-089`、报时铜傀、风雪唤潮者、冰刃滑行者与滚雪球小妖）、**v5.5 三武器专属像素精灵（`weapon_taut_gauntlet.png` / `weapon_shuttle_needle.png` / `weapon_loop_charm.png`）**、**8 位旅人专属精灵**、**v5.2 重绘终局双阶段圣像 + 独立悬浮巨拳（`boss_colossus{,_enraged,_hand}.png`）、冰晶黄铜裁缝蛛王（`tailor_spider.png`）、霜壳战犀（`frost_rhino.png`）与星盘棱镜炮台（`icicle_caster.png`）**，以及全部 9 种纯俯视 360° 旋转生态怪精灵。
-  - `public/assets/title_bg.jpg`（`1280×720` 无字 16-bit 冬夜像素主视觉）与 `public/assets/ui/title_logo.png`（`656×388` 透明像素艺字徽标）：Nano Banana 定制开局标题首屏资产。
-  - `public/assets/ui/card_{silver,gold,prismatic}_frame.png`（`360×540`）与 `public/assets/augments/*.png`（16 枚 `96×96` 透明像素图标）：Nano Banana 定制三阶红线织法卡框与全套织法徽章。
+  - `public/assets/sprites/*.png`：全套统一高精细 16/32-bit 像素精灵，含 **v6.0 全面升级的全场 360° 俯视旋转 Boss/精英/小怪贴图（含新 Boss 提灯狱卒 `lantern_warden.png`、镜像自我 `mirror_self.png`、霜镰行刑官 `frost_executioner.png`、终局三阶段 `boss_colossus_phase3.png`、新精英 `frost_bomber.png` / `prism_weaver.png`、全部旧 Boss/怪纯俯视升级版 `*_td.png` 与俯视技能特效 `vfx_yarn_shield_ring.png` / `vfx_deflect_orb.png` / `vfx_frost_scythe.png` / `stage_portal.png`）**、主角 3×2 行走表、v5.5 三武器专属像素精灵与 8 位旅人专属精灵。
+  - `public/assets/title_bg.jpg`、`public/assets/ui/title_logo.png`、`public/assets/ui/weapon_emblem_{loop,fist,shuttle}.png`（三武器圆形徽章）、`public/assets/ui/boss_bar_frame.png`（Boss 雕花橡木黄铜血条框）、`public/assets/ui/hud_ribbon_frame.png`（红结木牌横幅框）、三阶红线织法卡框与 16 枚 `96×96` 织法图标。
 - `scripts/`：工程与资产辅助脚本：
+  - `scripts/process_v6_assets.py`：v6.0 全部 26 份 Nano Banana 俯视 Boss/精英/技能贴图与 UI 纹章/边框四边连通洪泛去绿幕 + 孔洞清理 + 两轮 Despill 切片器。
   - `scripts/worktree.ps1`：Windows PowerShell 5.1 多 Agent `git worktree` 并行开发助手（含 `node_modules` Junction 复用与安全解绑）。
   - `scripts/process_title_assets.py`：开局标题无字背景导出与绿幕像素标题徽标连通洪泛抠图/Despill 切片脚本。
   - `scripts/process_augment_assets.py`：海克斯卡框与 4×2 天赋图标表绿幕抠图、去溢色与等比居中切片器。
@@ -39,8 +39,8 @@
 | `src/game/loopResolver.ts` | 统一核心爆发结算器：加算增伤池 + 硬封顶双乘区（≤1.35× / ≤1.50×）× 武器触发系数（织环 `1.20×` / 红拳 `0.38~0.65×` / 飞梭 `0.48~0.95×`）、三阶海克斯缩放、地形限时护盾、Boss 地形反制高光与有限燃料篝火 | 赛道 A · 玩法数值 |
 | `src/game/weaponActions.ts` | 三武器专属操作模块：织环【织步滑闪】闭环瞬斩/完美织闪反切、绷弦红拳 `110°` 窄扇形蓄力重拳 + 炽弦刚拳精准窗/保龄球撞柱、飞梭织针正面盾弹针/绕背插针背后扯线/棱彩绊网弹反（均支持全 6 关地形机关与截断 `mirror_wire`） | 赛道 A · 玩法数值 |
 | `src/game/stageHazards.ts` + `stageEcology.test.ts` | v5.0 全 6 关双向地形机关引擎（`triggerTerrainAt` 统一兼容织环/绷弦/飞梭/冲锋、双向风带、撞柱震雪、坠桥绝杀、薄冰冰窟、摆锤扫荡、雪崩、白化暴雪与星辰透镜） | 赛道 A · 玩法数值 |
-| `src/game/enemyBehaviors.ts` + `src/game/v5EnemyBehaviors.ts` | 全 19 类敌人与 4 大守门小 Boss（吞火霜兽 / 裂湖寒螭 / 裁缝蛛王 / 永冬雪崩巨像）AI、平滑转向步态、实体冰丝墙、织环软墙围牧与地形进阶招式 | 赛道 A · 玩法数值 |
-| `src/game/playerSkills.ts` | 1~8 主动信物技、三武器适配的 `[E]` 闪电特技、回响双结延迟副震队列、发条伴星拦弹与飞梭针帧更新 | 赛道 A · 玩法数值 |
+| `src/game/enemyBehaviors.ts` + `src/game/v5EnemyBehaviors.ts` + `src/game/v6BossAndEliteBehaviors.ts` | 全 21 类生态怪与 7 大守关 Boss（含第 1 夜提灯狱卒、第 4 夜镜像自我 `mirror_self`、第 5 夜双 Boss 搭档霜镰行刑官）AI、360° 俯视平滑转向、回旋飞镰/折射激光/自爆甲虫机制与三武器博弈 | 赛道 A · 玩法数值 |
+| `src/game/playerSkills.ts` | 鼠标右键统一触发的三武器雷切特技（原 `[E]`，已移除 1~8 主动技与右键慢放）、回响双结延迟副震队列、发条伴星拦弹与飞梭针帧更新 | 赛道 A · 玩法数值 |
 | `src/game/finaleDirector.ts` | 山顶三幕机器人交互式终局导演：P1 暴雪寒潮挡风 → P2 沉重缩线与长按 1.5s 卸载 `<3` 核心 + 2.2s 寂静 → P3 旅人归还感官 + 玩家亲手滑行织心 + `<3` 旋转解码 | 赛道 A · 玩法数值 |
 | `src/render/assets.ts` | `preloadAllAssets()` 异步预加载双态底图与 Banana 精灵（含 v4/v5 场景、新怪与 8 位旅人专属精灵） | 赛道 B · 视觉渲染 |
 | `src/render/spriteCache.ts` | GPU 加速离屏像素着色缓存（共享临时 CPU 画布处理后拷入 GPU 画布，零每帧回传与零 `ctx.filter`）、160 槽位柔光/冰窟/挖光印章与 1/4 分辨率全屏暗角/暴风雪/极光层 | 赛道 B · 视觉渲染 |
@@ -57,12 +57,12 @@
 
 ## 核心运行流与状态机
 1. **启动**：`main.ts` 调用 `preloadAllAssets()` → 初始化 `GameWorld`、`CanvasRenderer`、`HudController` → 启动 `requestAnimationFrame`。
-2. **输入与模拟**：鼠标/WASD 控制滑行方向，左键/`Space` 冲刺，右键/`Shift` 怀表慢放（`0.45×`），`E` 键白羽钢笔闪电封口。`GameWorld.update()` 依次处理顿帧（`hitstopTimer`）→ 冰刀位移与线轴采样 → `detectSelfLoop()` → `resolveClosedLoop()` → 魂线/刷怪预警/自动炮台/怪群碰线/弹幕与热区/波次推进。
+2. **输入与模拟**：鼠标/WASD 控制滑行方向，左键发动织步滑闪/蓄力重拳/射织针，右键统一发动武器雷切特技（闪电封口 / 闪现雷拳 / 雷切收线），`Space` 轻跃/蓄力冲锋。`GameWorld.update()` 依次处理顿帧（`hitstopTimer`）→ 冰刀位移与线轴采样 → `detectSelfLoop()` → `resolveClosedLoop()` → 魂线/刷怪预警/自动炮台/怪群碰线/弹幕与热区/波次与双 Boss 推进。
 3. **阶段流转**：`title` → `playing`（第 1..N 波）⇄ `draft`（篝火拆件觉醒/升星/回血）→ `finale_p1`（山顶护她）→ `finale_p2_knot`（短线绕她封死结化冰雕）→ `finale_p3_heart`（全屏 `<3` 破晓）→ `victory`（心数归零则进 `gameover`，终局失败可从检查点重打）。
 4. **双层输出**：Canvas 每帧重绘舞台与特效；DOM HUD 采用事件驱动 `onHudDirty` 全量渲染 + `0.2s` 轻量 `tickClockOnly()` 局部刷新数值；音频通过 `syncAudioSense()` 实时联动 `[3] 发条八音盒` 状态与伙伴数量。
 
 ## 常用已验证命令（均于本仓库实测通过）
-- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 4/4 + `gameWorld.test.ts` 38/38 + `stageEcology.test.ts` 7/7 + `titleScreen.test.ts` 4/4，合计 53/53 通过）
+- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 4/4 + `gameWorld.test.ts` 42/42 + `stageEcology.test.ts` 7/7 + `titleScreen.test.ts` 4/4，合计 57/57 通过）
 - 类型检查与生产构建：`npm run build`（`tsc && vite build`，产出 `dist/`）
 - 本地开发预览：`npm run dev`（`vite --port 5173`，多 worktree 可用 `npx vite --port 5174`）
 - Worktree 管理：`npm run wt:list` / `npm run wt:new <branch>` / `npm run wt:sync <branch>` / `npm run wt:land <branch>` / `npm run wt:checkpoint <label>`

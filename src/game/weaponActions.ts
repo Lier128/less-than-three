@@ -560,6 +560,11 @@ export function resolveTautFistHeavySlam(
       world.knots.some((k) => k.keepsakeId === 'lantern'),
     isBurst: true,
   });
+  severMirrorWiresAt(
+    world,
+    { x: (startX + world.player.x) * 0.5, y: (startY + world.player.y) * 0.5 },
+    lungeDist * 0.55 + 34
+  );
   severMirrorWiresAt(world, coneCenter, Math.max(radius * 0.95, 96), poly);
 
   // 协同系数（首关起手更利落 0.48×~0.72×，后期靠 Boss 韧性与架势博弈维持高张力！）

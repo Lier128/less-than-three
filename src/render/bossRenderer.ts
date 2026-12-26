@@ -58,7 +58,8 @@ export function drawFinaleColossusBoss(
 ): void {
   if (world.phase === 'finale_p3_heart') return;
   const boss = world.finaleBoss;
-  const isP2 = boss.phase === 2;
+  const isP2 = boss.phase >= 2;
+  const isP3 = boss.phase === 3;
   const isP1Fight = world.phase === 'finale_p1';
 
   const hoverY = Math.sin(timeSec * (isP2 ? 3.4 : 2.1)) * (isP2 ? 7 : 5.5);
@@ -147,18 +148,20 @@ export function drawFinaleColossusBoss(
   ctx.restore();
   ctx.restore();
 
-  // 3. 永冬时钟圣像主躯体（一阶段常规 / 二阶段裂甲过载切换 + 受击亮白闪光 + 呼吸微缩）
+  // 3. 永冬时钟圣像主躯体（一阶段常规 / 二阶段裂甲 / 三阶段终焉核心切换 + 受击亮白闪光 + 呼吸微缩）
   const rawImg =
-    isP2 && sprites.bossColossusEnraged && sprites.bossColossusEnraged.complete
+    isP3 && sprites.bossColossusPhase3 && sprites.bossColossusPhase3.complete
+      ? sprites.bossColossusPhase3
+      : isP2 && sprites.bossColossusEnraged && sprites.bossColossusEnraged.complete
       ? sprites.bossColossusEnraged
       : sprites.bossColossus;
   const tint: SpriteTintMode =
     boss.hitFlashTimer > 0 ? 'flash' : !hasColor ? 'grayscale' : 'none';
 
   if (rawImg && rawImg.complete && rawImg.naturalWidth > 0) {
-    const breathScale = 1 + Math.sin(timeSec * (isP2 ? 4.8 : 2.6)) * 0.022;
+    const breathScale = 1 + Math.sin(timeSec * (isP3 ? 6.2 : isP2 ? 4.8 : 2.6)) * 0.025;
     const hitSquash = boss.hitRecoilY < -1 ? 1 + Math.abs(boss.hitRecoilY) * 0.008 : 1;
-    const drawSize = 166;
+    const drawSize = isP3 ? 178 : 166;
     ctx.save();
     ctx.translate(cx, cy);
     if (boss.action === 'staggered') {
@@ -456,20 +459,46 @@ export function drawFinaleBossAttacksLayer(
     ctx.restore();
   }
 
-  // 3. 二阶段「零度极寒扫射射线」：蓄力红线聚能星环 → 炽亮多层次宽幅寒冰光束！
-  const bm = boss.beam;
-  if (bm) {
+  // 2.5 二/三阶段十字寒渊冰裂封场预警与喷发！
+  for (const cf of boss.crossFissures) {
+    ctx.save();
+    if (!cf.erupted) {
+      const p = 1 - Math.max(0, cf.timer / Math.max(0.1, cf.maxTimer));
+      ctx.fillStyle = `rgba(255, 77, 109, ${0.12 + p * 0.24})`;
+      ctx.strokeStyle = p > 0.7 ? '#ff4d6d' : '#72efdd';
+      ctx.lineWidth = 2.4;
+      if (cf.horizontal) {
+        ctx.fillRect(cf.x - cf.halfSpan, cf.y - cf.halfWidth, cf.halfSpan * 2, cf.halfWidth * 2);
+        ctx.strokeRect(cf.x - cf.halfSpan, cf.y - cf.halfWidth, cf.halfSpan * 2, cf.halfWidth * 2);
+      } else {
+        ctx.fillRect(cf.x - cf.halfWidth, cf.y - cf.halfSpan, cf.halfWidth * 2, cf.halfSpan * 2);
+        ctx.strokeRect(cf.x - cf.halfWidth, cf.y - cf.halfSpan, cf.halfWidth * 2, cf.halfSpan * 2);
+      }
+    } else {
+      const a = Math.max(0, cf.afterglow / 0.45);
+      ctx.globalAlpha = a;
+      ctx.fillStyle = '#caf0f8';
+      if (cf.horizontal) {
+        ctx.fillRect(cf.x - cf.halfSpan, cf.y - cf.halfWidth * 0.9, cf.halfSpan * 2, cf.halfWidth * 1.8);
+      } else {
+        ctx.fillRect(cf.x - cf.halfWidth * 0.9, cf.y - cf.halfSpan, cf.halfWidth * 1.8, cf.halfSpan * 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  // 3. 二/三阶段「零度极寒扫射射线」（支持三阶段双向对夹双射线！）
+  const drawSingleBeam = (bm: NonNullable<GameWorld['finaleBoss']['beam']>) => {
     const endX = bm.originX + Math.cos(bm.angle) * 880;
     const endY = bm.originY + Math.sin(bm.angle) * 880;
 
     ctx.save();
     if (bm.chargeTimer > 0) {
       const p = 1 - bm.chargeTimer / Math.max(0.1, bm.maxCharge);
-      // 聚能魔法阵
       ctx.save();
       ctx.translate(bm.originX, bm.originY);
       ctx.rotate(timeSec * 4.5);
-      ctx.strokeStyle = '#72efdd';
+      ctx.strokeStyle = boss.phase === 3 ? '#ffd166' : '#72efdd';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.arc(0, 0, 18 + (1 - p) * 44, 0, Math.PI * 2);
@@ -478,8 +507,7 @@ export function drawFinaleBossAttacksLayer(
 
       drawGlowStamp(ctx, bm.originX, bm.originY, 32 + p * 36, 'rgba(114, 239, 221, 0.78)', 'rgba(255, 77, 109, 0.32)');
 
-      // 预警瞄准线（随临近发射越来越粗亮闪烁！）
-      ctx.strokeStyle = p > 0.75 ? '#ff4d6d' : '#72efdd';
+      ctx.strokeStyle = p > 0.75 ? '#ff4d6d' : boss.phase === 3 ? '#ffd166' : '#72efdd';
       ctx.lineWidth = 2.5 + p * 4;
       ctx.setLineDash([14, 10]);
       ctx.beginPath();
@@ -492,25 +520,22 @@ export function drawFinaleBossAttacksLayer(
       const w = bm.width * pulse;
       ctx.lineCap = 'round';
 
-      // 外层冰焰电晕
       ctx.globalAlpha = 0.34;
-      ctx.strokeStyle = '#00b4d8';
+      ctx.strokeStyle = boss.phase === 3 ? '#ff9f1c' : '#00b4d8';
       ctx.lineWidth = w * 2.1;
       ctx.beginPath();
       ctx.moveTo(bm.originX, bm.originY);
       ctx.lineTo(endX, endY);
       ctx.stroke();
 
-      // 中层电青极寒光束
       ctx.globalAlpha = 0.85;
-      ctx.strokeStyle = '#72efdd';
+      ctx.strokeStyle = boss.phase === 3 ? '#ffd166' : '#72efdd';
       ctx.lineWidth = w * 1.1;
       ctx.beginPath();
       ctx.moveTo(bm.originX, bm.originY);
       ctx.lineTo(endX, endY);
       ctx.stroke();
 
-      // 炽白激光内核
       ctx.globalAlpha = 1;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = w * 0.44;
@@ -519,11 +544,12 @@ export function drawFinaleBossAttacksLayer(
       ctx.lineTo(endX, endY);
       ctx.stroke();
 
-      // 发射源白热核
       drawGlowStamp(ctx, bm.originX, bm.originY, 54 * pulse, 'rgba(255, 255, 255, 0.96)', 'rgba(114, 239, 221, 0.55)');
     }
     ctx.restore();
-  }
+  };
+  if (boss.beam) drawSingleBeam(boss.beam);
+  if (boss.secondaryBeam) drawSingleBeam(boss.secondaryBeam);
 }
 
 /**
@@ -543,45 +569,58 @@ export function drawFinaleBossBar(
   const penActive = world.hasSenseActive('pen');
 
   ctx.save();
-  // 外层深胡桃木底座（y=64..116，彻底位于左上护符牌下方且零遮挡下方 y=198 的永冬时钟圣像！）
-  ctx.fillStyle = 'rgba(46, 22, 14, 0.94)';
-  ctx.strokeStyle = boss.vulnerableTimer > 0
-    ? '#ffd166'
-    : boss.phase === 2
-    ? '#72efdd'
-    : '#c67d3b';
-  ctx.lineWidth = 2.8;
-  ctx.beginPath();
-  ctx.roundRect(x - 14, y - 20, w + 28, 52, 10);
-  ctx.fill();
-  ctx.stroke();
+  // 外层 Nano Banana 精绘雕花胡桃木黄铜 Boss 血条框
+  const frameImg = sprites.bossBarFrame;
+  if (frameImg && frameImg.complete && frameImg.naturalWidth > 0) {
+    ctx.drawImage(frameImg, x - 44, y - 38, w + 88, 92);
+    ctx.fillStyle = 'rgba(32, 16, 10, 0.72)';
+    ctx.beginPath();
+    ctx.roundRect(x - 6, y - 22, w + 12, 56, 7);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = 'rgba(46, 22, 14, 0.94)';
+    ctx.strokeStyle = boss.vulnerableTimer > 0
+      ? '#ffd166'
+      : boss.phase === 3
+      ? '#ff9f1c'
+      : boss.phase === 2
+      ? '#72efdd'
+      : '#c67d3b';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(x - 14, y - 20, w + 28, 52, 10);
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // 左侧 Boss 标题
-  ctx.fillStyle = boss.vulnerableTimer > 0 ? '#ffd166' : boss.phase === 2 ? '#caf0f8' : '#fff5dc';
+  ctx.fillStyle = boss.vulnerableTimer > 0 ? '#ffd166' : boss.phase === 3 ? '#ffe082' : boss.phase === 2 ? '#caf0f8' : '#fff5dc';
   ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
   ctx.textAlign = 'left';
   const title = boss.vulnerableTimer > 0
-    ? '永冬时钟圣像 · 虚弱易伤 ×1.55'
+    ? '永冬时钟圣像 · 护甲崩裂易伤'
+    : boss.phase === 3
+    ? '永冬时钟圣像 · 三阶段 终焉时芯'
     : boss.phase === 2
-    ? '永冬时钟圣像 · 二阶段极夜暴走'
-    : '永冬时钟圣像 · 山顶守望巨像';
-  ctx.fillText(maskTextWithLovePreserved(title, penActive), x, y - 7);
+    ? '永冬时钟圣像 · 二阶段 极夜暴走'
+    : '永冬时钟圣像 · 一阶段 守望时序';
+  ctx.fillText(maskTextWithLovePreserved(title, penActive), x, y - 9);
 
   // 右侧永冬冰甲徽章
   if (boss.armorShells > 0) {
     const icon = getPixelIconCanvas('shield_ice', 1);
     for (let i = 0; i < boss.armorShells; i++) {
-      ctx.drawImage(icon, x + w - 14 - i * 16, y - 19, 13, 13);
+      ctx.drawImage(icon, x + w - 14 - i * 16, y - 21, 13, 13);
     }
     ctx.textAlign = 'right';
     ctx.fillStyle = '#90e0ef';
     ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-    ctx.fillText('永冬冰甲', x + w - 18 - boss.armorShells * 16 + 12, y - 7);
+    ctx.fillText('永冬冰甲', x + w - 18 - boss.armorShells * 16 + 12, y - 9);
   } else {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#ffd166';
     ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-    ctx.fillText('护甲碎裂！', x + w, y - 7);
+    ctx.fillText('护甲碎裂！', x + w, y - 9);
   }
 
   // 主血槽
@@ -594,6 +633,8 @@ export function drawFinaleBossBar(
     ctx.fillStyle =
       boss.vulnerableTimer > 0
         ? '#ffd166'
+        : boss.phase === 3
+        ? '#ff9f1c'
         : boss.phase === 2
         ? '#48cae4'
         : '#e84855';
@@ -602,14 +643,16 @@ export function drawFinaleBossBar(
     ctx.fill();
   }
 
-  // 55% 二阶段刻度线
-  const phaseX = x + w * 0.55;
-  ctx.strokeStyle = 'rgba(255, 248, 220, 0.72)';
+  // 66% 二阶段 & 32% 三阶段刻度线
+  ctx.strokeStyle = 'rgba(255, 248, 220, 0.78)';
   ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(phaseX, y + 1);
-  ctx.lineTo(phaseX, y + 15);
-  ctx.stroke();
+  for (const frac of [0.66, 0.32]) {
+    const phaseX = x + w * frac;
+    ctx.beginPath();
+    ctx.moveTo(phaseX, y + 1);
+    ctx.lineTo(phaseX, y + 15);
+    ctx.stroke();
+  }
 
   // 下排：沉睡的她 · 体温守护进度条
   const warmRatio = Math.max(0, Math.min(1, world.herWarmth / 100));
@@ -755,61 +798,43 @@ export function drawMiniBossPostLayer(
     ctx.restore();
   }
 
-  // 3. 永冬雪崩巨像：方向感知立体旋转黄铜齿轮 + 胸腔风核（背面隐藏胸核、显露双背齿！）
+  // 3. 永冬雪崩巨像（纯俯视 360° 实转向）：背后双旋转黄铜齿轮弱点 + 吸聚旋涡！
   if (e.kind === 'avalanche_warden') {
-    const spin = timeSec * ((e.suctionTimer ?? 0) > 0 ? 7.5 : 2.1);
-    const gearFill = hasColor ? '#c98a3a' : '#8e8880';
+    const spin = timeSec * ((e.suctionTimer ?? 0) > 0 ? 7.5 : 2.4);
+    const gearFill = hasColor ? '#d69943' : '#8e8880';
     const gearStroke = hasColor ? '#fff3b0' : '#d8d2c6';
-    const sin = Math.sin(ang);
-    const cos = Math.cos(ang);
-    const isFront = sin > 0.62 && Math.abs(cos) < 0.785;
-    const isBack = sin < -0.62 && Math.abs(cos) < 0.785;
-    const sideSign = cos < 0 ? -1 : 1;
-
-    if (isBack) {
-      // 背面：双大型背甲黄铜齿轮主视觉旋转，不透穿胸腔漩涡！
-      drawBrassGear(ctx, -18, -16, 12.5, 8, spin, gearFill, gearStroke);
-      drawBrassGear(ctx, 18, -16, 12.5, 8, -spin, gearFill, gearStroke);
-      if ((e.suctionTimer ?? 0) > 0) {
-        drawGlowStamp(ctx, 0, -14, 34, 'rgba(114, 239, 221, 0.42)');
-      }
-    } else if (isFront) {
-      drawBrassGear(ctx, -24, -34, 10.5, 8, spin, gearFill, gearStroke);
-      drawBrassGear(ctx, 24, -34, 10.5, 8, -spin, gearFill, gearStroke);
-      const vortexR = (e.suctionTimer ?? 0) > 0 ? 22 : 13;
-      drawGlowStamp(ctx, 0, -14, vortexR * 2.1, 'rgba(114, 239, 221, 0.72)', 'rgba(0, 180, 216, 0.25)');
-      ctx.save();
-      ctx.translate(0, -14);
-      ctx.rotate(-spin * 1.4);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.2;
-      for (let k = 0; k < 3; k++) {
-        const a0 = (k / 3) * Math.PI * 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, vortexR * 0.58, a0, a0 + 1.25);
-        ctx.stroke();
-      }
-      ctx.restore();
-    } else {
-      // 侧面：近侧肩齿 + 略前倾的胸口风核漩涡
-      drawBrassGear(ctx, -sideSign * 14, -30, 11, 8, spin * sideSign, gearFill, gearStroke);
-      const vortexR = (e.suctionTimer ?? 0) > 0 ? 20 : 12;
-      const vx = sideSign * 12;
-      drawGlowStamp(ctx, vx, -12, vortexR * 1.9, 'rgba(114, 239, 221, 0.68)', 'rgba(0, 180, 216, 0.22)');
-      ctx.save();
-      ctx.translate(vx, -12);
-      ctx.scale(0.68, 1);
-      ctx.rotate(-spin * 1.4);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.0;
-      for (let k = 0; k < 3; k++) {
-        const a0 = (k / 3) * Math.PI * 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, vortexR * 0.58, a0, a0 + 1.25);
-        ctx.stroke();
-      }
-      ctx.restore();
+    ctx.save();
+    ctx.rotate(ang - Math.PI / 2);
+    drawBrassGear(ctx, -15, -24, 10.5, 8, spin, gearFill, gearStroke);
+    drawBrassGear(ctx, 15, -24, 10.5, 8, -spin, gearFill, gearStroke);
+    if ((e.suctionTimer ?? 0) > 0) {
+      drawGlowStamp(ctx, 0, 8, 36, 'rgba(114, 239, 221, 0.72)', 'rgba(0, 180, 216, 0.25)');
     }
+    ctx.restore();
+  }
+
+  // 3.5 v6.0 新 Boss 专属动态质感层（霜灯钟守灯笼光 / 镜影冰心脉动 / 霜镰双刃旋斩流光）
+  if (e.kind === 'lantern_warden') {
+    ctx.save();
+    ctx.rotate(ang - Math.PI / 2);
+    const pulse = 0.72 + Math.sin(timeSec * 6.5) * 0.28;
+    drawGlowStamp(ctx, -22, 26, 28, 'rgba(114, 239, 221, 0.68)', 'rgba(255, 209, 102, 0.22)', pulse);
+    ctx.restore();
+  } else if (e.kind === 'mirror_self') {
+    const pulse = 0.65 + Math.sin(timeSec * 8.5) * 0.35;
+    drawGlowStamp(ctx, 0, 0, 28, 'rgba(0, 245, 212, 0.48)', 'rgba(114, 239, 221, 0.2)', pulse);
+  } else if (e.kind === 'frost_executioner' && e.duelStance === 'guard_counter') {
+    ctx.save();
+    ctx.rotate(timeSec * 14);
+    ctx.strokeStyle = 'rgba(202, 240, 248, 0.85)';
+    ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 48, 0, Math.PI * 0.75);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, 48, Math.PI, Math.PI * 1.75);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // 4. v5.7 全守门小 Boss 攻防博弈架势可视化（正面格挡盾弧 / 背后黄金弱点弧 / 黄金拼招环 / 破防眩晕星环）

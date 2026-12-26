@@ -358,6 +358,7 @@ export class GameWorld {
   private spawnAccum = 0;
   private villagerSpawnedInWave = 0;
   private miniBossSpawnedInWave = false;
+  private secondMiniBossSpawnedInWave = false;
   public onHudDirty: (() => void) | null = null;
 
   /** 是否启用背部红围巾拖尾：织环形态全程开启；终局 P2/P3 无论开局武器均展开最后红围巾绕她织心！ */
@@ -402,8 +403,10 @@ export class GameWorld {
 
   public getRemainingEnemiesCount(): number {
     const alive = this.enemies.reduce((acc, e) => acc + (e.hp > 0 ? 1 : 0), 0);
-    const pendingBoss = !this.isFinale && this.stage.miniBossKind && !this.miniBossSpawnedInWave ? 1 : 0;
-    return alive + this.spawnTelegraphs.length + Math.max(0, this.remainingSpawns) + pendingBoss;
+    const pendingBoss1 = !this.isFinale && this.stage.miniBossKind && !this.miniBossSpawnedInWave ? 1 : 0;
+    const pendingBoss2 =
+      !this.isFinale && this.stage.secondMiniBossKind && !this.secondMiniBossSpawnedInWave ? 1 : 0;
+    return alive + this.spawnTelegraphs.length + Math.max(0, this.remainingSpawns) + pendingBoss1 + pendingBoss2;
   }
 
   public getStageClearRatio(): number {
@@ -924,11 +927,13 @@ export class GameWorld {
     const scaledRegular = this.isFinale
       ? 999
       : Math.max(
-          stageCfg.initialEnemies + 3,
-          Math.round(stageCfg.totalSpawnBudget * (this.quickJudgeMode ? 0.78 : 1.0))
+          stageCfg.initialEnemies + 4,
+          Math.round(stageCfg.totalSpawnBudget * (this.quickJudgeMode ? 0.82 : 1.0))
         );
     this.remainingSpawns = scaledRegular;
-    this.stageTotalBudget = scaledRegular + (!this.isFinale && this.stage.miniBossKind ? 1 : 0);
+    const bossCountInStage =
+      (this.stage.miniBossKind ? 1 : 0) + (this.stage.secondMiniBossKind ? 1 : 0);
+    this.stageTotalBudget = scaledRegular + (this.isFinale ? 0 : bossCountInStage);
     this.player = { x: 640, y: 505 };
     this.playerAngle = -Math.PI / 2;
     this.playerVel = { x: 0, y: -1 };
@@ -1007,6 +1012,7 @@ export class GameWorld {
     this.chargeRamHitIds.clear();
     this.villagerSpawnedInWave = 0;
     this.miniBossSpawnedInWave = false;
+    this.secondMiniBossSpawnedInWave = false;
     this.flowerEliteSpawnedInWave = false;
     this.spawnAccum = 0;
 
@@ -1014,7 +1020,7 @@ export class GameWorld {
       this.phase = 'finale_p1';
       this.herPos = { x: 640, y: 416 };
       this.herWarmth = 100;
-      this.bossMaxHp = this.quickJudgeMode ? 2200 : 2800;
+      this.bossMaxHp = this.quickJudgeMode ? 4400 : 5800;
       this.bossHp = this.bossMaxHp;
       this.finaleBoss = createInitialFinaleBossState();
       this.campfires = [];
@@ -1023,14 +1029,14 @@ export class GameWorld {
         this,
         640,
         245,
-        '终局决战 · 击破永冬时钟圣像！',
+        '终局 · 永冬时钟圣像',
         '#ffd166',
         1.32,
-        '迎风替她挡寒潮点亮三枚星辰透镜 · 碎尽永冬冰甲！'
+        '替她迎风挡下寒潮，点亮三枚星辰透镜破甲'
       );
       this.pushSystemLog(
-        '[ARRIVED] 抵达山顶星穹天文台 · 检测到高阶守望巨像「永冬时钟圣像」',
-        '> 主程序覆写：绝不能退缩，必须亲手击碎永冬冰甲保护她！',
+        '[抵达山顶] 永冬时钟圣像正在苏醒（三阶段装甲）',
+        '> 她就在身后。站稳了。',
         'override'
       );
     } else {
@@ -1176,20 +1182,27 @@ export class GameWorld {
   }
 
   /**
-   * 鼠标右键分流（Spec 007）：
-   * - 飞梭织针：专属【一键猛扯收线】，只要场上有 ≥1 根针即可随时秒收！
-   * - 织环 / 红拳：按住触发怀表慢放（亦可通过 Shift 触发）
+   * 鼠标右键分流（Spec 019）：彻底移除旧右键时停，统一触发武器专属右键技！
+   * - 织环围巾：右键【闪电封口】（原 E 技能）
+   * - 绷弦红拳：右键【闪现雷拳】（原 E 技能）
+   * - 飞梭织针：右键【一键猛扯收线】（雷切冷却就绪时自动附带雷切超载收割！）
    */
   public handleSecondaryMouseDown(): void {
-    if (
-      this.weapon === 'shuttle_needle' &&
-      (this.phase === 'playing' || this.phase === 'finale_p1') &&
-      !this.playerFrozenStatue
-    ) {
-      recallShuttleNeedles(this, false);
+    if (this.phase !== 'playing' && this.phase !== 'finale_p1') return;
+    if (this.playerFrozenStatue) return;
+
+    if (this.weapon === 'shuttle_needle') {
+      const triggered = this.triggerLightningClose();
+      if (!triggered && this.tetheredNeedles.length > 0) {
+        recallShuttleNeedles(this, false);
+      }
       return;
     }
-    this.mouseRightDown = true;
+
+    const ok = this.triggerLightningClose();
+    if (!ok && this.weapon === 'loop_scarf' && this.activeCds.pen <= 0 && this.trail.length < 5 && this.yarnBrokenTimer <= 0) {
+      addPopup(this, this.player.x, this.player.y - 30, '先滑出一段红线再右键封口', '#ffd166', 0.92);
+    }
   }
 
   public handleSecondaryMouseUp(): void {
@@ -1433,11 +1446,7 @@ export class GameWorld {
       return;
     }
 
-    const slowMo =
-      this.mouseRightDown && this.hasSenseActive('watch') && this.phase !== 'finale_p3_heart'
-        ? 0.45
-        : 1.0;
-    const dt = Math.min(0.05, safeRawDt) * slowMo;
+    const dt = Math.min(0.05, safeRawDt);
 
     if (this.invulnTimer > 0) this.invulnTimer -= safeRawDt;
     if (this.hitstopCooldown > 0) this.hitstopCooldown = Math.max(0, this.hitstopCooldown - safeRawDt);
@@ -1483,6 +1492,7 @@ export class GameWorld {
       if (this.tempLengthTimer <= 0) this.tempLengthBonus = 0;
     }
     const cdRate =
+      (this.hasSenseActive('watch') ? 1.12 : 1.0) *
       (this.hazards.gearHasteTimer > 0 ? 1.75 : 1.0) *
       (this.hazards.pendulum.midnightMode ? 1.28 : 1.0);
     for (const k of ALL_KEEPSAKE_IDS) {
@@ -1972,51 +1982,66 @@ export class GameWorld {
           }
         }
       }
-      sound.playRescueChime();
-      this.triggerPlayerRecoil(-this.playerVel.x * 7, -this.playerVel.y * 7, -0.2);
-      this.triggerImpactFlash('#ffd166', 0.16);
+      sound.playArmorShatter();
+      this.triggerPlayerRecoil(-this.playerVel.x * 8, -this.playerVel.y * 8, -0.22);
+      this.triggerImpactFlash('#ffd166', 0.24);
       spawnStyledParticles(this.particles, 160, this.player.x, this.player.y, {
         color: '#ffd166',
         coreColor: '#ffffff',
-        count: 16,
-        speed: 230,
-        size: 5.2,
-        shape: 'spark',
+        count: 22,
+        speed: 260,
+        size: 6.2,
+        shape: 'shard',
       });
-      this.shakeMag = Math.max(this.shakeMag, 4.5);
+      this.shakeMag = Math.max(this.shakeMag, 6.0);
       addPopup(
         this,
         this.player.x,
-        this.player.y - 28,
-        thornRank >= 3 ? '棱彩荆棘雷火反震！' : thornRank > 0 ? '荆棘织盾反震！' : '织绒护盾抵挡！',
+        this.player.y - 34,
+        thornRank >= 3
+          ? '✦ 护盾反震！免伤 1 心'
+          : thornRank > 0
+          ? '✦ 荆棘盾抵挡！免伤 1 心'
+          : '✦ 织绒护盾抵挡！免伤 1 心',
         '#ffd166',
-        1.14
+        1.26,
+        '护盾已耗尽'
       );
       this.onHudDirty?.();
       return;
     }
 
     this.hearts--;
-    this.invulnTimer = 1.15;
+    this.invulnTimer = 0.95;
     this.cancelDashCharge();
     for (const foe of this.enemies) {
       const dx = foe.x - this.player.x;
       const dy = foe.y - this.player.y;
       const d = Math.hypot(dx, dy) || 1;
       if (d < 195) {
-        foe.vx += (dx / d) * 320;
-        foe.vy += (dy / d) * 320;
+        const kb = foe.isMiniBoss ? 120 : 320;
+        foe.vx += (dx / d) * kb;
+        foe.vy += (dy / d) * kb;
       }
     }
     sound.playSnapBreak(true);
     this.triggerPlayerRecoil(-this.playerVel.x * 11, -this.playerVel.y * 11, -0.28);
-    this.triggerImpactFlash('#e84855', 0.2);
+    this.triggerImpactFlash('#e84855', 0.26);
+    pushShockwave(this, {
+      x: this.player.x,
+      y: this.player.y,
+      radius: 14,
+      maxRadius: 96,
+      color: '#e84855',
+      life: 0.34,
+      maxLife: 0.34,
+    });
     spawnStyledParticles(this.particles, 160, this.player.x, this.player.y, {
       color: '#e84855',
       coreColor: '#ffd166',
-      count: 18,
-      speed: 250,
-      size: 5.8,
+      count: 22,
+      speed: 270,
+      size: 6.2,
       shape: 'spark',
     });
 
@@ -2024,8 +2049,8 @@ export class GameWorld {
       this.shakeMag = 0;
       this.phase = 'gameover';
     } else {
-      this.shakeMag = 9;
-      addPopup(this, this.player.x, this.player.y - 26, '-1 颗心', '#e84855', 1.22);
+      this.shakeMag = 10;
+      addPopup(this, this.player.x, this.player.y - 30, '♥ -1 心灯受损！', '#ff4d6d', 1.32, `剩余 ${this.hearts}/${this.maxHearts}`);
       if (this.hearts < 3) {
         this.pushSystemLog(
           `[ERR: < 3] 核心完整度低于阈值 (${this.hearts}/3) · 自保协议异常发热`,
@@ -2128,8 +2153,7 @@ export class GameWorld {
             this.invulnTimer <= 0 &&
             this.dashTimer <= 0 &&
             this.chargeDashTimer <= 0 &&
-            this.ghostSpeedTimer <= 0 &&
-            dist(this.player, cr) < cr.radius - 6
+            dist(this.player, cr) < cr.radius - 2
           ) {
             this.damagePlayerHeart();
           }
@@ -2159,7 +2183,9 @@ export class GameWorld {
           tg.kind === 'glacier_turtle' ||
           tg.kind === 'pendulum_golem' ||
           tg.kind === 'storm_herald' ||
-          tg.kind === 'mirror_husk';
+          tg.kind === 'mirror_husk' ||
+          tg.kind === 'frost_bomber' ||
+          tg.kind === 'prism_weaver';
         if (this.wave >= 2 && !this.isFinale && isEliteKind && !this.flowerEliteSpawnedInWave) {
           created.carriesFlower = true;
           this.flowerEliteSpawnedInWave = true;
@@ -2648,15 +2674,31 @@ export class GameWorld {
       addPopup(this, epos.x, epos.y - 34, '雪冠滚球头目登场！破甲掉干花！', '#ffd166', 1.18);
     }
 
-    // 场景守关小 Boss：清剿进度达 42% 或剩余待刷 <= 5 时登场！
+    // 场景首只守关 Boss：清剿进度达 45% 或剩余待刷 <= 6 时登场！
     if (
       !this.isFinale &&
       !this.miniBossSpawnedInWave &&
       this.stage.miniBossKind &&
-      (clearRatio >= 0.42 || (this.remainingSpawns <= 5 && activeCount <= 4))
+      (clearRatio >= 0.45 || (this.remainingSpawns <= 6 && activeCount <= 5))
     ) {
       this.miniBossSpawnedInWave = true;
       spawnMiniBoss(this, this.stage.miniBossKind);
+    } else if (
+      // 场景第二守关 Boss（第 4 夜古桥「镜影 UNIT-143Ω」在蛛王落幕后压轴单挑；第 5 夜「双镰行刑官」双 Boss 压阵！）
+      !this.isFinale &&
+      this.miniBossSpawnedInWave &&
+      !this.secondMiniBossSpawnedInWave &&
+      this.stage.secondMiniBossKind
+    ) {
+      const firstBossGone = !this.enemies.some((e) => e.isMiniBoss && e.hp > 0);
+      const readyByProgress =
+        this.stage.secondMiniBossKind === 'mirror_self'
+          ? firstBossGone
+          : firstBossGone || clearRatio >= 0.66 || (this.remainingSpawns <= 3 && activeCount <= 4);
+      if (readyByProgress) {
+        this.secondMiniBossSpawnedInWave = true;
+        spawnMiniBoss(this, this.stage.secondMiniBossKind);
+      }
     }
 
     // 第 2 夜起按清剿进度触发【寒潮涌动】成群夹击（严格从剩余预算扣减，绝不超额无限刷怪！）
@@ -2700,12 +2742,13 @@ export class GameWorld {
       this.spawnVillager();
     }
 
-    // 常规地图唯一通关判定：所有预算刷完 + 所有预警落地 + 场上所有怪物与守关小 Boss 全部清空 → 开启破晓传送门！
+    // 常规地图唯一通关判定：所有预算刷完 + 所有预警落地 + 场上所有怪物与全部守关 Boss 全部清空 → 开启破晓传送门！
     const allCleared =
       this.remainingSpawns <= 0 &&
       this.spawnTelegraphs.length === 0 &&
       this.enemies.every((e) => e.hp <= 0) &&
-      (!this.stage.miniBossKind || this.miniBossSpawnedInWave);
+      (!this.stage.miniBossKind || this.miniBossSpawnedInWave) &&
+      (!this.stage.secondMiniBossKind || this.secondMiniBossSpawnedInWave);
     if (allCleared) {
       this.openStagePortal();
     }

@@ -32,27 +32,27 @@ export function getV5EnemyBaseSpec(kind: EnemyKind): {
 } | null {
   switch (kind) {
     case 'snow_roller':
-      return { hp: 78, speed: 92, radius: 18, armor: 0 };
+      return { hp: 94, speed: 98, radius: 18, armor: 0 };
     case 'pine_burrower':
-      return { hp: 82, speed: 122, radius: 17, armor: 0 };
+      return { hp: 102, speed: 128, radius: 17, armor: 0 };
     case 'lantern_moth':
-      return { hp: 62, speed: 118, radius: 16, armor: 0 };
+      return { hp: 78, speed: 124, radius: 16, armor: 0 };
     case 'ice_skater_wraith':
-      return { hp: 96, speed: 132, radius: 17, armor: 0 };
+      return { hp: 118, speed: 138, radius: 17, armor: 0 };
     case 'glacier_turtle':
-      return { hp: 145, speed: 68, radius: 22, armor: 1 };
+      return { hp: 178, speed: 74, radius: 22, armor: 2 };
     case 'clockwork_hound':
-      return { hp: 92, speed: 118, radius: 17, armor: 0 };
+      return { hp: 114, speed: 124, radius: 17, armor: 0 };
     case 'pendulum_golem':
-      return { hp: 178, speed: 64, radius: 24, armor: 2 };
+      return { hp: 220, speed: 70, radius: 24, armor: 2 };
     case 'storm_herald':
-      return { hp: 112, speed: 84, radius: 19, armor: 0 };
+      return { hp: 138, speed: 90, radius: 19, armor: 0 };
     case 'mirror_husk':
-      return { hp: 132, speed: 96, radius: 19, armor: 1 };
+      return { hp: 164, speed: 104, radius: 19, armor: 1 };
     case 'abyssal_ice_eel':
       return {
-        hp: 1550,
-        speed: 100,
+        hp: 2650,
+        speed: 108,
         radius: 34,
         armor: 3,
         isMiniBoss: true,
@@ -60,8 +60,8 @@ export function getV5EnemyBaseSpec(kind: EnemyKind): {
       };
     case 'avalanche_warden':
       return {
-        hp: 2350,
-        speed: 84,
+        hp: 4100,
+        speed: 90,
         radius: 36,
         armor: 4,
         isMiniBoss: true,
@@ -296,6 +296,9 @@ export function updateV5EnemyAI(
             addPopup(host, host.player.x, host.player.y - 24, '斩断双犬绊索！失衡易伤！', '#ffd166', 1.08);
           } else {
             host.iceSilkSlowTimer = Math.max(host.iceSilkSlowTimer, 0.25);
+            if (host.invulnTimer <= 0 && host.dashTimer <= 0 && host.chargeDashTimer <= 0) {
+              host.damagePlayerHeart();
+            }
           }
         }
       }
@@ -332,24 +335,38 @@ export function updateV5EnemyAI(
       addPopup(host, e.x, e.y - 28, '铜盾崩碎 · 发条漏电炸敌！', '#ffd166', 1.12);
     }
 
+    if ((e.bellTelegraph ?? 0) > 0 && !e.shieldBroken) {
+      e.bellTelegraph = Math.max(0, (e.bellTelegraph ?? 0) - dt);
+      if (e.bellTelegraph <= 0) {
+        pushShockwave(host, {
+          x: e.x,
+          y: e.y,
+          radius: 14,
+          maxRadius: 122,
+          color: '#e9c46a',
+          life: 0.35,
+          maxLife: 0.35,
+        });
+        sound.playChargeImpact();
+        const pd = dist(host.player, e);
+        if (pd < 110 && host.dashTimer <= 0 && host.chargeDashTimer <= 0) {
+          const safePd = pd || 1;
+          host.player.x += ((host.player.x - e.x) / safePd) * 44;
+          host.player.y += ((host.player.y - e.y) / safePd) * 44;
+          if (host.invulnTimer <= 0 && pd < 102) {
+            host.damagePlayerHeart();
+          }
+        }
+        addPopup(host, e.x, e.y - 26, '铜钟震波！', '#e9c46a', 0.94);
+      }
+      return { handled: true, desiredFacing };
+    }
+
     e.skillTimer -= dt;
     if (e.skillTimer <= 0 && !e.shieldBroken) {
-      e.skillTimer = 4.6;
-      pushShockwave(host, {
-        x: e.x,
-        y: e.y,
-        radius: 14,
-        maxRadius: 145,
-        color: '#e9c46a',
-        life: 0.35,
-        maxLife: 0.35,
-      });
-      if (dist(host.player, e) < 145 && host.dashTimer <= 0 && host.chargeDashTimer <= 0) {
-        const pd = dist(host.player, e) || 1;
-        host.player.x += ((host.player.x - e.x) / pd) * 42;
-        host.player.y += ((host.player.y - e.y) / pd) * 42;
-      }
-      addPopup(host, e.x, e.y - 26, '铜钟震波！', '#e9c46a', 0.9);
+      e.skillTimer = 4.4;
+      e.bellTelegraph = 0.72;
+      sound.playFrostShrinkTick();
     }
     return { handled: true, desiredFacing };
   }
@@ -424,9 +441,14 @@ export function updateV5EnemyAI(
 
   // ── 10. 第 3 夜全新小 Boss：abyssal_ice_eel（裂湖寒螭 · 冰下巨鳗）──
   if (e.kind === 'abyssal_ice_eel') {
+    if (!e.enragedPhase && e.hp < e.maxHp * 0.5) {
+      e.enragedPhase = true;
+      sound.playBossEnrage();
+      addPopup(host, e.x, e.y - 44, '寒螭狂暴 · 冰渊连跃', '#48cae4', 1.24);
+    }
     if (e.submergeTimer === undefined) {
       e.submerged = false;
-      e.submergeTimer = 4.6;
+      e.submergeTimer = 4.4;
     }
     e.submergeTimer -= dt;
 
@@ -465,7 +487,16 @@ export function updateV5EnemyAI(
           life: 0.44,
           maxLife: 0.44,
         });
-        addPopup(host, e.x, e.y - 44, '⚡ 寒螭现身拼招窗 · 重击截停破甲！', '#ffd166', 1.2);
+        // 修复漏判：寒螭破冰跃击命中未躲开的近身玩家造成真实心灯伤害！
+        if (
+          host.invulnTimer <= 0 &&
+          host.dashTimer <= 0 &&
+          host.chargeDashTimer <= 0 &&
+          dist(host.player, e) < 86
+        ) {
+          host.damagePlayerHeart();
+        }
+        addPopup(host, e.x, e.y - 44, '寒螭现身拼招窗 · 重击截停破甲！', '#ffd166', 1.2);
         // 破冰点如果就在燃烧篝火旁：直接触发「炙水蒸螭」破甲虚弱！
         const nearFire = host.campfires.find((c) => !c.extinguished && c.usesLeft > 0 && dist(c, e) < 115);
         if (nearFire) {
@@ -483,17 +514,18 @@ export function updateV5EnemyAI(
             collapseThinIce(host, tz);
           }
         }
-        for (let i = 0; i < 8; i++) {
+        const shardTotal = e.enragedPhase ? 12 : 9;
+        for (let i = 0; i < shardTotal; i++) {
           if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
-          const a = (i / 8) * Math.PI * 2 + e.animPhase * 0.2;
+          const a = (i / shardTotal) * Math.PI * 2 + e.animPhase * 0.2;
           host.enemyProjectiles.push({
             x: e.x,
             y: e.y,
-            vx: Math.cos(a) * 230,
-            vy: Math.sin(a) * 230,
+            vx: Math.cos(a) * (e.enragedPhase ? 265 : 235),
+            vy: Math.sin(a) * (e.enragedPhase ? 265 : 235),
             radius: 8,
             color: '#72efdd',
-            life: 2.3,
+            life: 2.4,
             fromBoss: true,
           });
         }
@@ -502,16 +534,17 @@ export function updateV5EnemyAI(
           host.enemyProjectiles.push({
             x: e.x + Math.cos(pearlAng) * 34,
             y: e.y + Math.sin(pearlAng) * 34,
-            vx: Math.cos(pearlAng) * 245,
-            vy: Math.sin(pearlAng) * 245,
-            radius: 16,
+            vx: Math.cos(pearlAng) * 255,
+            vy: Math.sin(pearlAng) * 255,
+            radius: 17,
             color: '#48cae4',
             life: 3.3,
             fromBoss: true,
             deflectable: true,
             ownerId: e.id,
-            deflectDamage: 255,
-            deflectLabel: '★ 反轰寒渊灵珠 · 寒螭破防！',
+            deflectDamage: 280,
+            deflectLabel: '反轰寒渊灵珠 · 破防！',
+            visualKind: 'orb',
           });
         }
       }
@@ -541,6 +574,11 @@ export function updateV5EnemyAI(
 
   // ── 11. 第 5 夜全新小 Boss：avalanche_warden（永冬雪崩巨像 · 绝岭守关者）──
   if (e.kind === 'avalanche_warden') {
+    if (!e.enragedPhase && e.hp < e.maxHp * 0.5) {
+      e.enragedPhase = true;
+      sound.playBossEnrage();
+      addPopup(host, e.x, e.y - 44, '雪崩巨像狂暴 · 极寒过载', '#72efdd', 1.24);
+    }
     // 技能 1：风核吸聚（持续 2.2s，吸拉玩家与小怪，期间可被精巧快圈/重砸打断破甲！）
     if ((e.suctionTimer ?? 0) > 0) {
       e.suctionTimer = Math.max(0, (e.suctionTimer ?? 0) - dt);
@@ -548,13 +586,13 @@ export function updateV5EnemyAI(
       const pdy = e.y - host.player.y;
       const pd = Math.hypot(pdx, pdy) || 1;
       if (pd > 42 && host.dashTimer <= 0 && host.chargeDashTimer <= 0) {
-        host.player.x += (pdx / pd) * 145 * dt;
-        host.player.y += (pdy / pd) * 145 * dt;
+        host.player.x += (pdx / pd) * 155 * dt;
+        host.player.y += (pdy / pd) * 155 * dt;
       }
       if (e.suctionTimer <= 0) {
-        // 吸聚结束触发大范围寒爆！
+        // 吸聚结束触发大范围寒爆（修复漏判：爆心 132px 内造成真实伤害！）
         sound.playFireBurst();
-        host.shakeMag = Math.max(host.shakeMag, 8);
+        host.shakeMag = Math.max(host.shakeMag, 8.5);
         pushShockwave(host, {
           x: e.x,
           y: e.y,
@@ -564,17 +602,26 @@ export function updateV5EnemyAI(
           life: 0.45,
           maxLife: 0.45,
         });
-        for (let i = 0; i < 12; i++) {
+        if (
+          host.invulnTimer <= 0 &&
+          host.dashTimer <= 0 &&
+          host.chargeDashTimer <= 0 &&
+          dist(host.player, e) < 132
+        ) {
+          host.damagePlayerHeart();
+        }
+        const burstN = e.enragedPhase ? 16 : 12;
+        for (let i = 0; i < burstN; i++) {
           if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
-          const a = (i / 12) * Math.PI * 2;
+          const a = (i / burstN) * Math.PI * 2;
           host.enemyProjectiles.push({
             x: e.x,
             y: e.y,
-            vx: Math.cos(a) * 255,
-            vy: Math.sin(a) * 255,
+            vx: Math.cos(a) * 265,
+            vy: Math.sin(a) * 265,
             radius: 8.5,
             color: '#caf0f8',
-            life: 2.3,
+            life: 2.4,
             fromBoss: true,
           });
         }
@@ -641,16 +688,17 @@ export function updateV5EnemyAI(
             fromBoss: true,
             deflectable: true,
             ownerId: e.id,
-            deflectDamage: 295,
-            deflectLabel: '★ 逆轰绝岭崩岩 · 胸甲碎裂！',
+            deflectDamage: 325,
+            deflectLabel: '逆轰绝岭崩岩 · 碎甲！',
+            visualKind: 'orb',
           });
           sound.playChargeImpact();
-          addPopup(host, e.x, e.y - 42, '绝岭崩岩！快弹反轰回巨像胸口！', '#ffd166', 1.2);
+          addPopup(host, e.x, e.y - 42, '绝岭崩岩 · 击回巨像胸口！', '#ffd166', 1.2);
         }
       }
     }
 
-    // 贴近亮信标塔时砸灭塔火
+    // 贴近亮信标塔时砸灭塔火（修复漏判：震波波及 108px 内玩家造成真实伤害！）
     if (litBeacon && dist(e, litBeacon) < e.radius + litBeacon.radius + 14) {
       litBeacon.litTimer = 0;
       sound.playChargeImpact();
@@ -663,6 +711,14 @@ export function updateV5EnemyAI(
         life: 0.42,
         maxLife: 0.42,
       });
+      if (
+        host.invulnTimer <= 0 &&
+        host.dashTimer <= 0 &&
+        host.chargeDashTimer <= 0 &&
+        dist(host.player, litBeacon) < 108
+      ) {
+        host.damagePlayerHeart();
+      }
       addPopup(host, litBeacon.x, litBeacon.y - 36, '巨像砸灭信标塔！', '#ff4d6d', 1.12);
     }
 

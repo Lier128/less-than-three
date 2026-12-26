@@ -34,6 +34,9 @@
 - **不要**用 `left: 50%; transform: translateX(-50%)` 无宽约束包裹底部多元素 Flex 快捷栏，也不要在底部摆放常驻巨型操作提示牌或让物品栏侵入冰场围栏内（`y < 660`）；**改为** `.hud-bottom-bar` 全宽 `left: 0; right: 0; bottom: 4px` 居中极薄 `.hotbar-dock`（`48px` 高、严格退居围栏外），操作提示仅在首波引导轻显、冲刺状态仅由左上角 `#dash-live-pill` 按需显示。
 - **不要**在 `SoundEngine.unlock()` 中未经 `typeof window === 'undefined'` 保护访问 `window.AudioContext`，也不要在 `pixelIcons.ts` 的 `getPixelIconUrl()` 中未经 `typeof document === 'undefined'` 保护直接调用 `document.createElement('canvas')`；**改为**先判定浏览器 DOM 环境再初始化或返回空串兜底，确保无头 Node `vitest` 单测调用 `GameWorld` 与 `hudModals` 零报错。
 - **不要**在 `phase === 'title'` 标题阶段继续绘制第一夜雪镇战斗竞技场与站场实体，也不要把硬烤了英文菜单的概念图 `docs/assets/scene01_title_screen.jpg` 直接拿来铺底或在网页版主菜单放置无效的 `EXIT` 按钮；**改为**由 `src/render/titleSceneRenderer.ts` 短路绘制无字全屏活态冬夜背景（`public/assets/title_bg.jpg`）配合 `src/ui/titleScreen.ts` 独立交互叠层与 `public/assets/ui/title_logo.png` 透明像素标题。
+- **不要**把底部 `1~8` 主动技能栏、`Digit1..8` 战斗施法或鼠标右键/`Shift` 怀表时停慢放加回游戏；**改为**用鼠标右键统一触发武器雷切特技（织环闪电封口 / 绷弦闪现雷拳 / 飞梭一键收线并自动附带雷切超载），8 件信物保留随身感官被动（怀表提供 `+12%` 冷却加速）与篝火赠礼羁绊，顶部左侧以紧凑胶囊展示右键冷却与信物/倾心计数。
+- **不要**在任何伤害判定中使用 `ghostSpeedTimer <= 0 &&` 静默吞掉玩家受击，也不要让带明显预警/爆炸特效的 Boss 或精英招式漏调 `damagePlayerHeart()`；**改为**仅在真实冲刺无敌帧或 `invulnTimer > 0` 时免伤，并让【织绒护盾】在画布（`vfx_yarn_shield_ring.png` + 倒计时弧 + 悬浮标签）与 HUD（紧邻红心的脉冲金盾徽章）双侧显眼可见。
+- **不要**为新怪物或 Boss 再回退至单调站立 2D 纸片图，也不要在单次伤害结算中允许一击跳过终局圣像三阶段阈值；**改为**全场怪物与 Boss 统一采用 Nano Banana 纯俯视精灵并在 `topDownSprites.ts` 随 `facingAngle` 做 360° 平滑旋转（`ctx.rotate(ang - Math.PI / 2)`），终局圣像受单次阶段阈值锁保护（66% 入二阶段、32% 入三阶段双射线）。
 
 ## Git / Worktree / 环境运行禁忌
 - **不要**在同一个工作目录反复 `git checkout` 切分支导致多 Agent 相互踩踏；**改为**用 `npm run wt:new <branch>` 在 `../WEIPAI-worktrees/` 创建独立工作树并按四赛道分工（见 `docs/GIT_PARALLEL_WORKFLOW.md`）。

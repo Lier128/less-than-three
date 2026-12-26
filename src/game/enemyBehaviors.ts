@@ -2,7 +2,7 @@ import { sound } from '../audio/soundEngine';
 import { getStageRosterConfig } from '../data/stageRosters';
 import { findSafeArenaPoint, getStageBounds, resolvePillarCollisions } from '../data/stages';
 import { dist, distToSegment, normalizeAngleDiff } from '../math/loopGeometry';
-import { Enemy, EnemyKind, SpawnTelegraph, StageHazardState, StageId, Vec2 } from '../types';
+import { Enemy, EnemyKind, MiniBossKind, SpawnTelegraph, StageHazardState, StageId, Vec2 } from '../types';
 import {
   CAPS,
   LoopWorldContext,
@@ -29,6 +29,7 @@ import {
   triggerYetiPineconeSlam,
   updateV5EnemyAI,
 } from './v5EnemyBehaviors';
+import { getV6EnemyBaseSpec, updateV6EnemyAI } from './v6BossAndEliteBehaviors';
 
 export interface EnemyUpdateHost extends LoopWorldContext {
   herPos: Vec2;
@@ -130,7 +131,8 @@ export function createEnemyFromSpec(
   let isMiniBoss = false;
   let bossName: string | undefined;
 
-  const v5Spec = getV5EnemyBaseSpec(kind);
+  const v6Spec = getV6EnemyBaseSpec(kind);
+  const v5Spec = v6Spec ?? getV5EnemyBaseSpec(kind);
   if (v5Spec) {
     baseHp = v5Spec.hp;
     baseSpd = v5Spec.speed;
@@ -141,59 +143,59 @@ export function createEnemyFromSpec(
   } else {
     switch (kind) {
       case 'slime':
-        baseHp = 52;
-        baseSpd = 88;
+        baseHp = 64;
+        baseSpd = 94;
         radius = 16;
         break;
       case 'wisp':
-        baseHp = 44;
-        baseSpd = 118;
+        baseHp = 58;
+        baseSpd = 124;
         radius = 15;
         break;
       case 'scissor_crab':
-        baseHp = 122;
-        baseSpd = 88;
+        baseHp = 148;
+        baseSpd = 94;
         radius = 21;
         break;
       case 'frost_rhino': // A: 多段冰甲重坦 + 短距蓄力顶撞（撞松柱眩晕破甲）
-        baseHp = 150;
-        baseSpd = 74;
+        baseHp = 185;
+        baseSpd = 80;
         radius = 23;
         armor = 2;
         break;
       case 'frost_priest': // B: 远程辅助霜铃歌者
-        baseHp = 98;
-        baseSpd = 84;
+        baseHp = 124;
+        baseSpd = 88;
         radius = 18;
         break;
       case 'split_snowball': // D: 死亡分裂成3小雪球
-        baseHp = 84;
-        baseSpd = 88;
+        baseHp = 104;
+        baseSpd = 94;
         radius = 20;
         break;
       case 'mini_snowball':
-        baseHp = 18;
-        baseSpd = 114;
+        baseHp = 22;
+        baseSpd = 120;
         radius = 10;
         break;
       case 'icicle_caster': // E: 远程霜锥投射灵
-        baseHp = 76;
-        baseSpd = 82;
+        baseHp = 98;
+        baseSpd = 88;
         radius = 17;
         break;
       case 'fire_eater_yeti': // 小 Boss ②: 吞火霜兽
-        baseHp = 1250;
-        baseSpd = 88;
+        baseHp = 2150;
+        baseSpd = 94;
         radius = 34;
-        armor = 2;
+        armor = 3;
         isMiniBoss = true;
         bossName = '吞火霜兽 · 寒潮雪人王';
         break;
       case 'tailor_spider': // 小 Boss ①: 永冬裁缝蛛王
-        baseHp = 1850;
-        baseSpd = 94;
+        baseHp = 3250;
+        baseSpd = 102;
         radius = 34;
-        armor = 3;
+        armor = 4;
         isMiniBoss = true;
         bossName = '永冬裁缝蛛王 · 断线者';
         break;
@@ -243,7 +245,7 @@ export function createEnemyFromSpec(
 
 export function spawnMiniBoss(
   host: EnemyUpdateHost,
-  kind: 'fire_eater_yeti' | 'abyssal_ice_eel' | 'tailor_spider' | 'avalanche_warden'
+  kind: MiniBossKind
 ): void {
   const pos = findSafeArenaPoint(host.stage, [host.player], 290, 220, 175);
   const cfg = getStageRosterConfig(host.stage.id, host.wave);
@@ -263,9 +265,11 @@ export function spawnMiniBoss(
   }
 
   const ringCol =
-    kind === 'tailor_spider'
+    kind === 'tailor_spider' || kind === 'frost_executioner'
       ? '#ff3355'
-      : kind === 'abyssal_ice_eel'
+      : kind === 'mirror_self'
+      ? '#00f5d4'
+      : kind === 'abyssal_ice_eel' || kind === 'lantern_warden'
       ? '#48cae4'
       : kind === 'avalanche_warden'
       ? '#ffd166'
@@ -281,33 +285,48 @@ export function spawnMiniBoss(
     maxLife: 0.55,
   });
   sound.playFireBurst();
-  host.shakeMag = Math.max(host.shakeMag, 8);
+  host.shakeMag = Math.max(host.shakeMag, 8.5);
 
-  const meta: Record<typeof kind, { title: string; sub: string; tip: string }> = {
+  const meta: Record<MiniBossKind, { title: string; sub: string; tip: string }> = {
+    lantern_warden: {
+      title: '霜灯钟守 现身',
+      sub: '绕背击碎灯罩、弹回霜火灯笼或迎面打断寒铃冲撞',
+      tip: '> 广场的守夜铁傀醒了，别站在它的寒灯正面硬顶。',
+    },
     fire_eater_yeti: {
-      title: '⚠ 吞火霜兽 降临！',
-      sub: '林风熄灯！连火包圈可反烹破甲，重新点亮灯柱合围！',
-      tip: '> 战术分析：抢在它踩灭火堆前，把火堆和它一起圈住！',
+      title: '吞火霜兽 降临',
+      sub: '抢在它踩灭火堆前连火包圈，吐息时绕背输出',
+      tip: '> 林风吹灭了灯柱，趁它奔向篝火时设伏。',
     },
     abyssal_ice_eel: {
-      title: '⚠ 裂湖寒螭 · 冰下巨鳗 现身！',
-      sub: '潜冰游弋减伤 · 诱至篝火破冰或现身整圈锁螭！',
-      tip: '> 战术分析：等它破冰露躯瞬间画大圈锁住或铁拳连砸！',
+      title: '裂湖寒螭 破冰',
+      sub: '躲开破冰落点，趁它露躯拼招或弹反寒渊灵珠',
+      tip: '> 冰面下有巨物在追着你的冰刀声游过来。',
     },
     tailor_spider: {
-      title: '⚠ 永冬裁缝蛛王 降临！',
-      sub: 'X 型封桥寒丝 + 钩墩闪移 · 借钟楼摆锤可一击断丝破防！',
-      tip: '> 战术分析：把寒丝墙和蛛王卡进桥心摆锤路径！',
+      title: '永冬裁缝蛛王 降临',
+      sub: '绕背断轴、弹反寒丝球，借整点摆锤斩碎冰丝墙',
+      tip: '> 桥面变窄了，把它的寒丝引到钟摆底下。',
+    },
+    mirror_self: {
+      title: '镜影 · UNIT-143Ω 现身',
+      sub: '另一个你自己——斩断它的蓝线、对轰重拳、劈碎冰针',
+      tip: '> [警报] 检测到同源编号 UNIT-143Ω：冰霜镜像正在模仿你的武器。',
     },
     avalanche_warden: {
-      title: '⚠ 永冬雪崩巨像 降临！',
-      sub: '风核吸聚可快圈打断 · 引至悬雪岩檐放雪崩碎尽冰甲！',
-      tip: '> 战术分析：连同亮信标塔包圈或触发山壁雪崩触发逆温崩核！',
+      title: '永冬雪崩巨像 降临',
+      sub: '绕背击碎黄铜发条核，震落岩檐雪崩碎尽冰甲',
+      tip: '> 巨像举起了寒霜重盾，别从正面硬撞。',
+    },
+    frost_executioner: {
+      title: '霜镰织魂 · 行刑官 降临',
+      sub: '反斩回旋霜镰、打断寒渊锁链，小心双首合围',
+      tip: '> 第二股极寒压了上来，注意它的回旋飞镰折返轨迹。',
     },
   };
 
   addPopup(host, pos.x, pos.y - 44, meta[kind].title, '#ffd166', 1.35, meta[kind].sub);
-  host.pushSystemLog(`[ALERT] 检测到高威胁寒潮核心：${boss.bossName}`, meta[kind].tip, 'warn');
+  host.pushSystemLog(`[强敌现身] ${boss.bossName}`, meta[kind].tip, 'warn');
 }
 
 export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void {
@@ -371,16 +390,55 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
   }
   host.iceSilkWalls = host.iceSilkWalls.filter((w) => w.life > 0);
 
-  // 2. 更新敌方冰锥弹幕 & 已弹反的 Boss 核心球回击结算！
+  // 2. 更新敌方冰锥弹幕 & 已弹反的 Boss 核心球回击结算 & 回旋霜镰 / 分裂折光球！
+  const extraSpawnedProjs: typeof host.enemyProjectiles = [];
   for (const ep of host.enemyProjectiles) {
     if (!ep.reflected) {
-      const ew = sampleWindVectorAt(host, ep);
-      ep.vx += ew.x * 165 * dt;
-      ep.vy += ew.y * 165 * dt;
+      // 回旋霜镰：飞出 0.85s 后自动弧线折返追回投掷者（往返皆可弹反！）
+      if (ep.boomerangReturnToId !== undefined) {
+        ep.boomerangAge = (ep.boomerangAge ?? 0) + dt;
+        if (ep.boomerangAge >= 0.85) {
+          const owner = host.enemies.find((o) => o.id === ep.boomerangReturnToId && o.hp > 0);
+          if (owner) {
+            const rx = owner.x - ep.x;
+            const ry = owner.y - ep.y;
+            const rd = Math.hypot(rx, ry) || 1;
+            ep.vx += ((rx / rd) * 420 - ep.vx) * Math.min(1, dt * 4.5);
+            ep.vy += ((ry / rd) * 420 - ep.vy) * Math.min(1, dt * 4.5);
+            if (rd < owner.radius + 16 && ep.boomerangAge > 1.25) {
+              ep.life = 0;
+              continue;
+            }
+          }
+        }
+      } else {
+        const ew = sampleWindVectorAt(host, ep);
+        ep.vx += ew.x * 165 * dt;
+        ep.vy += ew.y * 165 * dt;
+      }
     }
     ep.x += ep.vx * dt;
     ep.y += ep.vy * dt;
     ep.life -= dt;
+
+    // 棱镜折光球到期分裂成 4 枚斜向碎冰锥
+    if (ep.life <= 0 && ep.splitOnExpire && !ep.reflected) {
+      ep.splitOnExpire = false;
+      for (let s = 0; s < 4; s++) {
+        const sa = (s / 4) * Math.PI * 2 + Math.PI / 4;
+        extraSpawnedProjs.push({
+          x: ep.x,
+          y: ep.y,
+          vx: Math.cos(sa) * 245,
+          vy: Math.sin(sa) * 245,
+          radius: 7,
+          color: '#90e0ef',
+          life: 1.4,
+        });
+      }
+      spawnParticles(host, ep.x, ep.y, '#72efdd', 8, 150, 3.8);
+      continue;
+    }
 
     // 已弹反的 Boss 核心球：追踪回砸原 Boss 或山顶终局圣像！
     if (ep.reflected) {
@@ -394,8 +452,8 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
             triggerBossDuelStagger(
               host,
               foe,
-              ep.deflectLabel ?? '★ 弹反破防 · 巨球回击！',
-              ep.deflectDamage ?? 240,
+              ep.deflectLabel ?? '弹反破防 · 巨球回击！',
+              ep.deflectDamage ?? 260,
               2
             );
           } else {
@@ -407,8 +465,8 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       if (!landed && host.phase === 'finale_p1' && dist(ep, { x: 640, y: 198 }) < 92) {
         ep.life = 0;
         const bossDmg = host.damageFinaleBoss
-          ? host.damageFinaleBoss(ep.deflectDamage ?? 250, { armorPierce: 1, sourceLabel: 'deflect' })
-          : 250;
+          ? host.damageFinaleBoss(ep.deflectDamage ?? 275, { armorPierce: 1, sourceLabel: 'deflect' })
+          : 275;
         host.herWarmth = Math.min(100, host.herWarmth + 12);
         pushShockwave(host, {
           x: 640,
@@ -419,12 +477,12 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
           life: 0.42,
           maxLife: 0.42,
         });
-        addPopup(host, 640, 172, ep.deflectLabel ?? `★ 时序弹反圣像 -${bossDmg}！`, '#ffd166', 1.32);
+        addPopup(host, 640, 172, ep.deflectLabel ?? `时序弹反圣像 -${bossDmg}`, '#ffd166', 1.3);
       }
       continue;
     }
 
-    // 撞到柱子碎裂（可弹反巨球不轻易被柱子吃掉，保留博弈体验）
+    // 撞到柱子碎裂（可弹反巨球/回旋霜镰不轻易被柱子吃掉，保留博弈体验）
     if (!ep.deflectable) {
       for (const p of host.stage.pillars) {
         if (dist(ep, p) < p.radius + ep.radius) {
@@ -436,19 +494,20 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
     }
     if (ep.life <= 0) continue;
 
-    // 命中玩家（轻跃/冲锋/幽灵无敌帧可穿弹！）
-    if (
-      host.invulnTimer <= 0 &&
-      host.dashTimer <= 0 &&
-      host.chargeDashTimer <= 0 &&
-      host.ghostSpeedTimer <= 0 &&
-      dist(ep, host.player) < ep.radius + 10
-    ) {
-      ep.life = 0;
-      host.damagePlayerHeart();
+    // 命中玩家（仅真实冲刺/无敌帧可穿弹，彻底移除隐形 ghostSpeedTimer 吞伤！）
+    if (dist(ep, host.player) < ep.radius + 13) {
+      if (host.invulnTimer <= 0 && host.dashTimer <= 0 && host.chargeDashTimer <= 0) {
+        ep.life = 0;
+        host.damagePlayerHeart();
+      } else if (host.dashTimer > 0 || host.chargeDashTimer > 0) {
+        spawnParticles(host, host.player.x, host.player.y, '#ffd166', 3, 120, 3);
+      }
     }
   }
   host.enemyProjectiles = host.enemyProjectiles.filter((ep) => ep.life > 0);
+  for (const sp of extraSpawnedProjs) {
+    if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) host.enemyProjectiles.push(sp);
+  }
 
   // 3. 更新全部敌人（含状态 DOT、融甲、AI 技能、冲撞与碰线）
   for (const e of host.enemies) {
@@ -531,8 +590,9 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
     const prevY = e.y;
     let desiredFacing = Math.atan2(dy, dx);
 
-    // 优先执行 v5.0 新增 9 类生态怪与 2 个全新小 Boss AI
-    const v5Res = updateV5EnemyAI(host, e, baseTarget, dx, dy, d, actDt);
+    // 优先执行 v6.0 新 Boss（霜灯钟守/镜影自我/霜镰织魂）与精英，再执行 v5.0 生态怪 AI
+    const v6Res = updateV6EnemyAI(host, e, baseTarget, dx, dy, d, actDt);
+    const v5Res = v6Res.handled ? v6Res : updateV5EnemyAI(host, e, baseTarget, dx, dy, d, actDt);
     if (v5Res.handled) {
       desiredFacing = v5Res.desiredFacing;
     } else if (e.kind === 'frost_priest') {
@@ -626,36 +686,40 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
         e.y += (dy / d) * e.speed * dt + e.vy * dt;
       }
     } else if (e.kind === 'fire_eater_yeti') {
-      // 小 Boss ②: 吞火霜兽 — 抢吃篝火 + 「吸火护体架势 (guard_counter)」反制正面盲拳 + 投掷可弹反【熔霜巨球】！
+      // 小 Boss ②: 吞火霜兽 — 半血狂暴 + 抢吃篝火 + 「吸火护体架势」 + 可弹反【熔霜巨球】+ 真实伤害吐息火锥！
+      if (!e.enragedPhase && e.hp < e.maxHp * 0.5) {
+        e.enragedPhase = true;
+        sound.playBossEnrage();
+        addPopup(host, e.x, e.y - 44, '吞火霜兽狂暴 · 炉心暴走', '#ff9f1c', 1.24);
+      }
       if ((e.duelCooldown ?? 0) <= 0 && (!e.duelStance || e.duelStance === 'none')) {
-        e.duelCooldown = 6.2;
-        if (Math.random() < 0.52) {
-          // 博弈 1：吸火护体架势（锁定朝向 2.2s，正面格挡反震、绕背破炉硬直！）
+        e.duelCooldown = e.enragedPhase ? 4.8 : 5.8;
+        if (Math.random() < 0.5) {
           e.duelStance = 'guard_counter';
           e.duelStanceTimer = 2.2;
           e.duelFacingLock = Math.atan2(dy, dx);
           sound.playFrostShrinkTick();
-          addPopup(host, e.x, e.y - 42, '⚠ 霜兽吸火架势 · 绕背破炉！', '#ff758f', 1.18);
+          addPopup(host, e.x, e.y - 42, '霜兽吸火架势 · 绕背破炉！', '#ff758f', 1.18);
         } else {
-          // 博弈 2：投掷发光可弹反【熔霜巨球】，拳/圈/针均可高速拍回！
           const ba = Math.atan2(dy, dx);
           if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
             host.enemyProjectiles.push({
               x: e.x + Math.cos(ba) * 34,
               y: e.y + Math.sin(ba) * 34,
-              vx: Math.cos(ba) * 235,
-              vy: Math.sin(ba) * 235,
+              vx: Math.cos(ba) * 245,
+              vy: Math.sin(ba) * 245,
               radius: 17,
               color: '#ff9f1c',
               life: 3.4,
               fromBoss: true,
               deflectable: true,
               ownerId: e.id,
-              deflectDamage: 245,
-              deflectLabel: '★ 反轰熔霜巨球 · 破甲瘫痪！',
+              deflectDamage: 275,
+              deflectLabel: '反轰熔霜巨球 · 破甲！',
+              visualKind: 'orb',
             });
             sound.playFireBurst();
-            addPopup(host, e.x, e.y - 42, '熔霜巨球！挥拳/画圈/织针弹反！', '#ffd166', 1.18);
+            addPopup(host, e.x, e.y - 42, '熔霜巨球 · 击回破甲！', '#ffd166', 1.18);
           }
         }
       }
@@ -674,9 +738,8 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
         litFire.usesLeft = 0;
         litFire.extinguished = true;
         litFire.respawnTimer = 8.5;
-        e.hp = Math.min(e.maxHp, e.hp + Math.round(e.maxHp * 0.16));
+        e.hp = Math.min(e.maxHp, e.hp + Math.round(e.maxHp * 0.14));
         e.armorShells = Math.min(e.maxArmorShells, e.armorShells + 1);
-        // 吞火后进入 4.2s 过热冰焰吐息态，背部发红易伤！
         e.breathTimer = 4.2;
         e.breathAngle = Math.atan2(dy, dx);
         e.vulnerableTimer = Math.max(e.vulnerableTimer, 4.2);
@@ -689,35 +752,59 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
           life: 0.52,
           maxLife: 0.52,
         });
-        for (let i = 0; i < 8; i++) {
+        // 修复漏判：吞火震爆命中 118px 内未冲刺玩家造成真实伤害！
+        if (
+          host.invulnTimer <= 0 &&
+          host.dashTimer <= 0 &&
+          host.chargeDashTimer <= 0 &&
+          dist(host.player, e) < 118
+        ) {
+          host.damagePlayerHeart();
+        }
+        const burstN = e.enragedPhase ? 12 : 8;
+        for (let i = 0; i < burstN; i++) {
           if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
-          const a = (i / 8) * Math.PI * 2;
+          const a = (i / burstN) * Math.PI * 2;
           host.enemyProjectiles.push({
             x: e.x,
             y: e.y,
-            vx: Math.cos(a) * 235,
-            vy: Math.sin(a) * 235,
+            vx: Math.cos(a) * 245,
+            vy: Math.sin(a) * 245,
             radius: 8.5,
             color: '#caf0f8',
             life: 2.5,
             fromBoss: true,
           });
         }
-        addPopup(host, e.x, e.y - 42, '吞火过热吐息！绕背双倍伤害！', '#ff9f1c', 1.28);
+        addPopup(host, e.x, e.y - 42, '吞火过热吐息 · 绕背双倍伤害！', '#ff9f1c', 1.28);
       }
 
-      // 过热扫射冰焰吐息
+      // 过热扫射冰焰吐息（修复漏判：站入 128px 火焰扇形内直接持续灼伤扣心！）
       if ((e.breathTimer ?? 0) > 0) {
         e.breathTimer = Math.max(0, (e.breathTimer ?? 0) - dt);
-        e.breathAngle = turnAngleToward(e.breathAngle ?? Math.atan2(dy, dx), Math.atan2(dy, dx), 0.72 * dt);
+        e.breathHitCd = Math.max(0, (e.breathHitCd ?? 0) - dt);
+        e.breathAngle = turnAngleToward(e.breathAngle ?? Math.atan2(dy, dx), Math.atan2(dy, dx), 0.78 * dt);
         desiredFacing = e.breathAngle;
+        const pDist = dist(host.player, e);
+        const pAng = Math.atan2(host.player.y - e.y, host.player.x - e.x);
+        if (
+          (e.breathHitCd ?? 0) <= 0 &&
+          host.invulnTimer <= 0 &&
+          host.dashTimer <= 0 &&
+          host.chargeDashTimer <= 0 &&
+          pDist < 134 &&
+          Math.abs(normalizeAngleDiff(pAng, e.breathAngle)) <= 0.38
+        ) {
+          e.breathHitCd = 0.45;
+          host.damagePlayerHeart();
+        }
         if (Math.random() < 0.35 && host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
           const sp = e.breathAngle + (Math.random() - 0.5) * 0.22;
           host.enemyProjectiles.push({
             x: e.x + Math.cos(sp) * 26,
             y: e.y + Math.sin(sp) * 26,
-            vx: Math.cos(sp) * 260,
-            vy: Math.sin(sp) * 260,
+            vx: Math.cos(sp) * 265,
+            vy: Math.sin(sp) * 265,
             radius: 7,
             color: '#ff9f1c',
             life: 1.4,
@@ -751,33 +838,39 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
         }
       }
     } else if (e.kind === 'tailor_spider') {
-      // 小 Boss ①: 永冬裁缝蛛王 — 「双剪十字架招 (guard_counter)」反制正面盲拳 + 可弹反【寒丝锚球】+ X封桥丝 + 钩墩跃迁！
+      // 小 Boss ①: 永冬裁缝蛛王 — 半血狂暴 + 「双剪十字架招」 + 可弹反【寒丝锚球】+ X封桥丝 + 钩墩跃迁！
+      if (!e.enragedPhase && e.hp < e.maxHp * 0.5) {
+        e.enragedPhase = true;
+        sound.playBossEnrage();
+        addPopup(host, e.x, e.y - 44, '裁缝蛛王狂暴 · 极寒双剪连突', '#ff4d6d', 1.24);
+      }
       if ((e.duelCooldown ?? 0) <= 0 && (!e.duelStance || e.duelStance === 'none') && !e.hookTarget) {
-        e.duelCooldown = 5.8;
-        if (Math.random() < 0.55) {
+        e.duelCooldown = e.enragedPhase ? 4.4 : 5.4;
+        if (Math.random() < 0.52) {
           e.duelStance = 'guard_counter';
           e.duelStanceTimer = 2.3;
           e.duelFacingLock = Math.atan2(dy, dx);
           sound.playFrostShrinkTick();
-          addPopup(host, e.x, e.y - 42, '⚠ 蛛王双剪架招 · 绕背断轴！', '#ff758f', 1.2);
+          addPopup(host, e.x, e.y - 42, '蛛王双剪架招 · 绕背断轴！', '#ff758f', 1.2);
         } else if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
           const sa = Math.atan2(dy, dx);
           host.enemyProjectiles.push({
             x: e.x + Math.cos(sa) * 34,
             y: e.y + Math.sin(sa) * 34,
-            vx: Math.cos(sa) * 255,
-            vy: Math.sin(sa) * 255,
-            radius: 16,
+            vx: Math.cos(sa) * 265,
+            vy: Math.sin(sa) * 265,
+            radius: 17,
             color: '#ff5d8f',
             life: 3.3,
             fromBoss: true,
             deflectable: true,
             ownerId: e.id,
-            deflectDamage: 265,
-            deflectLabel: '★ 以彼之丝 · 反缚蛛王破甲！',
+            deflectDamage: 295,
+            deflectLabel: '反缚蛛王 · 破甲！',
+            visualKind: 'orb',
           });
           sound.playDash();
-          addPopup(host, e.x, e.y - 42, '寒丝锚球！击回反缠蛛王！', '#ffd166', 1.18);
+          addPopup(host, e.x, e.y - 42, '寒丝锚球 · 击回反缠蛛王！', '#ffd166', 1.18);
         }
       }
 
@@ -1052,15 +1145,14 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
       continue;
     }
 
-    // 主角受伤判定（潜冰巨鳗与翻壳冰镜龟不碰伤主角）
+    // 主角受伤判定（潜冰巨鳗与翻壳冰镜龟不碰伤主角；彻底移除隐形 ghostSpeedTimer 吞伤！）
     if (
       !e.submerged &&
       (e.flippedTimer ?? 0) <= 0 &&
       host.invulnTimer <= 0 &&
       host.dashTimer <= 0 &&
       host.chargeDashTimer <= 0 &&
-      host.ghostSpeedTimer <= 0 &&
-      dist(e, host.player) < e.radius + 11
+      dist(e, host.player) < e.radius + 13
     ) {
       host.damagePlayerHeart();
     }

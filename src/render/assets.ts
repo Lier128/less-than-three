@@ -62,7 +62,30 @@ export interface GameSprites {
   campfire: HTMLImageElement | null;
   bossColossus: HTMLImageElement | null;
   bossColossusEnraged: HTMLImageElement | null;
+  bossColossusPhase3: HTMLImageElement | null;
   bossColossusHand: HTMLImageElement | null;
+  lanternWarden: HTMLImageElement | null;
+  mirrorSelf: HTMLImageElement | null;
+  frostExecutioner: HTMLImageElement | null;
+  frostBomber: HTMLImageElement | null;
+  prismWeaver: HTMLImageElement | null;
+  fireEaterYetiTd: HTMLImageElement | null;
+  avalancheWardenTd: HTMLImageElement | null;
+  pendulumGolemTd: HTMLImageElement | null;
+  mirrorHuskTd: HTMLImageElement | null;
+  frostPriestTd: HTMLImageElement | null;
+  stormHeraldTd: HTMLImageElement | null;
+  slimeTd: HTMLImageElement | null;
+  wispTd: HTMLImageElement | null;
+  splitSnowballTd: HTMLImageElement | null;
+  iceSkaterWraithTd: HTMLImageElement | null;
+  snowRollerTd: HTMLImageElement | null;
+  vfxYarnShieldRing: HTMLImageElement | null;
+  vfxDeflectOrb: HTMLImageElement | null;
+  vfxFrostScythe: HTMLImageElement | null;
+  stagePortal: HTMLImageElement | null;
+  bossBarFrame: HTMLImageElement | null;
+  hudRibbonFrame: HTMLImageElement | null;
   scarfTile: HTMLImageElement | null;
   scarfTail: HTMLImageElement | null;
   scarfTileFire: HTMLImageElement | null;
@@ -134,7 +157,30 @@ export const sprites: GameSprites = {
   campfire: null,
   bossColossus: null,
   bossColossusEnraged: null,
+  bossColossusPhase3: null,
   bossColossusHand: null,
+  lanternWarden: null,
+  mirrorSelf: null,
+  frostExecutioner: null,
+  frostBomber: null,
+  prismWeaver: null,
+  fireEaterYetiTd: null,
+  avalancheWardenTd: null,
+  pendulumGolemTd: null,
+  mirrorHuskTd: null,
+  frostPriestTd: null,
+  stormHeraldTd: null,
+  slimeTd: null,
+  wispTd: null,
+  splitSnowballTd: null,
+  iceSkaterWraithTd: null,
+  snowRollerTd: null,
+  vfxYarnShieldRing: null,
+  vfxDeflectOrb: null,
+  vfxFrostScythe: null,
+  stagePortal: null,
+  bossBarFrame: null,
+  hudRibbonFrame: null,
   scarfTile: null,
   scarfTail: null,
   scarfTileFire: null,
@@ -216,7 +262,30 @@ export async function preloadAllAssets(): Promise<void> {
     ['campfire', './assets/sprites/campfire.png'],
     ['bossColossus', './assets/sprites/boss_colossus.png'],
     ['bossColossusEnraged', './assets/sprites/boss_colossus_enraged.png'],
+    ['bossColossusPhase3', './assets/sprites/boss_colossus_phase3.png'],
     ['bossColossusHand', './assets/sprites/boss_colossus_hand.png'],
+    ['lanternWarden', './assets/sprites/lantern_warden.png'],
+    ['mirrorSelf', './assets/sprites/mirror_self.png'],
+    ['frostExecutioner', './assets/sprites/frost_executioner.png'],
+    ['frostBomber', './assets/sprites/frost_bomber.png'],
+    ['prismWeaver', './assets/sprites/prism_weaver.png'],
+    ['fireEaterYetiTd', './assets/sprites/fire_eater_yeti_td.png'],
+    ['avalancheWardenTd', './assets/sprites/avalanche_warden_td.png'],
+    ['pendulumGolemTd', './assets/sprites/pendulum_golem_td.png'],
+    ['mirrorHuskTd', './assets/sprites/mirror_husk_td.png'],
+    ['frostPriestTd', './assets/sprites/frost_priest_td.png'],
+    ['stormHeraldTd', './assets/sprites/storm_herald_td.png'],
+    ['slimeTd', './assets/sprites/slime_td.png'],
+    ['wispTd', './assets/sprites/wisp_td.png'],
+    ['splitSnowballTd', './assets/sprites/split_snowball_td.png'],
+    ['iceSkaterWraithTd', './assets/sprites/ice_skater_wraith_td.png'],
+    ['snowRollerTd', './assets/sprites/snow_roller_td.png'],
+    ['vfxYarnShieldRing', './assets/sprites/vfx_yarn_shield_ring.png'],
+    ['vfxDeflectOrb', './assets/sprites/vfx_deflect_orb.png'],
+    ['vfxFrostScythe', './assets/sprites/vfx_frost_scythe.png'],
+    ['stagePortal', './assets/sprites/stage_portal.png'],
+    ['bossBarFrame', './assets/ui/boss_bar_frame.png'],
+    ['hudRibbonFrame', './assets/ui/hud_ribbon_frame.png'],
     ['scarfTile', './assets/sprites/scarf_tile.png'],
     ['scarfTail', './assets/sprites/scarf_tail.png'],
     ['scarfTileFire', './assets/sprites/scarf_tile_fire.png'],
@@ -234,6 +303,9 @@ export async function preloadAllAssets(): Promise<void> {
 
   // 预热红线织法三阶定制卡框与 16 枚织法像素图标（不阻塞主界面首帧，开牌零闪烁）
   const warmUiUrls = [
+    './assets/ui/weapon_emblem_loop.png',
+    './assets/ui/weapon_emblem_fist.png',
+    './assets/ui/weapon_emblem_shuttle.png',
     './assets/ui/card_silver_frame.png',
     './assets/ui/card_gold_frame.png',
     './assets/ui/card_prismatic_frame.png',

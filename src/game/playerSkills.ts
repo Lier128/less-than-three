@@ -1,6 +1,5 @@
 import { sound } from '../audio/soundEngine';
 import { getCompanionDyeColor, getCompanionDyeElement } from '../data/knotSynergy';
-import { KEEPSAKE_MAP } from '../data/roguelikeData';
 import { computePolygonMetrics, dist } from '../math/loopGeometry';
 import { getPlayerSpoolAnchor } from '../render/topDownSprites';
 import { BoundKnot, KeepsakeId } from '../types';
@@ -8,11 +7,9 @@ import {
   LoopWorldContext,
   addPopup,
   addSparkStacks,
-  applyBossSafeFreeze,
   applyBurn,
   applyDamageToEnemy,
   detonateNearbyPaintedZones,
-  fireCrossStarBeam,
   fireHomingBolts,
   pushShockwave,
   resolveClosedLoop,
@@ -31,122 +28,9 @@ export interface SkillHost extends LoopWorldContext {
   phase: string;
 }
 
-export function castBodyKeepsakeActive(host: SkillHost, id: KeepsakeId): boolean {
-  if (host.phase !== 'playing' && host.phase !== 'finale_p1') return false;
-  if (id === 'pen') return castLightningSpecial(host);
-  if (!host.bodyKeepsakes.has(id) || host.activeCds[id] > 0) return false;
-
-  const def = KEEPSAKE_MAP[id];
-  host.activeCds[id] = def.activeSkillCd;
-  sound.playGadgetCast(def.slotKey);
-
-  switch (id) {
-    case 'lantern':
-      pushShockwave(host, {
-        x: host.player.x,
-        y: host.player.y,
-        radius: 18,
-        maxRadius: 210,
-        color: '#ff9f1c',
-        life: 0.38,
-        maxLife: 0.38,
-      });
-      for (const e of host.enemies) {
-        if (e.hp <= 0) continue;
-        const d = dist(e, host.player);
-        if (d < 210) {
-          applyBurn(e, 4.0, 24);
-          applyDamageToEnemy(host, e, 44, { armorPierce: 1, tag: 'burn' });
-          e.vx += ((e.x - host.player.x) / (d || 1)) * 250;
-          e.vy += ((e.y - host.player.y) / (d || 1)) * 250;
-        }
-      }
-      for (const v of host.villagers) {
-        if (!v.saved && !v.frozenLost) v.warmth = Math.min(100, v.warmth + 35);
-      }
-      addPopup(host, host.player.x, host.player.y - 28, '[1] 提灯破甲火环', '#ff9f1c', 1.12);
-      break;
-    case 'palette':
-      pushShockwave(host, {
-        x: host.player.x,
-        y: host.player.y,
-        radius: 18,
-        maxRadius: 245,
-        color: '#ff5d8f',
-        life: 0.4,
-        maxLife: 0.4,
-      });
-      for (const e of host.enemies) {
-        if (dist(e, host.player) < 245) {
-          e.paintMarked = true;
-          e.frozenTimer = Math.max(e.frozenTimer, 1.0);
-        }
-      }
-      addPopup(host, host.player.x, host.player.y - 28, '[2] 彩墨印染', '#ff5d8f', 1.12);
-      break;
-    case 'musicbox':
-      host.ghostSpeedTimer = Math.max(host.ghostSpeedTimer, 2.2);
-      host.enemyProjectiles = host.enemyProjectiles.filter((ep) => dist(ep, host.player) > 220);
-      pushShockwave(host, {
-        x: host.player.x,
-        y: host.player.y,
-        radius: 18,
-        maxRadius: 200,
-        color: '#ffd166',
-        life: 0.34,
-        maxLife: 0.34,
-      });
-      for (const e of host.enemies) {
-        const d = dist(e, host.player);
-        if (d < 200) {
-          e.vx += ((e.x - host.player.x) / (d || 1)) * 270;
-          e.vy += ((e.y - host.player.y) / (d || 1)) * 270;
-        }
-      }
-      addPopup(host, host.player.x, host.player.y - 28, '[3] 音浪清弹疾行', '#ffd166', 1.12);
-      break;
-    case 'mirror':
-      fireHomingBolts(host, host.player, 6, 30, '#90e0ef', 1.0, { pierce: 1 });
-      addPopup(host, host.player.x, host.player.y - 28, '[4] 破冰星芒齐射', '#90e0ef', 1.12);
-      break;
-    case 'watch':
-      pushShockwave(host, {
-        x: host.player.x,
-        y: host.player.y,
-        radius: 24,
-        maxRadius: 480,
-        color: '#72efdd',
-        life: 0.45,
-        maxLife: 0.45,
-      });
-      for (const e of host.enemies) applyBossSafeFreeze(e, 2.4);
-      for (const ep of host.enemyProjectiles) {
-        ep.vx *= 0.25;
-        ep.vy *= 0.25;
-      }
-      addPopup(host, host.player.x, host.player.y - 28, '[5] 怀表凝时 2.4s', '#72efdd', 1.18);
-      break;
-    case 'diary':
-      host.tempLengthBonus = 200;
-      host.tempLengthTimer = 4.5;
-      addPopup(
-        host,
-        host.player.x,
-        host.player.y - 28,
-        host.usesScarf ? '[6] 纺锤超展 +200px' : '[6] 红线超展领域',
-        '#ffd166',
-        1.15
-      );
-      break;
-    case 'map': {
-      const target = host.enemies[0] ?? host.player;
-      fireCrossStarBeam(host, target, 54);
-      addPopup(host, target.x, target.y - 28, '[7] 星轨十字雷罚', '#ffd166', 1.16);
-      break;
-    }
-  }
-  host.onHudDirty?.();
-  return true;
+export function castBodyKeepsakeActive(_host: SkillHost, _id: KeepsakeId): boolean {
+  // v6.0 精简键位：取消战斗中 1~8 主动技能栏，8 件信物保留随身感官被动与篝火赠礼羁绊
+  return false;
 }
 
 function triggerPenHolderInstantAssist(host: SkillHost, penKnot: BoundKnot): void {
@@ -263,6 +147,7 @@ function triggerPenHolderInstantAssist(host: SkillHost, penKnot: BoundKnot): voi
 }
 
 export function castLightningSpecial(host: SkillHost): boolean {
+  if (host.phase !== 'playing' && host.phase !== 'finale_p1') return false;
   const penKnot = host.knots.find((k) => k.keepsakeId === 'pen');
   const knotHasPen = !!penKnot;
   const bodyHasPen = host.bodyKeepsakes.has('pen');
@@ -278,11 +163,11 @@ export function castLightningSpecial(host: SkillHost): boolean {
 
   const cd = penKnot
     ? penKnot.stars >= 3
-      ? 2.3
+      ? 2.2
       : penKnot.stars === 2
-      ? 2.7
-      : 3.2
-    : 6.0;
+      ? 2.6
+      : 3.0
+    : 5.2;
 
   const finalizePenAssist = () => {
     if (penKnot) triggerPenHolderInstantAssist(host, penKnot);
@@ -310,14 +195,13 @@ export function castLightningSpecial(host: SkillHost): boolean {
     return true;
   }
 
-  if (host.trail.length < 8 || host.yarnBrokenTimer > 0) return false;
-  host.activeCds.pen = cd;
-  sound.playGadgetCast(8);
-
+  if (host.trail.length < 5 || host.yarnBrokenTimer > 0) return false;
   const spool = getPlayerSpoolAnchor(host.player, host.playerVel);
   const poly = [...host.trail, spool, { ...host.trail[0] }];
   const metrics = computePolygonMetrics(poly);
-  if (metrics.area > 680) {
+  if (metrics.area > 580) {
+    host.activeCds.pen = cd;
+    sound.playGadgetCast(8);
     finalizePenAssist();
     resolveClosedLoop(
       host,

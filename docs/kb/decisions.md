@@ -2,6 +2,16 @@
 
 > 按时间倒序记录关键架构、玩法与工程取舍，明确“选了什么、排除了什么、为何如此”。
 
+## 2026-12-27 | v6.0 战斗难度与多 Boss（含镜像自我）大升级、受击/护盾清晰化、键位精简、全怪 360° 俯视与 UI/文案精修（Spec 019）
+- **背景**：实机反馈 v5.8 在改为清怪开传送门后通关反而偏快且难度偏低、终局圣像不堪一击；部分受击不掉血且不知自己何时有护盾；底部 `1~8` 技能栏实战按不到、右键时停作用弱而 `[E]` 键不顺手；立绘式怪物偏单调 2D 纸片感；部分 UI 细节与游戏文案残留开发术语和 AI 味。
+- **决定**：
+  1. **键位极简重塑**：彻底删除底部 `1~8` 主动技能栏与 `Digit1..8` / `KeyE` / `Shift` 慢放绑定；原 `[E]` 绳子/武器雷切技能统一迁至**鼠标右键 (`RMB`)**（织环闪电封口 / 绷弦闪现雷拳 / 飞梭一键收线并就绪时附带雷切超载）；`[5] 金色怀表` 随身被动改为 `+12%` 技能冷却加速与准确计数；
+  2. **根治静默吞伤 + 显眼织绒护盾**：从全部 10 处受击检查中移除 `ghostSpeedTimer <= 0 &&` 隐形无敌，补齐寒螭破冰、雪崩吸聚与砸塔、火兽吞火与吐息、铜傀钟波、双犬绊索、唤潮者旋风与 UNIT-089 冰线的真实 `damagePlayerHeart()` 扣血；重做角色本体 Nano Banana 俯视旋转护盾环 + 计时弧 + 悬浮标签，并在 HUD 红心旁新增高对比度脉冲金盾徽章；
+  3. **多 Boss 与终局三阶段压迫**：提高 5 关刷怪总量（`20/26/30/34/38`）与旧 Boss 血量并加半血狂暴；新增第 1 夜「苍灯镇守（`lantern_warden`）」、第 4 夜压轴单挑「镜影 · UNIT-143Ω（`mirror_self`，切换模拟全部三把红毛线武器，斩蓝线/碎镜针/弹反心核破防）」、第 5 夜双 Boss 搭档「双镰行刑官（`frost_executioner`，回旋可弹反霜镰 + 锁链拼招）」及 2 种新精英（自爆甲虫 `frost_bomber`、折光蛛卫 `prism_weaver`）；终局圣像升格至 `5800` 血（速览 `4400`）3 阶段（66%/32% 阶段锁 + 三阶段双反向零度射线 + 双弹反核心球）；
+  4. **全图纯俯视 360° 旋转 + Nano Banana UI 升级 + 去 AI 味文案**：通过 Nano Banana 生成并经 `scripts/process_v6_assets.py` 切片落地 26 份高清透明俯视怪物/Boss/特效精灵与三武器圆形徽章、Boss 雕花木框血条、红结木牌横幅框；全图怪物在 `topDownSprites.ts` 统一按 `facingAngle` 做 360° 平滑旋转；按 `humanizer-zh` 原则全面润色标题、引导、织法、信物、对话与结算文案。
+- **排除方案**：继续保留鸡肋的底部 1~8 技能栏并仅做数值调大（未能解决键位冗余、镜像对决乐趣、静默吞伤与视觉立体感问题）。
+- **影响范围**：`src/types.ts`、`src/main.ts`、`src/data/{stages,stageRosters,roguelikeData,buildTree,knotSynergy}.ts`、`src/game/{gameWorld,playerSkills,v6BossAndEliteBehaviors,v5EnemyBehaviors,enemyBehaviors,stageHazards,loopResolver,weaponActions,finaleDirector,gameWorld.test}.ts`、`src/render/{assets,topDownSprites,monsterCraftRenderer,bossRenderer,vfxRenderer,stageAndVfxRenderer,canvasRenderer}.ts`、`src/ui/{hud,hudModals,titleScreen,titleScreen.test}.ts`、`src/styles/{stardew,modals,titleScreen}.css`、`scripts/process_v6_assets.py`、`public/assets/{sprites,ui}/*.png`、`docs/kb/*`。
+
 ## 2026-12-27 | v5.8 全三武器（织环 / 绷弦 / 飞梭）与全图 Boss/精英双向攻防博弈体系（Spec 018）
 - **背景**：Spec 017 重塑了绷弦红拳的 Boss 韧性与架势博弈后，对称审计发现其余两把武器存在逃课与博弈缺口：① 织环围巾结算原以圈心 `centroid` 判攻向导致前后盾随机失真，且普通小圈默认 `2~3` 层破甲可一秒扒光 Boss 全甲；② 飞梭织针可远距直插格挡 Boss 正面并靠 `barbed_recall` 绕过 `applyDamageToEnemy` 硬剥冰甲，棱彩五针绊网会误蒸可弹反核心球，且远距风筝时 Boss 缺乏提速压迫；③ 冰镜龟/铜傀/战犀/剪蟹/`UNIT-089` 五大精英怪的攻防交互未在全部三把武器间拉齐。
 - **决定**：

@@ -78,20 +78,103 @@ body {
   flex-direction: column;
   gap: 5px;
   padding: 7px 11px;
-  min-width: 196px;
+  min-width: 224px;
 }
 
 .status-top-line {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+}
+
+.hearts-shield-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .hearts-px-row {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+}
+
+@keyframes shieldHeartPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(255, 214, 102, 0.85), 0 0 8px rgba(255, 93, 143, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 2px #fff2c2, 0 0 14px rgba(255, 209, 102, 0.9);
+  }
+}
+
+.shield-heart-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #cf2e3d 0%, #f4a261 100%);
+  border: 1.5px solid #fff2c2;
+  color: #fffef6;
+  font-size: 10.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  animation: shieldHeartPulse 1.15s ease-in-out infinite;
+}
+
+.status-rmb-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rmb-skill-pill {
+  flex: 1;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 900;
+  text-align: center;
+  white-space: nowrap;
+  border: 1.5px solid #4a2315;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.rmb-skill-pill.ready {
+  background: linear-gradient(90deg, #ffe291 0%, #f4b942 100%);
+  color: #3a1a0d;
+  border-color: #8c4516;
+}
+
+.rmb-skill-pill.cooling {
+  background: rgba(58, 28, 17, 0.16);
+  color: #6b4122;
+  border-color: rgba(110, 62, 28, 0.45);
+}
+
+.keepsake-mini-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(62, 31, 20, 0.14);
+  border: 1.5px solid rgba(138, 86, 44, 0.55);
+  color: #5c3114;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.keepsake-mini-pill.lit {
+  background: linear-gradient(180deg, #7a232d 0%, #4b141c 100%);
+  color: #ffd166;
+  border-color: #eca95d;
 }
 
 .flower-purse-badge {
@@ -151,11 +234,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(90deg, #e84855, #ffd166);
-  color: #2b160e;
-  border: 1.5px solid #3e1f14;
-  padding: 2px 7px;
-  border-radius: 4px;
+  background: linear-gradient(90deg, #d93848 0%, #f4a261 50%, #ffd166 100%);
+  color: #2b120b;
+  border: 1.8px solid #fff0c2;
+  box-shadow: 0 0 10px rgba(255, 209, 102, 0.55);
+  padding: 3px 8px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 900;
 }
@@ -464,16 +548,15 @@ body {
   transition: transform 0.2s linear;
 }
 
-/* Spec 010: 夜渡「出厂测试录音碎片 #01→#143」极简轻盈飘带（居中偏下避开 Boss 血条与顶部护符） */
 .night-memory-tape {
   position: absolute;
   left: 50%;
-  bottom: 62px;
+  bottom: 14px;
   transform: translateX(-50%);
-  padding: 5px 15px;
+  padding: 6px 16px;
   border-radius: 999px;
-  background: rgba(42, 22, 16, 0.86);
-  border: 1.5px solid rgba(255, 209, 102, 0.72);
+  background: rgba(42, 22, 16, 0.88);
+  border: 1.5px solid rgba(255, 209, 102, 0.78);
   color: #fff5dc;
   font-size: 12px;
   font-weight: 700;
@@ -499,6 +582,11 @@ body {
   transform: translateX(-50%);
 }
 
+.dawn-boss-tick.second {
+  background: #72efdd;
+  border-color: #26140c;
+}
+
 .stage-diff-stars {
   font-size: 10px;
   letter-spacing: 0.5px;
@@ -506,217 +594,44 @@ body {
   font-weight: 900;
 }
 
-/* 极致纤薄贴底的底部 1~8 物品栏（总高仅 48px，严格退居冰场围栏外 y=668..716，绝不遮挡视野！） */
-.hud-bottom-bar {
-  position: absolute;
-  bottom: 4px;
-  left: 0;
-  right: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  pointer-events: none;
-  z-index: 25;
-}
-
-.hotbar-dock {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-width: 2.5px;
-  box-shadow:
-    inset 0 0 0 2px #c67d3b,
-    inset 0 2px 0 2px #eca95d,
-    0 3px 10px rgba(20, 10, 5, 0.5);
-  pointer-events: auto;
-}
-
-.keepsake-slot {
-  position: relative;
-  width: 38px;
-  height: 38px;
-  background: linear-gradient(180deg, #fff5dc 0%, #e7c993 100%);
-  border: 2px solid #3e1f14;
-  box-shadow: inset 0 0 0 1.5px #c67d3b;
-  border-radius: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  overflow: hidden;
-  flex-shrink: 0;
-  transition: transform 0.12s, filter 0.12s;
-}
-
-.keepsake-slot:hover {
-  transform: translateY(-3px);
-  filter: brightness(1.07);
-}
-
-.keepsake-slot.gifted {
-  background: linear-gradient(180deg, #5c272c 0%, #3d181c 100%);
-  box-shadow: inset 0 0 0 1.5px #8e3b43;
-  cursor: default;
-}
-
-.keepsake-slot.draft-ready {
-  outline: 2px solid #df3a48;
-  outline-offset: -1px;
-}
-
-.slot-num {
-  position: absolute;
-  top: 1px;
-  left: 3px;
-  font-size: 9px;
-  font-weight: 900;
-  line-height: 1;
-  color: #5c3114;
-}
-
-.keepsake-slot.gifted .slot-num {
-  color: #f0c0b8;
-}
-
-.slot-cd-mask {
-  position: absolute;
-  inset: 0;
-  background: rgba(24, 14, 10, 0.74);
-  color: #ffd166;
-  font-size: 11px;
-  font-weight: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.dock-divider {
-  width: 2px;
-  height: 28px;
-  margin: 0 3px;
-  background: linear-gradient(180deg, #8c4b20 0%, #eca95d 50%, #8c4b20 100%);
-  border-radius: 1px;
-  flex-shrink: 0;
-}
-
-.empty-bonus-tag {
-  height: 36px;
-  padding: 0 9px;
-  font-size: 11.5px;
-  font-weight: 900;
-  background: #4e3122;
-  color: #d9c09a;
-  border: 1.8px solid #96643a;
-  border-radius: 5px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-  flex-shrink: 0;
-  cursor: help;
-}
-
-.empty-bonus-tag.lit {
-  background: linear-gradient(180deg, #7a232d 0%, #4b141c 100%);
-  color: #ffd166;
-  border-color: #eca95d;
-}
-
 .opening-whisper-bar {
   position: absolute;
-  bottom: 58px;
+  bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 5px 14px;
-  background: rgba(248, 233, 199, 0.94);
+  gap: 8px;
+  padding: 20px 30px 12px;
+  background-position: center;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
   color: #3a1c11;
-  border: 2px solid #5c2e14;
-  border-radius: 999px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
   white-space: nowrap;
   pointer-events: none;
   z-index: 26;
-  box-shadow: 0 4px 14px rgba(18, 10, 5, 0.36);
+  filter: drop-shadow(0 6px 14px rgba(18, 10, 5, 0.46));
   transition: opacity 0.25s ease;
 }
 
-.hover-tooltip {
-  position: absolute;
-  bottom: 58px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 476px;
-  padding: 10px 14px;
-  font-size: 12px;
-  line-height: 1.48;
-  z-index: 35;
-  pointer-events: none;
-}
-
-.tooltip-head {
-  font-weight: 900;
-  font-size: 13px;
-  color: #3a1c11;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.tooltip-state {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.tooltip-state.active {
-  color: #c92a38;
-}
-
-.tooltip-state.gifted {
-  color: #7a4522;
-}
-
-.tooltip-line {
-  color: #4a2612;
-  margin-top: 2px;
-}
-
-.tooltip-line.accent {
-  color: #8c2f1b;
-}
-
-.tooltip-memory-note {
-  margin-top: 6px;
-  padding-top: 5px;
-  border-top: 1px dashed #c67d3b;
-  font-style: italic;
-  font-size: 11.5px;
-  color: #6b3518;
-}
-
-/* ===== 复古黄铜发条打字纸带（彻底替代赛博蓝黑 CMD 终端框！） ===== */
+/* ===== 复古黄铜发条打字纸带（使用 Nano Banana 冬夜红结橡木条框！） ===== */
 .brass-ticker-strip {
   position: absolute;
-  bottom: 58px;
+  bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: 560px;
-  padding: 6px 14px 6px 10px;
+  min-width: 420px;
+  max-width: 610px;
+  padding: 22px 28px 13px;
   display: flex;
   align-items: center;
-  gap: 9px;
-  background: linear-gradient(180deg, rgba(248, 233, 199, 0.96) 0%, rgba(235, 211, 165, 0.96) 100%);
-  border: 2px solid #4a2315;
-  box-shadow:
-    inset 0 0 0 1.5px #c98643,
-    0 5px 16px rgba(24, 12, 6, 0.42);
-  border-radius: 8px;
+  gap: 10px;
+  background-position: center;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 6px 16px rgba(24, 12, 6, 0.48));
   pointer-events: none;
   z-index: 24;
   text-align: left;
@@ -724,15 +639,11 @@ body {
 }
 
 .brass-ticker-strip.warn {
-  border-color: #9e2431;
-  box-shadow:
-    inset 0 0 0 1.5px #df6772,
-    0 5px 16px rgba(56, 12, 18, 0.42);
+  filter: drop-shadow(0 6px 16px rgba(96, 18, 28, 0.55));
 }
 
 .brass-ticker-strip.love {
-  border-color: #b82937;
-  background: linear-gradient(180deg, rgba(255, 241, 224, 0.97) 0%, rgba(247, 216, 198, 0.97) 100%);
+  filter: drop-shadow(0 6px 16px rgba(145, 32, 46, 0.52));
 }
 
 .brass-ticker-icon {

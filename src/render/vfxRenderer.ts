@@ -1,6 +1,7 @@
 import { maskTextWithLovePreserved } from '../data/roguelikeData';
 import { GameWorld } from '../game/gameWorld';
 import { ImpactLineVfx, Particle, ParticleShape } from '../types';
+import { sprites } from './assets';
 import { drawGlowStamp } from './spriteCache';
 
 /**
@@ -527,7 +528,7 @@ export function drawEnhancedEnemyProjectiles(ctx: CanvasRenderingContext2D, worl
     ctx.save();
     ctx.translate(ep.x, ep.y);
 
-    // v5.7 Boss 可弹反核心球 / 巨岩 / 寒丝球：高亮旋转金环 + 清晰可辨的弹反靶标！
+    // v6.0 Boss 可弹反核心球 / 回旋霜镰 / 霜火灯笼球：优先渲染 Nano Banana 高精度俯视旋转技能精灵！
     if (ep.deflectable || ep.reflected) {
       const r = ep.radius;
       const isRef = Boolean(ep.reflected);
@@ -535,36 +536,55 @@ export function drawEnhancedEnemyProjectiles(ctx: CanvasRenderingContext2D, worl
         ctx,
         0,
         0,
-        r * 2.6,
-        isRef ? 'rgba(255, 214, 102, 0.82)' : 'rgba(255, 196, 72, 0.68)',
-        isRef ? 'rgba(255, 93, 143, 0.32)' : 'rgba(114, 239, 221, 0.25)'
+        r * 2.8,
+        isRef ? 'rgba(255, 214, 102, 0.88)' : 'rgba(255, 196, 72, 0.72)',
+        isRef ? 'rgba(255, 93, 143, 0.36)' : 'rgba(114, 239, 221, 0.26)'
       );
+      const isScythe = ep.visualKind === 'scythe';
+      const spr = isScythe ? sprites.vfxFrostScythe : sprites.vfxDeflectOrb;
+      if (spr && spr.complete && spr.naturalWidth > 0) {
+        ctx.save();
+        ctx.rotate(timeSec * (isScythe ? 15 : isRef ? 11 : 5.5));
+        const sz = isScythe ? r * 2.85 : r * 2.65;
+        ctx.drawImage(spr, -sz * 0.5, -sz * 0.5, sz, sz);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = isRef ? '#ff5d8f' : ep.color;
+        ctx.strokeStyle = '#fff8e7';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // 醒目旋转弹反靶环，一眼分辨可拍回核心！
       ctx.save();
-      ctx.rotate(timeSec * (isRef ? 10 : 5.5));
+      ctx.rotate(-timeSec * (isRef ? 10 : 5.5));
       ctx.strokeStyle = isRef ? '#ff5d8f' : '#ffd166';
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 3.0;
       ctx.beginPath();
-      ctx.arc(0, 0, r + 5, 0, Math.PI * 1.45);
-      ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 5, Math.PI * 1.55, Math.PI * 1.92);
+      ctx.arc(0, 0, r + 6, 0, Math.PI * 1.45);
       ctx.stroke();
       ctx.restore();
+      ctx.restore();
+      continue;
+    }
 
-      ctx.fillStyle = isRef ? '#ff5d8f' : ep.color;
-      ctx.strokeStyle = '#fff8e7';
-      ctx.lineWidth = 2.4;
+    if (ep.visualKind === 'prism') {
+      drawGlowStamp(ctx, 0, 0, ep.radius * 2.5, 'rgba(114, 239, 221, 0.72)');
+      ctx.rotate(timeSec * 6);
+      ctx.fillStyle = '#72efdd';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.moveTo(0, -ep.radius);
+      ctx.lineTo(ep.radius, 0);
+      ctx.lineTo(0, ep.radius);
+      ctx.lineTo(-ep.radius, 0);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-
-      ctx.fillStyle = '#fffdf5';
-      ctx.beginPath();
-      ctx.arc(-r * 0.22, -r * 0.22, r * 0.42, 0, Math.PI * 2);
-      ctx.fill();
       ctx.restore();
       continue;
     }

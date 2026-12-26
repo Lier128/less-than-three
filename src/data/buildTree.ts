@@ -89,7 +89,7 @@ export const DOCTRINES: DoctrineDef[] = [
     shortSummary: '缩短红线换超高移速与短 CD 轻跃，擦线攒电弧劈落破甲雷。',
     tierDescs: [
       'Lv1：红线缩精巧（-110px）但移速 +22%、轻跃冷却减半；擦线/小圈叠电弧，满 3 层自动劈落破甲连锁雷！',
-      'Lv2：免费解锁 [E] 极速闪电封口（4.2s CD）；每劈落一次连锁雷立刻刷新轻跃冷却！',
+      'Lv2：缩短右键闪电封口冷却至 4.2 秒，每次落雷立刻刷新轻跃。',
       'Lv3：小圈快切同时劈出双道十字高压雷斩，触发超导直接粉碎重坦 2 层冰甲！',
     ],
     mixHint: '跨流派神效：配口琴老人/怀表冰冻触发【超导碎甲】，专克重犀与裁缝蛛王！',
@@ -127,16 +127,16 @@ export const WEAPON_FORMS: WeaponFormDef[] = [
   {
     id: 'loop_scarf',
     name: '织环 · 冰舞围巾',
-    badge: '绕圈统治 · 1.20×',
+    badge: '绕圈破阵 · 1.20×',
     icon: 'spool',
     accentColor: '#ff5d8f',
     usesScarf: true,
     procCoeff: 1.2,
-    loveSubtitle: '「把需要守护的人，一圈圈抱进怀里」',
-    controlHint: '鼠标滑行绕圈 · 左键【织步滑闪】（闭环即瞬斩闪烁 / 否则定向冲锋）· 空格轻跃',
+    loveSubtitle: '「把想护住的人，一圈圈围进怀里」',
+    controlHint: '鼠标滑行画圈 · 左键【织步滑闪】闭环瞬斩 · 右键【闪电封口】强行合环 · 空格轻跃',
     shortSummary:
-      '最高风险 × 最高天花板：默认 2 层破甲、软墙兜怪与一锅端多怪阶梯爆发；左键发动织步滑闪，终点与红线闭环立刻瞬斩闪烁！',
-    strengthNote: '顶格 1.20× 协同 + 2 层破甲 · 织步瞬斩与一锅端清屏之王',
+      '高风险也高回报：天然 2 层破甲、软墙兜怪，圈住越多怪爆发越猛。左键织步滑闪可瞬切合环，右键还能直接闪电强行封口。',
+    strengthNote: '天然 2 层破甲 · 绕圈一锅端清屏、最擅长截断冲锋与合围强敌',
   },
   {
     id: 'taut_fist',
@@ -146,11 +146,11 @@ export const WEAPON_FORMS: WeaponFormDef[] = [
     accentColor: '#ff9f1c',
     usesScarf: false,
     procCoeff: 0.65,
-    loveSubtitle: '「缠紧双臂红线，替身后的人劈开风雪」',
-    controlHint: '轻点左键快拳 · 按住左键减速拉弦蓄力 → 松手定向窄扇形重拳（撞柱/撞怪保龄球破甲）',
+    loveSubtitle: '「把红线缠紧双臂，替身后的人劈开风雪」',
+    controlHint: '轻点左键快拳 · 长按左键拉弦蓄力重轰 · 右键【闪现雷拳】破阵 · 空格轻跃',
     shortSummary:
-      '高风险贴身重拳：按住左键拉紧双臂红线减速蓄力，松手朝前方 110° 窄扇形突进重轰；把怪轰撞柱子、边界或其他怪可触发保龄球眩晕崩甲！',
-    strengthNote: '单点/撞柱处决专家 · 蓄力露破绽换取猛烈击飞与撞墙眩晕',
+      '近身硬碰硬的重拳流：长按左键绷紧红线蓄力，松手朝前方猛轰并把怪砸向柱子、围墙或同伴触发碰撞眩晕与崩甲；右键可瞬移雷拳强打断。',
+    strengthNote: '单点破招与撞墙眩晕好手 · 专克霸体蓄力与举盾硬骨头',
   },
   {
     id: 'shuttle_needle',
@@ -160,11 +160,11 @@ export const WEAPON_FORMS: WeaponFormDef[] = [
     accentColor: '#00f5d4',
     usesScarf: false,
     procCoeff: 0.85,
-    loveSubtitle: '「走得再远，红线另一头始终系着你」',
-    controlHint: 'WASD 独立滑行走位 · 鼠标瞄准左键射穿透针 · 右键随时一键猛扯收线 · 空格换位',
+    loveSubtitle: '「滑得再远，红线另一头也系在你手里」',
+    controlHint: 'WASD 独立滑行 · 左键向鼠标钉出穿透针 · 右键【雷切收线】扯回红线并割裂路径 · 空格轻跃',
     shortSummary:
-      '纯双摇杆风筝流：WASD 走位与鼠标瞄准彻底解耦，左键自由钉针（不强迫射空），右键随时秒扯红线回割，多线交织撕破厚冰甲！',
-    strengthNote: '按针数阶梯 0.48×~0.95× · 随时收放的精准几何切线流',
+      '走位和瞄准彻底分开：用 WASD 溜冰拉出角度，左键自由钉下红线织针，右键随时把所有红线猛扯回身，冷却就绪时附带雷切割裂。',
+    strengthNote: '灵活放风筝 · 专克远程折射棱镜与大范围弹幕强敌',
   },
 ];
 
@@ -438,8 +438,8 @@ export const WEAVE_RELICS: WeaveRelicDef[] = [
     accentColor: '#ff8fa3',
     baseTier: 'silver',
     tags: ['zone', 'spark'],
-    desc: '持有的元素标签种类越多，核心爆破增伤与聚怪牵引越强。',
-    synergyHint: '混搭多元素信物与改件的万金油增幅器',
+    desc: '持有的元素种类越多，爆发增伤和聚怪吸力就越强。',
+    synergyHint: '走混色路线时非常顺手，带得越杂越猛',
     tiers: {
       silver: {
         headline: '每凑 1 种元素标签，核心爆破 <b>+12%</b> 加算增伤',
@@ -556,8 +556,8 @@ export const WEAVE_RELICS: WeaveRelicDef[] = [
     weaponOnly: 'taut_fist',
     baseTier: 'prismatic',
     tags: ['impact', 'burn'],
-    desc: '定向重拳击飞增强，敌人撞柱、撞墙或保龄球撞怪炸出崩甲震波并长时间眩晕。',
-    synergyHint: '把近战玩成高上限桌球保龄球处决流，专克厚甲重坦',
+    desc: '定向重拳击飞更猛，敌人撞上灯柱、围墙或同伴时会炸出崩甲震波并晕住。',
+    synergyHint: '把重拳打成撞墙眩晕连招，专治厚甲重坦',
     tiers: {
       silver: {
         headline: '击飞 <b>+40%</b> · 撞柱/墙/怪炸 <b>130px</b> 波碎 <b>2</b> 甲晕 <b>1.6s</b>',
@@ -655,7 +655,7 @@ export const AUGMENT_TIER_META: Record<
     roman: 'I',
     label: '白银织法',
     ceremonyTitle: '白银织法 · 初雪起针',
-    ceremonySub: '奠定红毛线手感与元素底色 · 可消耗 1 朵干花单独重随任意织法卡',
+    ceremonySub: '先定下手感与第一缕元素底色 · 花 1 朵干花可单独重随任意一张',
     frameImg: './assets/ui/card_silver_frame.png',
     accentColor: '#8ba4b8',
     upgradeCost: 3,
@@ -666,7 +666,7 @@ export const AUGMENT_TIER_META: Record<
     roman: 'II',
     label: '鎏金织法',
     ceremonyTitle: '鎏金织法 · 发条缠丝',
-    ceremonySub: '核心连携引擎成型 · 直接以鎏金阶入列，解锁进阶编织特效',
+    ceremonySub: '招式之间开始彼此呼应 · 直接以鎏金阶入袋，点亮进阶编织效果',
     frameImg: './assets/ui/card_gold_frame.png',
     accentColor: '#d9982e',
     upgradeCost: 5,
@@ -677,7 +677,7 @@ export const AUGMENT_TIER_META: Record<
     roman: 'III',
     label: '棱彩织法',
     ceremonyTitle: '棱彩织法 · 星辉成锦',
-    ceremonySub: '最高阶规则改写 · 保底混入武器专属质变或双色织鸣关键件',
+    ceremonySub: '高阶织法大成 · 保底混入武器专属质变或双色织鸣关键件',
     frameImg: './assets/ui/card_prismatic_frame.png',
     accentColor: '#c9417c',
     upgradeCost: null,
@@ -748,21 +748,21 @@ export const DUO_RESONANCES: DuoResonanceDef[] = [
     name: '极光连爆',
     accentColor: '#c77dff',
     reqLabel: '彩墨 + 电弧 / 画布回响',
-    desc: '电弧落雷、[E]闪电、十字激光或延迟回响扫过彩墨区时，串联引爆沿途全部画布！',
+    desc: '电弧落雷、右键闪电、十字激光或延迟回响扫过彩墨区时，会串联引爆沿途全部画布。',
   },
   {
     id: 'avalanche_gravity',
     name: '雪崩引力',
     accentColor: '#f4b942',
     reqLabel: '重击 + 广域',
-    desc: '核心爆破产生 235px 向心雪崩引力牵引，并将内圈敌人震晕 0.85s！',
+    desc: '每次爆发产生 235px 向心引力拉怪，并震晕内圈敌人 0.85 秒。',
   },
   {
     id: 'shatter_hammer',
     name: '碎冰重锤',
     accentColor: '#64dfdf',
     reqLabel: '重击 + 寒霜',
-    desc: '爆破或重击命中冰冻/减速目标时炸裂 4 枚破甲冰刺，并返还随身主动技 25% 冷却！',
+    desc: '命中冰冻或减速敌人时炸出 4 枚破甲冰刺，并返还轻跃、织步与右键雷切 25% 冷却。',
   },
 ];
 

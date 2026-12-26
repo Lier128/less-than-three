@@ -603,7 +603,35 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
     }
     addPopup(world, foe.x, foe.y - 24, `雪球炸裂反伤 ${blastDmg}！`, '#caf0f8', 1.06);
   }
-  // 2) 风雪唤潮者死亡：触发【逆转暖流】清空敌方弹幕并直接点亮最近暖能信标塔！
+  // 2) 寒晶自爆甲虫在怪群中阵亡或被引爆：炸伤周围敌军并破 1 层甲！
+  if (foe.kind === 'frost_bomber') {
+    const blastR = 112;
+    pushShockwave(world, {
+      x: foe.x,
+      y: foe.y,
+      radius: 14,
+      maxRadius: blastR,
+      color: '#ff9f1c',
+      life: 0.34,
+      maxLife: 0.34,
+    });
+    spawnStyledParticles(world.particles, CAPS.PARTICLES, foe.x, foe.y, {
+      color: '#ff9f1c',
+      coreColor: '#ffffff',
+      count: 14,
+      speed: 220,
+      size: 5.5,
+      shape: 'shard',
+    });
+    for (const near of existingEnemies) {
+      if (near.id !== foe.id && near.hp > 0 && dist(near, foe) < blastR) {
+        applyDamageToEnemy(world, near, 72, { armorPierce: 1, tag: 'burn' });
+      }
+    }
+    addPopup(world, foe.x, foe.y - 24, '甲虫殉爆 · 破甲溅射', '#ff9f1c', 1.04);
+  }
+
+  // 3) 风雪唤潮者死亡：触发【逆转暖流】清空敌方弹幕并直接点亮最近暖能信标塔！
   if (foe.kind === 'storm_herald') {
     world.enemyProjectiles = [];
     if (world.hazards) {
@@ -775,29 +803,87 @@ export function severMirrorWiresAt(
   radius: number,
   polygon?: Vec2[]
 ): number {
-  const hz = world.hazards;
-  if (!hz || hz.frostPatches.length === 0) return 0;
   let severed = 0;
-  for (const fp of hz.frostPatches) {
-    if (fp.kind !== 'mirror_wire' || fp.life <= 0 || fp.x2 === undefined || fp.y2 === undefined) {
-      continue;
-    }
-    const mid = { x: (fp.x + fp.x2) * 0.5, y: (fp.y + fp.y2) * 0.5 };
-    const hit =
-      (polygon && polygon.length >= 3 && pointInPolygon(mid, polygon)) ||
-      distToSegment(center, { x: fp.x, y: fp.y }, { x: fp.x2, y: fp.y2 }) <= radius;
-    if (!hit) continue;
+  const hz = world.hazards;
+  if (hz && hz.frostPatches.length > 0) {
+    for (const fp of hz.frostPatches) {
+      if (fp.kind !== 'mirror_wire' || fp.life <= 0 || fp.x2 === undefined || fp.y2 === undefined) {
+        continue;
+      }
+      const mid = { x: (fp.x + fp.x2) * 0.5, y: (fp.y + fp.y2) * 0.5 };
+      const hit =
+        (polygon && polygon.length >= 3 && pointInPolygon(mid, polygon)) ||
+        distToSegment(center, { x: fp.x, y: fp.y }, { x: fp.x2, y: fp.y2 }) <= radius;
+      if (!hit) continue;
 
-    fp.life = 0;
-    severed++;
-    const owner = world.enemies.find((e) => e.id === fp.ownerId && e.hp > 0);
-    if (owner) {
-      owner.stunTimer = Math.max(owner.stunTimer ?? 0, 2.5);
-      owner.vulnerableTimer = Math.max(owner.vulnerableTimer, 3.5);
-      addSparkStacks(world, owner, 3, 92);
-      addPopup(world, owner.x, owner.y - 26, '⚡ 截断拟态残线 · 过载瘫痪！', '#ffd166', 1.16);
+      fp.life = 0;
+      severed++;
+      const owner = world.enemies.find((e) => e.id === fp.ownerId && e.hp > 0);
+      if (owner) {
+        owner.stunTimer = Math.max(owner.stunTimer ?? 0, 2.5);
+        owner.vulnerableTimer = Math.max(owner.vulnerableTimer, 3.5);
+        addSparkStacks(world, owner, 3, 92);
+        addPopup(world, owner.x, owner.y - 26, '截断残线 · 过载瘫痪', '#ffd166', 1.14);
+      }
     }
   }
+
+  // v6.0 镜影自我（mirror_self）三武器反制：重拳 / 合环 / 扯线均可斩断它的幽蓝围巾或劈碎冰蓝飞针！
+  for (const foe of world.enemies) {
+    if (foe.hp <= 0 || foe.kind !== 'mirror_self') continue;
+
+    if (foe.mirrorScarfTrail && foe.mirrorScarfTrail.length >= 2) {
+      let cutMirrorScarf = false;
+      for (let i = 0; i < foe.mirrorScarfTrail.length - 1; i++) {
+        const a = foe.mirrorScarfTrail[i];
+        const b = foe.mirrorScarfTrail[i + 1];
+        const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+        if (
+          (polygon && polygon.length >= 3 && pointInPolygon(mid, polygon)) ||
+          distToSegment(center, a, b) <= radius
+        ) {
+          cutMirrorScarf = true;
+          break;
+        }
+      }
+      if (cutMirrorScarf) {
+        foe.mirrorScarfTrail = [];
+        severed++;
+        triggerBossDuelStagger(world, foe, '斩断镜影冰线 · 破防！', 220, 2);
+      }
+    }
+
+    if (foe.mirrorNeedles && foe.mirrorNeedles.length > 0) {
+      const before = foe.mirrorNeedles.length;
+      foe.mirrorNeedles = foe.mirrorNeedles.filter((mn) => {
+        const hitNeedle =
+          (polygon && polygon.length >= 3 && pointInPolygon(mn, polygon)) ||
+          dist(mn, center) <= radius + 16;
+        if (hitNeedle) {
+          spawnStyledParticles(world.particles, CAPS.PARTICLES, mn.x, mn.y, {
+            color: '#72efdd',
+            coreColor: '#ffffff',
+            count: 8,
+            speed: 190,
+            size: 4.5,
+            shape: 'shard',
+          });
+        }
+        return !hitNeedle;
+      });
+      const broken = before - foe.mirrorNeedles.length;
+      if (broken > 0) {
+        severed += broken;
+        if (foe.mirrorNeedles.length === 0) {
+          triggerBossDuelStagger(world, foe, '劈碎镜针 · 反制破甲！', 210, 2);
+        } else {
+          applyDamageToEnemy(world, foe, broken * 75, { armorPierce: 1, tag: 'impact', skipDuelCheck: true });
+          addPopup(world, foe.x, foe.y - 34, `击碎镜针 ×${broken}`, '#72efdd', 1.08);
+        }
+      }
+    }
+  }
+
   return severed;
 }
 
@@ -893,7 +979,7 @@ export function applyDamageToEnemy(
           world.player.x += (pdx / pd) * 62;
           world.player.y += (pdy / pd) * 62;
           world.shakeMag = Math.max(world.shakeMag, 7);
-          if (world.invulnTimer <= 0 && world.dashTimer <= 0 && world.ghostSpeedTimer <= 0) {
+          if (world.invulnTimer <= 0 && world.dashTimer <= 0) {
             world.damagePlayerHeart?.();
           }
         }
@@ -1983,19 +2069,17 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     }
   }
 
-  // 双色织鸣 #6【碎冰重锤】（重击 + 寒霜）：命中冰冻/减速敌人炸裂 4 枚破甲冰刺，并返还随身主动技 25% CD！
+  // 双色织鸣 #6【碎冰重锤】（重击 + 寒霜）：命中冰冻/减速敌人炸裂 4 枚破甲冰刺，并返还轻跃与右键技 25% 冷却！
   if (world.activeDuos.includes('shatter_hammer') && hitChilledTarget && enemyCount > 0) {
     fireHomingBolts(world, centroid, 4, Math.round(32 * procCoeff), '#64dfdf', 0.85, {
       pierce: 2,
     });
-    if (world.activeCds) {
-      for (const ksKey of Object.keys(world.activeCds) as KeepsakeId[]) {
-        if (world.activeCds[ksKey] > 0) {
-          world.activeCds[ksKey] = Math.max(0, world.activeCds[ksKey] * 0.75);
-        }
-      }
+    if (world.dashCd > 0) world.dashCd = Math.max(0, world.dashCd * 0.75);
+    if (world.weaveSlideCd > 0) world.weaveSlideCd = Math.max(0, world.weaveSlideCd * 0.75);
+    if (world.activeCds && world.activeCds.pen > 0) {
+      world.activeCds.pen = Math.max(0, world.activeCds.pen * 0.75);
     }
-    addPopup(world, centroid.x, centroid.y - 26, '碎冰重锤 ★ 破甲回流', '#64dfdf', 1.0);
+    addPopup(world, centroid.x, centroid.y - 26, '碎冰重锤 · 破甲回冷', '#64dfdf', 1.0);
   }
 
   // 【回响双结】改件：按银/金/棱彩三阶触发更强延迟副震 + 额外破甲 + 棱彩聚怪！
@@ -2025,21 +2109,21 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     const handHit = world.hitEmbeddedFinaleHand?.(
       centroid,
       Math.max(76, Math.sqrt(Math.max(1000, area) / Math.PI)),
-      Math.round(finalDamage * 0.95),
+      Math.round(finalDamage * (isSlam ? 1.25 : 1.0)),
       polygon
     ) ?? 0;
     const hitsNorthBossZone =
       centroid.y <= 255 || polygon.some((pt) => pt.y <= 235);
     if (handHit <= 0) {
       if (hitsNorthBossZone) {
-        const directHit = Math.min(220, Math.round(finalDamage * 0.42));
+        const directHit = Math.min(260, Math.round(finalDamage * 0.44));
         if (world.damageFinaleBoss) {
           world.damageFinaleBoss(directHit, { armorPierce: isLoop || isSlam ? 1 : 0 });
         } else {
           world.bossHp = Math.max(0, world.bossHp - directHit);
         }
       } else if (enemyCount > 0) {
-        const conduitHit = Math.min(165, Math.round(finalDamage * 0.26 + enemyCount * 14));
+        const conduitHit = Math.min(110, Math.round(finalDamage * 0.16 + enemyCount * 10));
         if (world.damageFinaleBoss) {
           world.damageFinaleBoss(conduitHit, { armorPierce: 0 });
         } else {
@@ -2201,12 +2285,19 @@ export function resolveClosedLoop(
       world.knots.some((k) => k.keepsakeId === 'lantern'),
     isBurst: true,
   });
+  const severedWires = severMirrorWiresAt(
+    world,
+    centroid,
+    Math.max(72, Math.sqrt(Math.max(1000, area) / Math.PI)),
+    polygon
+  );
   const triggeredTerrain = Boolean(
-    terrainRes &&
-      (terrainRes.litLanternCount > 0 ||
-        terrainRes.collapsedIceCount > 0 ||
-        terrainRes.snowWaveCount > 0 ||
-        terrainRes.avalancheCount > 0)
+    severedWires > 0 ||
+      (terrainRes &&
+        (terrainRes.litLanternCount > 0 ||
+          terrainRes.collapsedIceCount > 0 ||
+          terrainRes.snowWaveCount > 0 ||
+          terrainRes.avalancheCount > 0))
   );
 
   // 古桥等场景大圈收束向外/向心微推，便于把边缘怪轰出缺口坠桥

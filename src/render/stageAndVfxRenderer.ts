@@ -462,32 +462,56 @@ export function drawCombatVfxLayer(
   // 0.5 扯线回抽 / 绷弦突进绯红菱形丝刃斩痕特效（v5.2 升级）
   drawEnhancedThreadSlashes(ctx, world);
 
-  // 0.8 地形互动限时【织绒护盾】：缠绕机身的金红毛线守护环！
+  // 0.8 v6.0 高可见度【织绒护盾】：Nano Banana 定制俯视编织护盾环 + 立体柔光罩 + 剩余时间外圈弧，一眼看清！
   if (world.yarnShieldTimer > 0 && !world.playerFrozenStatue) {
-    const pulse = 1 + Math.sin(timeSec * 10) * 0.06;
-    const r = 31 * pulse;
+    const pulse = 1 + Math.sin(timeSec * 9) * 0.05;
+    const r = 37 * pulse;
+    const shieldFrac = Math.min(1, world.yarnShieldTimer / 6.0);
     ctx.save();
     ctx.translate(world.player.x, world.player.y);
-    ctx.globalAlpha = 0.22;
-    ctx.fillStyle = '#ffd166';
+
+    // 1. 醒目暖金-冰青半透明立体护盾穹顶底光（无论白雪/黑夜/素描都能一眼辨认！）
+    drawGlowStamp(ctx, 0, 0, r * 1.55, 'rgba(255, 214, 102, 0.42)', 'rgba(0, 245, 212, 0.24)');
+    ctx.fillStyle = 'rgba(255, 214, 102, 0.16)';
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 0.9, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.globalAlpha = 0.9;
-    ctx.strokeStyle = '#e84855';
-    ctx.lineWidth = 4.5;
+    // 2. Nano Banana 定制俯视金红织绒护盾纹章环（缓慢旋转）
+    const shieldSpr = sprites.vfxYarnShieldRing;
+    if (shieldSpr && shieldSpr.complete && shieldSpr.naturalWidth > 0) {
+      ctx.save();
+      ctx.rotate(timeSec * 1.45);
+      const sz = r * 2.18;
+      ctx.drawImage(shieldSpr, -sz * 0.5, -sz * 0.5, sz, sz);
+      ctx.restore();
+    } else {
+      ctx.strokeStyle = '#e84855';
+      ctx.lineWidth = 4.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 3. 外圈清晰倒计时进度弧（随剩余时间缩减，临到期闪烁提示！）
+    const lowBlink = world.yarnShieldTimer < 1.2 && Math.sin(timeSec * 24) > 0;
+    ctx.strokeStyle = lowBlink ? '#ff4d6d' : '#fff5cc';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, 0, r, timeSec * 2.2, timeSec * 2.2 + Math.PI * 1.65);
+    ctx.arc(0, 0, r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * shieldFrac);
     ctx.stroke();
 
-    ctx.strokeStyle = '#ffd166';
-    ctx.lineWidth = 2.4;
-    ctx.setLineDash([8, 6]);
-    ctx.beginPath();
-    ctx.arc(0, 0, r + 3, -timeSec * 3.1, -timeSec * 3.1 + Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    // 4. 脚下清晰迷你盾牌标签（随时确认当前护盾可抵挡 1 次伤害！）
+    drawWoodPillTag(
+      ctx,
+      0,
+      -r - 15,
+      `护盾 ${world.yarnShieldTimer.toFixed(1)}s`,
+      '#ffd166',
+      '#e84855',
+      'bold 10.5px "Microsoft YaHei", sans-serif'
+    );
     ctx.restore();
   }
 
@@ -890,69 +914,24 @@ export function drawStagePortal(
     eased
   );
 
-  // 2. 地面柔和星光法阵基座
-  ctx.fillStyle = 'rgba(26, 16, 36, 0.74)';
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 3. 旋转双层星盘漩涡内核（暖金 + 绯红 + 破晓冰青）
-  ctx.save();
-  ctx.rotate(timeSec * 1.65);
-  for (let arm = 0; arm < 3; arm++) {
-    const baseA = (arm / 3) * Math.PI * 2;
-    ctx.strokeStyle = arm === 0 ? '#ffd166' : arm === 1 ? '#ff5d8f' : '#72efdd';
-    ctx.lineWidth = 4.2 * eased;
-    ctx.lineCap = 'round';
+  // 2. Nano Banana 俯视旋转破晓星盘传送门主体
+  const portalSpr = sprites.stagePortal;
+  if (portalSpr && portalSpr.complete && portalSpr.naturalWidth > 0) {
+    ctx.save();
+    ctx.rotate(timeSec * 0.85);
+    const sz = r * 2.35 * pulse;
+    ctx.drawImage(portalSpr, -sz * 0.5, -sz * 0.5, sz, sz);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = 'rgba(26, 16, 36, 0.74)';
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.62, baseA, baseA + 1.35);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  ctx.save();
-  ctx.rotate(-timeSec * 2.4);
-  for (let arm = 0; arm < 3; arm++) {
-    const baseA = (arm / 3) * Math.PI * 2;
-    ctx.strokeStyle = '#fff9e6';
-    ctx.lineWidth = 2.4 * eased;
-    ctx.lineCap = 'round';
+    ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fffdf2';
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.36, baseA, baseA + 1.1);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // 4. 中心破晓白热核心 + 像素红心徽记
-  ctx.fillStyle = '#fffdf2';
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.22 * pulse, 0, Math.PI * 2);
-  ctx.fill();
-  if (eased > 0.5) {
-    ctx.drawImage(getPixelIconCanvas('heart', 2), -8, -8, 16, 16);
-  }
-
-  // 5. 外围黄铜雕花发条门环（带 8 枚刻度齿）
-  ctx.save();
-  ctx.rotate(timeSec * 0.65);
-  ctx.strokeStyle = '#3e1f14';
-  ctx.lineWidth = 7.5;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.stroke();
-
-  ctx.strokeStyle = '#eca95d';
-  ctx.lineWidth = 3.6;
-  ctx.stroke();
-
-  ctx.fillStyle = '#ffd166';
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.arc(Math.cos(a) * r, Math.sin(a) * r, 3.4 * eased, 0, Math.PI * 2);
+    ctx.arc(0, 0, r * 0.22 * pulse, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.restore();
 
   // 6. 上方门牌标签
   if (eased > 0.4) {
@@ -992,75 +971,91 @@ export function drawStagePortal(
  * 绘制小 Boss 顶部雕花橡木黄铜纹章血条（彻底替代扁平黑底条！）
  */
 export function drawMiniBossBar(ctx: CanvasRenderingContext2D, world: GameWorld): void {
-  const boss = world.enemies.find((e) => e.isMiniBoss && e.hp > 0);
-  if (!boss) return;
+  const activeBosses = world.enemies.filter((e) => e.isMiniBoss && e.hp > 0);
+  if (activeBosses.length === 0) return;
 
-  const w = 400;
-  const x = (1280 - w) / 2;
-  const y = 94;
-  const hpRatio = Math.max(0, boss.hp / Math.max(1, boss.maxHp));
-
-  ctx.save();
-  // 外层深胡桃木底座 + 暖金内描边
-  ctx.fillStyle = 'rgba(54, 27, 16, 0.92)';
-  ctx.strokeStyle = boss.vulnerableTimer > 0 ? '#ffd166' : '#c67d3b';
-  ctx.lineWidth = 2.8;
-  ctx.beginPath();
-  ctx.roundRect(x - 14, y - 24, w + 28, 46, 10);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(236, 169, 93, 0.45)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.roundRect(x - 10, y - 20, w + 20, 38, 7);
-  ctx.stroke();
-
-  // 左侧 Boss 名称与虚弱/加时标记
-  ctx.fillStyle = boss.vulnerableTimer > 0 ? '#ffd166' : '#fff5dc';
-  ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
-  ctx.textAlign = 'left';
-  const statusTag = boss.vulnerableTimer > 0
-    ? ' · 虚弱易伤 ×1.8'
-    : world.overtimeBossLock
-    ? ' · 极夜加时守门'
-    : '';
   const penActive = world.hasSenseActive('pen');
-  const rawBossTitle = `${boss.bossName ?? '寒潮巨兽'}${statusTag}`;
-  ctx.fillText(maskTextWithLovePreserved(rawBossTitle, penActive), x, y - 7);
+  const frameImg = sprites.bossBarFrame;
 
-  // 右侧像素冰甲盾徽章
-  if (boss.armorShells > 0) {
-    const icon = getPixelIconCanvas('shield_ice', 1);
-    for (let i = 0; i < boss.armorShells; i++) {
-      ctx.drawImage(icon, x + w - 14 - i * 16, y - 19, 13, 13);
+  activeBosses.slice(0, 2).forEach((boss, idx) => {
+    const w = activeBosses.length > 1 ? 350 : 410;
+    const x =
+      activeBosses.length > 1
+        ? idx === 0
+          ? 275
+          : 655
+        : (1280 - w) / 2;
+    const y = 96;
+    const hpRatio = Math.max(0, boss.hp / Math.max(1, boss.maxHp));
+
+    ctx.save();
+    if (frameImg && frameImg.complete && frameImg.naturalWidth > 0) {
+      ctx.drawImage(frameImg, x - 38, y - 34, w + 76, 74);
+      ctx.fillStyle = 'rgba(34, 17, 10, 0.68)';
+      ctx.beginPath();
+      ctx.roundRect(x - 6, y - 22, w + 12, 42, 6);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(54, 27, 16, 0.92)';
+      ctx.strokeStyle = boss.vulnerableTimer > 0 ? '#ffd166' : '#c67d3b';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(x - 14, y - 24, w + 28, 46, 10);
+      ctx.fill();
+      ctx.stroke();
     }
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#90e0ef';
-    ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-    ctx.fillText('冰甲', x + w - 18 - boss.armorShells * 16 + 12, y - 7);
-  } else {
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#ffd166';
-    ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-    ctx.fillText('护甲已破', x + w, y - 7);
-  }
 
-  // 圆角内嵌血槽
-  ctx.fillStyle = '#26120c';
-  ctx.beginPath();
-  ctx.roundRect(x, y + 2, w, 12, 5);
-  ctx.fill();
+    // 左侧 Boss 名称与虚弱/狂暴标记
+    ctx.fillStyle = boss.vulnerableTimer > 0 ? '#ffd166' : boss.kind === 'mirror_self' ? '#72efdd' : '#fff5dc';
+    ctx.font = 'bold 11.5px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    const statusTag = boss.vulnerableTimer > 0
+      ? ' · 破防易伤'
+      : boss.enragedPhase
+      ? ' · 狂暴'
+      : '';
+    const rawBossTitle = `${boss.bossName ?? '寒潮巨兽'}${statusTag}`;
+    ctx.fillText(maskTextWithLovePreserved(rawBossTitle, penActive), x, y - 9);
 
-  if (hpRatio > 0) {
-    ctx.fillStyle = boss.vulnerableTimer > 0 ? '#f59e0b' : '#d63344';
+    // 右侧像素冰甲盾徽章
+    if (boss.armorShells > 0) {
+      const icon = getPixelIconCanvas('shield_ice', 1);
+      for (let i = 0; i < boss.armorShells; i++) {
+        ctx.drawImage(icon, x + w - 14 - i * 15, y - 20, 13, 13);
+      }
+    } else {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#ffd166';
+      ctx.font = 'bold 10.5px "Microsoft YaHei", sans-serif';
+      ctx.fillText('护甲已破', x + w, y - 9);
+    }
+
+    // 圆角内嵌血槽
+    ctx.fillStyle = '#26120c';
     ctx.beginPath();
-    ctx.roundRect(x + 1, y + 3, Math.max(6, (w - 2) * hpRatio), 10, 4);
+    ctx.roundRect(x, y + 4, w, 11, 5);
     ctx.fill();
-    ctx.fillStyle = boss.vulnerableTimer > 0 ? '#ffe082' : '#ff7585';
-    ctx.fillRect(x + 3, y + 4, Math.max(2, (w - 6) * hpRatio), 3);
-  }
-  ctx.restore();
+
+    if (hpRatio > 0) {
+      ctx.fillStyle =
+        boss.vulnerableTimer > 0
+          ? '#f59e0b'
+          : boss.kind === 'mirror_self'
+          ? '#00b4d8'
+          : '#d63344';
+      ctx.beginPath();
+      ctx.roundRect(x + 1, y + 5, Math.max(6, (w - 2) * hpRatio), 9, 4);
+      ctx.fill();
+      ctx.fillStyle =
+        boss.vulnerableTimer > 0
+          ? '#ffe082'
+          : boss.kind === 'mirror_self'
+          ? '#72efdd'
+          : '#ff7585';
+      ctx.fillRect(x + 3, y + 6, Math.max(2, (w - 6) * hpRatio), 3);
+    }
+    ctx.restore();
+  });
 }
 
 /**

@@ -25,20 +25,20 @@ export interface WeaponTitleMeta {
 
 export const WEAPON_TITLE_META: Record<WeaponFormId, WeaponTitleMeta> = {
   loop_scarf: {
-    badgeImg: './assets/augments/shepherd_cord.png',
-    loveSubtitle: '「把需要守护的人，一圈圈抱进怀里」',
+    badgeImg: './assets/ui/weapon_emblem_loop.png',
+    loveSubtitle: '「把想护住的人，一圈圈围进怀里」',
     slotKey: 1,
     shortName: '织环围巾',
   },
   taut_fist: {
-    badgeImg: './assets/augments/spring_coil_fist.png',
-    loveSubtitle: '「缠紧双臂红线，替身后的人劈开风雪」',
+    badgeImg: './assets/ui/weapon_emblem_fist.png',
+    loveSubtitle: '「把红线缠紧双臂，替身后的人劈开风雪」',
     slotKey: 2,
     shortName: '绷弦红拳',
   },
   shuttle_needle: {
-    badgeImg: './assets/augments/five_needle_loom.png',
-    loveSubtitle: '「走得再远，红线另一头始终系着你」',
+    badgeImg: './assets/ui/weapon_emblem_shuttle.png',
+    loveSubtitle: '「滑得再远，红线另一头也系在你手里」',
     slotKey: 3,
     shortName: '飞梭织针',
   },
@@ -66,23 +66,23 @@ export function getHomeMenuItems(world: GameWorld): TitleHomeMenuItem[] {
     {
       id: 'expedition',
       label: '踏上雪夜远征',
-      hint: '五夜完整旅途 · 择武器出发',
+      hint: '五夜完整旅途 · 挑件武器上山',
       primary: true,
     },
     {
       id: 'quick',
       label: '三夜速览终局',
-      hint: '快节奏体验核心与山顶终战',
+      hint: '紧凑三夜 · 直奔双王与山顶终战',
     },
     {
       id: 'instant',
-      label: '带着红围巾立刻出发',
-      hint: `当前形态 · ${curWeapon.shortName}`,
+      label: '裹紧红围巾直接走',
+      hint: `当前手持 · ${curWeapon.shortName}`,
     },
     {
       id: 'guide',
       label: '旅途与操作手记',
-      hint: '核心玩法 · 八件感官信物',
+      hint: '键位手感 · 八件感官信物',
     },
   ];
 }
@@ -188,8 +188,8 @@ function buildLoadoutStageHtml(world: GameWorld, state: TitleScreenState): strin
     <section class="ts-drawer-panel ts-loadout-panel" aria-label="行前整装">
       <div class="ts-drawer-head">
         <div>
-          <h2 class="ts-drawer-title">行前整装 · 择一红线形态</h2>
-          <div class="ts-drawer-sub">三把武器同源红毛线，均兼容全部破晓织法与旅人感官羁绊</div>
+          <h2 class="ts-drawer-title">行前整装 · 挑一缕红线</h2>
+          <div class="ts-drawer-sub">三把武器各有克制套路，破晓织法与旅人羁绊全都相通</div>
         </div>
         <div class="ts-mode-toggle" role="group" aria-label="旅途模式">
           <button
@@ -235,32 +235,30 @@ function buildGuideStageHtml(state: TitleScreenState): string {
       <div class="ts-guide-pillar">
         <div class="ts-pillar-icon">${pxIcon('spool', 22)}</div>
         <div class="ts-pillar-body">
-          <div class="ts-pillar-title">滑行织线 · 破冰救旅人</div>
-          <div class="ts-pillar-desc">在雪夜冰面自由滑行，以围圈、蓄力重拳或牵线飞针驱散寒影，破冰解救受困旅人。</div>
+          <div class="ts-pillar-title">滑冰织线 · 破招救人</div>
+          <div class="ts-pillar-desc">绕圈合环、蓄力重拳或飞梭扯线都能击碎冰甲与弹反金核；顺风、绕柱或借火命中还能挂起可见的【织绒护盾】。</div>
         </div>
       </div>
       <div class="ts-guide-pillar">
         <div class="ts-pillar-icon">${pxIcon('lantern', 22)}</div>
         <div class="ts-pillar-body">
           <div class="ts-pillar-title">围炉割爱 · 以感官换羁绊</div>
-          <div class="ts-pillar-desc">破晓篝火可将随身 8 件信物（光/色/声/时等）赠予旅人，让渡感官以唤醒强力羁绊。</div>
+          <div class="ts-pillar-desc">破晓篝火可以把胸口 8 件信物留给同行旅人，交出光、色、声音或时钟，换来更炽烈的共鸣与围巾成长。</div>
         </div>
       </div>
       <div class="ts-guide-pillar">
         <div class="ts-pillar-icon">${pxIcon('flower', 22)}</div>
         <div class="ts-pillar-body">
-          <div class="ts-pillar-title">红线织法 · 山顶破晓重逢</div>
-          <div class="ts-pillar-desc">按白银 → 鎏金 → 棱彩习得红线织法与双色织鸣，攒干花补给淬炼，直抵山顶天文台。</div>
+          <div class="ts-pillar-title">红线织法 · 赴山顶之约</div>
+          <div class="ts-pillar-desc">清完当夜寒影与守关强敌便会开启传送门；一路挑织法、攒干花补给，去山顶唤醒她。</div>
         </div>
       </div>
     </div>
     <div class="ts-key-grid">
-      <div class="ts-key-cell"><kbd>鼠标 / WASD</kbd><span>冰面滑行移动</span></div>
-      <div class="ts-key-cell"><kbd>左键</kbd><span>织步 / 蓄力拳 / 射针</span></div>
-      <div class="ts-key-cell"><kbd>空格</kbd><span>轻跃闪避 / 冲锋</span></div>
-      <div class="ts-key-cell"><kbd>右键 / Shift</kbd><span>怀表慢放 / 飞梭收线</span></div>
-      <div class="ts-key-cell"><kbd>1 ~ 8</kbd><span>随身信物主动技</span></div>
-      <div class="ts-key-cell"><kbd>E</kbd><span>白羽钢笔闪电特技</span></div>
+      <div class="ts-key-cell"><kbd>鼠标 / WASD</kbd><span>冰面滑行（飞梭为 WASD 走位）</span></div>
+      <div class="ts-key-cell"><kbd>左键</kbd><span>织步滑闪 / 蓄力重拳 / 射织针</span></div>
+      <div class="ts-key-cell"><kbd>右键</kbd><span>闪电封口 / 闪现雷拳 / 雷切收线</span></div>
+      <div class="ts-key-cell"><kbd>空格</kbd><span>轻跃闪避 / 蓄力破阵冲锋</span></div>
     </div>`;
 
   const keepsakesHtml = `
@@ -270,7 +268,7 @@ function buildGuideStageHtml(state: TitleScreenState): string {
         <div class="ts-ks-item">
           <div class="ts-ks-top">
             ${pxIcon(ks.icon, 18)}
-            <span class="ts-ks-name">[${ks.slotKey}] ${ks.name}</span>
+            <span class="ts-ks-name">${ks.name}</span>
           </div>
           <div class="ts-ks-loss">割爱代价：${ks.lossShortTag ?? '卸载模块'}</div>
           <div class="ts-ks-mod">${ks.knotModTitle}</div>

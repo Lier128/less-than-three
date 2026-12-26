@@ -885,7 +885,6 @@ export function updateStageHazards(host: StageHazardHost, dt: number): void {
         host.invulnTimer <= 0 &&
         host.dashTimer <= 0 &&
         host.chargeDashTimer <= 0 &&
-        host.ghostSpeedTimer <= 0 &&
         host.player.x >= minX + 10 &&
         host.player.x <= maxX - 10
       ) {
@@ -980,8 +979,7 @@ export function updateStageHazards(host: StageHazardHost, dt: number): void {
         host.invulnTimer <= 0 &&
         host.dashTimer <= 0 &&
         host.chargeDashTimer <= 0 &&
-        host.ghostSpeedTimer <= 0 &&
-        dist(host.player, bm) < bm.radius
+        dist(host.player, bm) < bm.radius + 4
       ) {
         host.damagePlayerHeart();
       }
@@ -1001,21 +999,25 @@ export function updateStageHazards(host: StageHazardHost, dt: number): void {
       const dx = host.player.x - fp.x;
       const dy = host.player.y - fp.y;
       const d = Math.hypot(dx, dy) || 1;
-      fp.x += (dx / d) * 105 * dt;
-      fp.y += (dy / d) * 105 * dt;
+      fp.x += (dx / d) * 116 * dt;
+      fp.y += (dy / d) * 116 * dt;
       if (dist(host.player, fp) < fp.radius + 10 && host.dashTimer <= 0 && host.chargeDashTimer <= 0) {
         host.iceSilkSlowTimer = Math.max(host.iceSilkSlowTimer, 0.32);
+        if (host.invulnTimer <= 0 && dist(host.player, fp) < fp.radius * 0.72) {
+          host.damagePlayerHeart();
+        }
       }
     } else if (fp.kind === 'skate_frost') {
       if (dist(host.player, fp) < fp.radius && host.dashTimer <= 0 && host.chargeDashTimer <= 0) {
         host.iceSilkSlowTimer = Math.max(host.iceSilkSlowTimer, 0.22);
       }
     } else if (fp.kind === 'mirror_wire' && fp.x2 !== undefined && fp.y2 !== undefined) {
-      // 玩家红毛线或冲刺截断拟态机兵 UNIT-089 的冰蓝残线 → 剧烈过载瘫痪！
+      // 玩家红毛线或冲刺截断拟态机兵 UNIT-089 的冰蓝残线 → 剧烈过载瘫痪；但本体无冲刺直接撞上会受电霜伤害！
       let cut = false;
       const p1 = { x: fp.x, y: fp.y };
       const p2 = { x: fp.x2, y: fp.y2 };
-      if ((host.dashTimer > 0 || host.chargeDashTimer > 0) && distToSegment(host.player, p1, p2) < 22) {
+      const bodyDist = distToSegment(host.player, p1, p2);
+      if ((host.dashTimer > 0 || host.chargeDashTimer > 0) && bodyDist < 22) {
         cut = true;
       } else if (host.usesScarf && host.trail.length > 4) {
         for (let i = 1; i < host.trail.length; i += 3) {
@@ -1024,6 +1026,8 @@ export function updateStageHazards(host: StageHazardHost, dt: number): void {
             break;
           }
         }
+      } else if (bodyDist < 14 && host.invulnTimer <= 0 && host.dashTimer <= 0 && host.chargeDashTimer <= 0) {
+        host.damagePlayerHeart();
       }
       if (cut) {
         fp.life = 0;

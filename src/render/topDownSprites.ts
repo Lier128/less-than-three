@@ -751,7 +751,8 @@ export function drawTopDownEnemy(
   e: Enemy,
   targetPos: Vec2,
   timeSec: number,
-  hasColor: boolean
+  hasColor: boolean,
+  allEnemies?: Enemy[]
 ): void {
   ctx.save();
   ctx.translate(e.x + (e.hitRecoilX ?? 0), e.y + (e.hitRecoilY ?? 0));
@@ -759,6 +760,152 @@ export function drawTopDownEnemy(
   const ang = e.facingAngle ?? Math.atan2(targetPos.y - e.y, targetPos.x - e.x);
   const phase = e.animPhase ?? timeSec * 6 + e.id;
   const hitSq = e.squashAmt ?? 0;
+
+  // v6.0 棱镜折光蛛卫：向连线队友拉出致伤寒晶激光束（世界偏移坐标）
+  if (e.kind === 'prism_weaver' && e.beamTargetId && allEnemies) {
+    const mate = allEnemies.find((o) => o.id === e.beamTargetId && o.hp > 0);
+    if (mate) {
+      const mx = mate.x - e.x;
+      const my = mate.y - e.y;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(0, 245, 212, 0.34)';
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(mx, my);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#72efdd';
+      ctx.lineWidth = 3.6;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -timeSec * 42;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+  }
+
+  // v6.0 镜影自我（自己打自己）：绘制它的幽蓝冰霜围巾轨迹、蓝色重拳蓄力扇形与钉场冰蓝飞针！
+  if (e.kind === 'mirror_self') {
+    if (e.mirrorScarfTrail && e.mirrorScarfTrail.length >= 2) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(0, 180, 216, 0.38)';
+      ctx.lineWidth = 13;
+      ctx.beginPath();
+      ctx.moveTo(e.mirrorScarfTrail[0].x - e.x, e.mirrorScarfTrail[0].y - e.y);
+      for (let i = 1; i < e.mirrorScarfTrail.length; i++) {
+        ctx.lineTo(e.mirrorScarfTrail[i].x - e.x, e.mirrorScarfTrail[i].y - e.y);
+      }
+      ctx.lineTo(0, 0);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#00f5d4';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#e0fbfc';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([7, 5]);
+      ctx.lineDashOffset = -timeSec * 38;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    if ((e.mirrorFistTelegraph ?? 0) > 0) {
+      const p = 1 - Math.min(1, (e.mirrorFistTelegraph ?? 0) / 1.08);
+      const fang = e.mirrorFistAngle ?? ang;
+      ctx.save();
+      ctx.fillStyle = `rgba(0, 245, 212, ${0.14 + p * 0.24})`;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 144, fang - Math.PI * 0.32, fang + Math.PI * 0.32);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = p > 0.72 ? '#ff4d6d' : '#72efdd';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (e.mirrorNeedles && e.mirrorNeedles.length > 0) {
+      ctx.save();
+      for (const mn of e.mirrorNeedles) {
+        const nx = mn.x - e.x;
+        const ny = mn.y - e.y;
+        const p = 1 - Math.max(0, mn.timer / Math.max(0.1, mn.maxTimer));
+        ctx.strokeStyle = p > 0.7 ? 'rgba(255, 77, 109, 0.85)' : 'rgba(0, 245, 212, 0.78)';
+        ctx.lineWidth = 2.6 + p * 2.2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+
+        ctx.fillStyle = '#00f5d4';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(nx, ny, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ff4d6d';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(nx, ny, 16 * Math.max(0.25, 1 - p * 0.75), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // v6.0 寒晶自爆甲虫：引信倒计时爆破圈预警！
+  if (e.kind === 'frost_bomber' && (e.bomberFuseTimer ?? 0) > 0) {
+    const p = 1 - Math.max(0, (e.bomberFuseTimer ?? 0) / Math.max(0.1, e.bomberFuseMax ?? 0.85));
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 107, 53, ${0.16 + p * 0.34})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, 96, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = p > 0.65 ? '#ff3355' : '#ffd166';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 96, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(10, 96 * (1 - p)), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // v6.0 蓄力震波/拖曳红金预警环（报时铜傀 / 霜灯钟守 / 霜镰行刑官）
+  if ((e.bellTelegraph ?? 0) > 0) {
+    const maxT = e.kind === 'pendulum_golem' ? 0.72 : 1.05;
+    const p = 1 - Math.max(0, (e.bellTelegraph ?? 0) / maxT);
+    const rad = e.kind === 'frost_executioner' ? 130 : 114;
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 77, 109, ${0.1 + p * 0.24})`;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = p > 0.7 ? '#ff4d6d' : '#ffd166';
+    ctx.lineWidth = 2.8;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
 
   // 守门小 Boss / 17 类生态怪前置动态层（蛇形冰尾、幽灵飘带、重犀/剪蟹风切、史莱姆涟漪、雪貂潜雪隧道）
   if (e.isMiniBoss) {
@@ -875,59 +1022,70 @@ export function drawTopDownEnemy(
   const tint: SpriteTintMode =
     e.flashTimer > 0 ? 'flash' : !hasColor ? 'grayscale' : e.frozenTimer > 0 ? 'frozen' : 'none';
 
-  // 3. 统一 16-bit 像素精灵渲染（多朝向行走帧 / 360° 实转向）
-  if (e.kind === 'slime' && sprites.slimeSheet) {
+  // 3. 统一纯俯视 360° 平滑旋转精灵渲染（全部怪物与 Boss 随 facingAngle 实转向，告别单调 2D 纸片感！）
+  const drawRotatedTopDown = (
+    img: HTMLImageElement | null,
+    dim: number,
+    rotOffset = -Math.PI / 2,
+    wiggle = 0,
+    scaleX = 1,
+    scaleY = 1,
+    liftY = 0
+  ) => {
+    if (!img || !img.complete || img.naturalWidth <= 0) return false;
+    ctx.save();
+    if (liftY !== 0) ctx.translate(0, liftY);
+    ctx.rotate(ang + rotOffset + wiggle);
+    ctx.scale(scaleX * (1 - hitSq * 0.45), scaleY * (1 + hitSq * 0.45));
+    ctx.drawImage(getTintedSprite(img, tint), -dim * 0.5, -dim * 0.5, dim, dim);
+    ctx.restore();
+    return true;
+  };
+
+  if (e.kind === 'slime') {
     const hopSin = Math.sin(phase);
-    const sx = hopSin > 0 ? 0.93 : 1.07;
-    const sy = hopSin > 0 ? 1.08 : 0.92;
-    drawWalkSheetFrame(ctx, getTintedSprite(sprites.slimeSheet, tint), ang, phase, 42, 42, -hopAir, sx, sy, Math.cos(ang) * 0.08);
-  } else if (e.kind === 'wisp' && sprites.wispSheet) {
-    const hover = Math.sin(timeSec * 6.5 + e.id) * 3.8;
-    drawWalkSheetFrame(ctx, getTintedSprite(sprites.wispSheet, tint), ang, phase, 44, 44, hover - 2, 1, 1, Math.cos(ang) * 0.1);
-  } else if ((e.kind === 'split_snowball' || e.kind === 'mini_snowball') && sprites.splitSnowballSheet) {
-    const dim = e.kind === 'mini_snowball' ? 28 : 50;
-    const sq = Math.sin(phase * 1.1) * 0.07;
-    drawWalkSheetFrame(
-      ctx,
-      getTintedSprite(sprites.splitSnowballSheet, tint),
-      ang,
-      phase,
-      dim,
-      dim,
-      -hopAir,
-      1 - sq,
-      1 + sq,
-      Math.cos(ang) * 0.1
-    );
-  } else if (e.kind === 'frost_priest' && sprites.frostPriestSheet) {
-    const hover = Math.sin(timeSec * 5.2 + e.id) * 3.8;
+    const sx = hopSin > 0 ? 0.92 : 1.08;
+    const sy = hopSin > 0 ? 1.09 : 0.92;
+    if (!drawRotatedTopDown(sprites.slimeTd, 44, -Math.PI / 2, Math.sin(phase) * 0.08, sx, sy, -hopAir)) {
+      if (sprites.slimeSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.slimeSheet, tint), ang, phase, 42, 42, -hopAir, sx, sy, 0);
+    }
+  } else if (e.kind === 'wisp') {
+    const hover = Math.sin(timeSec * 6.5 + e.id) * 3.2;
+    if (!drawRotatedTopDown(sprites.wispTd, 48, -Math.PI / 2, Math.sin(phase * 1.4) * 0.1, 1, 1, hover - 2)) {
+      if (sprites.wispSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.wispSheet, tint), ang, phase, 44, 44, hover - 2, 1, 1, 0);
+    }
+  } else if (e.kind === 'split_snowball' || e.kind === 'mini_snowball') {
+    const dim = e.kind === 'mini_snowball' ? 30 : 52;
+    const sq = Math.sin(phase * 1.2) * 0.07;
+    if (!drawRotatedTopDown(sprites.splitSnowballTd, dim, -Math.PI / 2, Math.sin(phase) * 0.12, 1 - sq, 1 + sq, -hopAir)) {
+      if (sprites.splitSnowballSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.splitSnowballSheet, tint), ang, phase, dim, dim, -hopAir, 1 - sq, 1 + sq, 0);
+    }
+  } else if (e.kind === 'frost_priest') {
+    const hover = Math.sin(timeSec * 5.2 + e.id) * 3.2;
     const castPulse = e.skillTimer < 0.8 ? 1 + Math.sin(timeSec * 28) * 0.08 : 1;
-    drawWalkSheetFrame(
-      ctx,
-      getTintedSprite(sprites.frostPriestSheet, tint),
-      ang,
-      phase,
-      58,
-      58,
-      hover - 3,
-      castPulse * (1 - hitSq * 0.45),
-      castPulse * (1 + hitSq * 0.45),
-      Math.cos(ang) * 0.1
-    );
-  } else if (e.kind === 'fire_eater_yeti' && sprites.fireEaterYetiSheet) {
-    const stompSway = Math.sin(phase) * 0.075;
-    drawWalkSheetFrame(
-      ctx,
-      getTintedSprite(sprites.fireEaterYetiSheet, tint),
-      ang,
-      phase,
-      108,
-      108,
-      -hopAir,
-      1 - hitSq * 0.42,
-      1 + hitSq * 0.42,
-      stompSway
-    );
+    if (!drawRotatedTopDown(sprites.frostPriestTd, 58, -Math.PI / 2, Math.sin(phase) * 0.08, castPulse, castPulse, hover - 2)) {
+      if (sprites.frostPriestSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.frostPriestSheet, tint), ang, phase, 58, 58, hover - 3, castPulse, castPulse, 0);
+    }
+  } else if (e.kind === 'fire_eater_yeti') {
+    const stompSway = Math.sin(phase) * 0.1;
+    if (!drawRotatedTopDown(sprites.fireEaterYetiTd, 110, -Math.PI / 2, stompSway, 1, 1, -hopAir)) {
+      if (sprites.fireEaterYetiSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.fireEaterYetiSheet, tint), ang, phase, 108, 108, -hopAir, 1, 1, stompSway);
+    }
+  } else if (e.kind === 'lantern_warden') {
+    const sway = (e.bellTelegraph ?? 0) > 0 ? Math.sin(timeSec * 36) * 0.1 : Math.sin(phase) * 0.08;
+    drawRotatedTopDown(sprites.lanternWarden, 106, -Math.PI / 2, sway, 1, 1, -Math.abs(Math.sin(phase)) * 2.8);
+  } else if (e.kind === 'mirror_self') {
+    const tilt = e.mirrorMode === 'loop' ? Math.sin(phase * 1.4) * 0.14 : (e.mirrorFistTelegraph ?? 0) > 0 ? Math.sin(timeSec * 40) * 0.08 : Math.sin(phase) * 0.08;
+    const stretch = (e.mirrorFistTelegraph ?? 0) > 0 ? 1.08 : 1.0;
+    drawRotatedTopDown(sprites.mirrorSelf, 78, -Math.PI / 2, tilt, stretch, 1 / stretch, -Math.abs(Math.sin(phase)) * 2.5);
+  } else if (e.kind === 'frost_executioner') {
+    const spinExtra = e.duelStance === 'guard_counter' ? timeSec * 12 : Math.sin(phase * 1.4) * 0.12;
+    drawRotatedTopDown(sprites.frostExecutioner, 112, -Math.PI / 2, spinExtra, 1, 1, Math.sin(timeSec * 6) * 3);
+  } else if (e.kind === 'frost_bomber') {
+    const fusePulse = (e.bomberFuseTimer ?? 0) > 0 ? 1 + Math.sin(timeSec * 34) * 0.14 : 1;
+    drawRotatedTopDown(sprites.frostBomber, 54, -Math.PI / 2, Math.sin(phase * 2.2) * 0.12, fusePulse, fusePulse, 0);
+  } else if (e.kind === 'prism_weaver') {
+    drawRotatedTopDown(sprites.prismWeaver, 58, -Math.PI / 2, Math.sin(phase * 1.8) * 0.09, 1, 1, 0);
   } else if (e.kind === 'frost_rhino' && sprites.frostRhino) {
     // v5.2 高质感霜钢黄铜战犀：蓄力剧烈刨地抖动 + 冲锋拉长 + 360° 实转向！
     ctx.save();
@@ -1001,53 +1159,27 @@ export function drawTopDownEnemy(
       ctx.restore();
     }
     ctx.restore();
-  } else if (e.kind === 'snow_roller' && (sprites.snowRollerSheet || sprites.snowRoller)) {
+  } else if (e.kind === 'snow_roller') {
     const sc = e.snowballScale ?? 1.0;
     const ballR = Math.max(6, 9 + (sc - 0.8) * 12);
-    const bx = Math.cos(ang) * (15 + ballR * 0.58);
-    const by = Math.sin(ang) * (15 + ballR * 0.58);
-    const facing = getWalkSheetFacing(ang);
-    const drawSnowball = () => {
-      ctx.save();
-      ctx.translate(bx, by);
-      ctx.fillStyle = hasColor ? '#eef7ff' : '#e6dfd0';
-      ctx.strokeStyle = hasColor ? '#7bb0d4' : '#858078';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, ballR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    };
-
-    // 3D 深度排序：朝上推球时雪球在躯体后方被顶着走，朝下/侧方时雪球在躯体前方！
-    if (facing.dir === 'back') drawSnowball();
-    const dim = e.isStageElite ? 62 : 52;
-    const bob = Math.abs(Math.sin(phase)) * 3.5;
-    if (sprites.snowRollerSheet && sprites.snowRollerSheet.complete && sprites.snowRollerSheet.naturalWidth > 0) {
-      drawWalkSheetFrame(
-        ctx,
-        getTintedSprite(sprites.snowRollerSheet, tint),
-        ang,
-        phase,
-        dim,
-        dim,
-        -bob,
-        1 - hitSq * 0.4,
-        1 + hitSq * 0.4,
-        Math.cos(ang) * 0.08
-      );
-    } else if (sprites.snowRoller) {
-      ctx.save();
-      ctx.translate(0, -bob);
-      if (Math.cos(ang) < -0.15) ctx.scale(-1, 1);
-      ctx.drawImage(getTintedSprite(sprites.snowRoller, tint), -dim / 2, -dim / 2, dim, dim);
-      ctx.restore();
+    const bx = Math.cos(ang) * (16 + ballR * 0.62);
+    const by = Math.sin(ang) * (16 + ballR * 0.62);
+    const dim = e.isStageElite ? 60 : 50;
+    if (!drawRotatedTopDown(sprites.snowRollerTd, dim, -Math.PI / 2, Math.sin(phase * 1.4) * 0.1, 1, 1, 0)) {
+      if (sprites.snowRollerSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.snowRollerSheet, tint), ang, phase, dim, dim, 0, 1, 1, 0);
     }
-    if (facing.dir !== 'back') drawSnowball();
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.fillStyle = hasColor ? '#eef7ff' : '#e6dfd0';
+    ctx.strokeStyle = hasColor ? '#7bb0d4' : '#858078';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, ballR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   } else if (e.kind === 'pine_burrower' && sprites.pineBurrower) {
     if (e.burrowed) {
-      // 潜雪动态雪脊前端破雪晶刺（配合 monsterCraftRenderer 的多节翻涌隧道）
       ctx.save();
       ctx.rotate(ang);
       ctx.fillStyle = '#ffffff';
@@ -1079,29 +1211,10 @@ export function drawTopDownEnemy(
     ctx.scale(wingFlap * (1 - hitSq * 0.4), (1.06 - wingFlap * 0.08) * (1 + hitSq * 0.4));
     ctx.drawImage(getTintedSprite(sprites.lanternMoth, tint), -27, -27, 54, 54);
     ctx.restore();
-  } else if (e.kind === 'ice_skater_wraith' && (sprites.iceSkaterWraithSheet || sprites.iceSkaterWraith)) {
-    const hover = Math.sin(timeSec * 7 + e.id) * 3.2;
-    const bank = Math.max(-0.24, Math.min(0.24, (e.vx / 260) * 0.22));
-    if (sprites.iceSkaterWraithSheet && sprites.iceSkaterWraithSheet.complete && sprites.iceSkaterWraithSheet.naturalWidth > 0) {
-      drawWalkSheetFrame(
-        ctx,
-        getTintedSprite(sprites.iceSkaterWraithSheet, tint),
-        ang,
-        phase,
-        58,
-        58,
-        hover - 2,
-        1 - hitSq * 0.4,
-        1 + hitSq * 0.4,
-        bank
-      );
-    } else if (sprites.iceSkaterWraith) {
-      ctx.save();
-      ctx.translate(0, hover - 2);
-      ctx.rotate(bank);
-      ctx.scale((Math.cos(ang) < -0.1 ? -1 : 1) * (1 - hitSq * 0.4), 1 + hitSq * 0.4);
-      ctx.drawImage(getTintedSprite(sprites.iceSkaterWraith, tint), -27, -29, 54, 54);
-      ctx.restore();
+  } else if (e.kind === 'ice_skater_wraith') {
+    const hover = Math.sin(timeSec * 7 + e.id) * 2.8;
+    if (!drawRotatedTopDown(sprites.iceSkaterWraithTd, 58, -Math.PI / 2, Math.sin(phase) * 0.1, 1, 1, hover - 2)) {
+      if (sprites.iceSkaterWraithSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.iceSkaterWraithSheet, tint), ang, phase, 58, 58, hover - 2, 1, 1, 0);
     }
   } else if (e.kind === 'glacier_turtle' && sprites.glacierTurtle) {
     ctx.save();
@@ -1127,78 +1240,22 @@ export function drawTopDownEnemy(
     ctx.scale((1 / gallop) * (1 - hitSq * 0.4), gallop * (1 + hitSq * 0.4));
     ctx.drawImage(getTintedSprite(sprites.clockworkHound, tint), -26, -26, 52, 52);
     ctx.restore();
-  } else if (e.kind === 'pendulum_golem' && (sprites.pendulumGolemSheet || sprites.pendulumGolem)) {
-    const marchBob = Math.abs(Math.sin(phase)) * 3.2;
-    if (sprites.pendulumGolemSheet && sprites.pendulumGolemSheet.complete && sprites.pendulumGolemSheet.naturalWidth > 0) {
-      drawWalkSheetFrame(
-        ctx,
-        getTintedSprite(sprites.pendulumGolemSheet, tint),
-        ang,
-        phase,
-        68,
-        68,
-        -marchBob,
-        1 - hitSq * 0.4,
-        1 + hitSq * 0.4,
-        Math.sin(phase) * 0.06
-      );
-    } else if (sprites.pendulumGolem) {
-      ctx.save();
-      ctx.translate(0, -marchBob);
-      ctx.rotate(Math.sin(phase) * 0.07);
-      ctx.scale((Math.cos(ang) < -0.15 ? -1 : 1) * (1 - hitSq * 0.4), 1 + hitSq * 0.4);
-      ctx.drawImage(getTintedSprite(sprites.pendulumGolem, tint), -32, -34, 64, 64);
-      ctx.restore();
+  } else if (e.kind === 'pendulum_golem') {
+    const marchWiggle = Math.sin(phase) * 0.09;
+    if (!drawRotatedTopDown(sprites.pendulumGolemTd, 66, -Math.PI / 2, marchWiggle, 1, 1, 0)) {
+      if (sprites.pendulumGolemSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.pendulumGolemSheet, tint), ang, phase, 68, 68, 0, 1, 1, marchWiggle);
     }
-  } else if (e.kind === 'storm_herald' && (sprites.stormHeraldSheet || sprites.stormHerald)) {
-    const hover = Math.sin(timeSec * 5.6 + e.id) * 4.4;
-    if (sprites.stormHeraldSheet && sprites.stormHeraldSheet.complete && sprites.stormHeraldSheet.naturalWidth > 0) {
-      drawWalkSheetFrame(
-        ctx,
-        getTintedSprite(sprites.stormHeraldSheet, tint),
-        ang,
-        phase,
-        62,
-        62,
-        hover - 3,
-        1 - hitSq * 0.4,
-        1 + hitSq * 0.4,
-        Math.cos(ang) * 0.09
-      );
-    } else if (sprites.stormHerald) {
-      ctx.save();
-      ctx.translate(0, hover - 3);
-      ctx.rotate(Math.cos(ang) * 0.1);
-      ctx.scale((Math.cos(ang) < -0.15 ? -1 : 1) * (1 - hitSq * 0.4), 1 + hitSq * 0.4);
-      ctx.drawImage(getTintedSprite(sprites.stormHerald, tint), -29, -31, 58, 58);
-      ctx.restore();
+  } else if (e.kind === 'storm_herald') {
+    const hover = Math.sin(timeSec * 5.6 + e.id) * 3.6;
+    if (!drawRotatedTopDown(sprites.stormHeraldTd, 62, -Math.PI / 2, Math.sin(phase) * 0.08, 1, 1, hover - 2)) {
+      if (sprites.stormHeraldSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.stormHeraldSheet, tint), ang, phase, 62, 62, hover - 3, 1, 1, 0);
     }
-  } else if (e.kind === 'mirror_husk' && (sprites.mirrorHuskSheet || sprites.mirrorHusk)) {
-    const bob = Math.abs(Math.sin(phase)) * 3.4;
-    const glitchX = (e.lungeTelegraph ?? 0) > 0 ? Math.sin(timeSec * 48) * 2.4 : 0;
-    const rushStretch = e.chargeTimer <= 0 ? 1.1 : 1;
-    ctx.save();
-    ctx.translate(glitchX, 0);
-    if (sprites.mirrorHuskSheet && sprites.mirrorHuskSheet.complete && sprites.mirrorHuskSheet.naturalWidth > 0) {
-      drawWalkSheetFrame(
-        ctx,
-        getTintedSprite(sprites.mirrorHuskSheet, tint),
-        ang,
-        phase,
-        60,
-        60,
-        -bob,
-        (1 - hitSq * 0.4) * rushStretch,
-        (1 + hitSq * 0.4) / rushStretch,
-        Math.cos(ang) * 0.12
-      );
-    } else if (sprites.mirrorHusk) {
-      ctx.translate(0, -bob);
-      ctx.rotate(Math.cos(ang) * 0.14);
-      ctx.scale((Math.cos(ang) < -0.15 ? -1 : 1) * (1 - hitSq * 0.4) * rushStretch, (1 + hitSq * 0.4) / rushStretch);
-      ctx.drawImage(getTintedSprite(sprites.mirrorHusk, tint), -29, -31, 58, 58);
+  } else if (e.kind === 'mirror_husk') {
+    const glitchRot = (e.lungeTelegraph ?? 0) > 0 ? Math.sin(timeSec * 44) * 0.12 : Math.sin(phase) * 0.09;
+    const rushStretch = e.chargeTimer <= 0 ? 1.12 : 1;
+    if (!drawRotatedTopDown(sprites.mirrorHuskTd, 60, -Math.PI / 2, glitchRot, 1 / rushStretch, rushStretch, 0)) {
+      if (sprites.mirrorHuskSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.mirrorHuskSheet, tint), ang, phase, 60, 60, 0, 1, 1, 0);
     }
-    ctx.restore();
   } else if (e.kind === 'abyssal_ice_eel' && sprites.abyssalIceEel) {
     ctx.save();
     if (e.submerged) ctx.globalAlpha = 0.42;
@@ -1207,43 +1264,14 @@ export function drawTopDownEnemy(
     ctx.scale(1 - hitSq * 0.45, 1 + hitSq * 0.45);
     ctx.drawImage(getTintedSprite(sprites.abyssalIceEel, tint), -58, -58, 116, 116);
     ctx.restore();
-  } else if (e.kind === 'avalanche_warden' && (sprites.avalancheWardenSheet || sprites.avalancheWarden)) {
-    const stomp = Math.abs(Math.sin(phase)) * 4.5;
-    const sucTremble = (e.suctionTimer ?? 0) > 0 ? Math.sin(timeSec * 36) * 2.2 : 0;
-    ctx.save();
-    ctx.translate(sucTremble, 0);
-    if (sprites.avalancheWardenSheet && sprites.avalancheWardenSheet.complete && sprites.avalancheWardenSheet.naturalWidth > 0) {
-      drawWalkSheetFrame(
-        ctx,
-        getTintedSprite(sprites.avalancheWardenSheet, tint),
-        ang,
-        phase,
-        124,
-        124,
-        -stomp,
-        1 - hitSq * 0.45,
-        1 + hitSq * 0.45,
-        Math.sin(phase) * 0.055
-      );
-    } else if (sprites.avalancheWarden) {
-      ctx.translate(0, -stomp);
-      ctx.rotate(Math.sin(phase) * 0.055);
-      ctx.scale((Math.cos(ang) < -0.18 ? -1 : 1) * (1 - hitSq * 0.45), 1 + hitSq * 0.45);
-      ctx.drawImage(getTintedSprite(sprites.avalancheWarden, tint), -60, -64, 120, 120);
+  } else if (e.kind === 'avalanche_warden') {
+    const sucWiggle = (e.suctionTimer ?? 0) > 0 ? Math.sin(timeSec * 36) * 0.08 : Math.sin(phase) * 0.07;
+    if (!drawRotatedTopDown(sprites.avalancheWardenTd, 118, -Math.PI / 2, sucWiggle, 1, 1, -Math.abs(Math.sin(phase)) * 3)) {
+      if (sprites.avalancheWardenSheet) drawWalkSheetFrame(ctx, getTintedSprite(sprites.avalancheWardenSheet, tint), ang, phase, 124, 124, 0, 1, 1, sucWiggle);
     }
-    ctx.restore();
   } else {
     // 兜底透明单帧精灵（防止异步加载瞬帧空白）
-    const fallback =
-      e.kind === 'slime'
-        ? sprites.slime
-        : e.kind === 'wisp'
-        ? sprites.wisp
-        : e.kind === 'frost_priest'
-        ? sprites.frostPriest
-        : e.kind === 'fire_eater_yeti'
-        ? sprites.fireEaterYeti
-        : sprites.splitSnowball;
+    const fallback = sprites.splitSnowball ?? sprites.slime;
     if (fallback) {
       const dim = e.radius * 2.5;
       ctx.drawImage(getTintedSprite(fallback, tint), -dim / 2, -dim / 2, dim, dim);

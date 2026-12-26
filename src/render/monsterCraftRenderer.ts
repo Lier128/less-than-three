@@ -166,35 +166,32 @@ export function drawMonsterPostLayer(
     return;
   }
 
-  // 4. 滚雪球小妖：旋转滚雪纹路 + 滚大高危暖红冰芒（背面推球时不盖住小妖身体！）
+  // 4. 滚雪球小妖：纯俯视方向感知滚雪纹路 + 滚大高危暖红冰芒
   if (e.kind === 'snow_roller') {
     const sc = e.snowballScale ?? 1.0;
-    const isBack = Math.sin(ang) < -0.62 && Math.abs(Math.cos(ang)) < 0.785;
-    if (!isBack) {
-      const ballR = Math.max(6, 9 + (sc - 0.8) * 12);
-      const bx = Math.cos(ang) * (15 + ballR * 0.58);
-      const by = Math.sin(ang) * (15 + ballR * 0.58);
-      ctx.save();
-      ctx.translate(bx, by);
-      ctx.rotate(phase * 2.4);
-      ctx.strokeStyle = hasColor ? 'rgba(130, 185, 220, 0.68)' : 'rgba(145, 140, 132, 0.6)';
-      ctx.lineWidth = 1.6;
+    const ballR = Math.max(6, 9 + (sc - 0.8) * 11);
+    const bx = Math.cos(ang) * (16 + ballR * 0.56);
+    const by = Math.sin(ang) * (16 + ballR * 0.56);
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(phase * 2.4);
+    ctx.strokeStyle = hasColor ? 'rgba(130, 185, 220, 0.7)' : 'rgba(145, 140, 132, 0.6)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, ballR * 0.58, 0.3, 2.2);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-ballR * 0.25, -ballR * 0.25, ballR * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    if (sc >= 1.55) {
+      ctx.strokeStyle = 'rgba(255, 117, 143, 0.82)';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(0, 0, ballR * 0.58, 0.3, 2.2);
+      ctx.arc(0, 0, ballR + 3, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(-ballR * 0.28, -ballR * 0.28, ballR * 0.24, 0, Math.PI * 2);
-      ctx.fill();
-      if (sc >= 1.55) {
-        ctx.strokeStyle = 'rgba(255, 117, 143, 0.78)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(0, 0, ballR + 3, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.restore();
     }
+    ctx.restore();
     return;
   }
 
@@ -217,18 +214,18 @@ export function drawMonsterPostLayer(
     return;
   }
 
-  // 6. 霜铃歌者：摇铃蓄力时扩散冰铃声波环 + 手提灯微光
+  // 6. 霜铃歌者：纯俯视摇铃蓄力声波环 + 手提冰灯微光
   if (e.kind === 'frost_priest') {
-    const lanternX = Math.cos(ang) * 14 + 6;
-    const lanternY = -4 + Math.sin(timeSec * 6 + e.id) * 3;
-    drawGlowStamp(ctx, lanternX, lanternY, 16, 'rgba(114, 239, 221, 0.52)');
+    const lanternX = Math.cos(ang + 0.45) * 15;
+    const lanternY = Math.sin(ang + 0.45) * 15;
+    drawGlowStamp(ctx, lanternX, lanternY, 16, 'rgba(114, 239, 221, 0.56)');
     if (e.skillTimer < 0.85) {
       const p = 1 - Math.max(0, e.skillTimer / 0.85);
       ctx.save();
       ctx.strokeStyle = `rgba(114, 239, 221, ${(1 - p) * 0.9})`;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.arc(lanternX, lanternY, 10 + p * 34, 0, Math.PI * 2);
+      ctx.arc(0, 0, 12 + p * 34, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
@@ -327,60 +324,44 @@ export function drawMonsterPostLayer(
     return;
   }
 
-  // 13. 报时铜傀：方向感知黄铜钟盾指针 + 敲钟前摇金环 + 碎盾爆电火花！
+  // 13. 报时铜傀：纯俯视旋转黄铜钟面指针 + 敲钟前摇金环 + 碎盾爆电火花
   if (e.kind === 'pendulum_golem') {
-    const sin = Math.sin(ang);
-    const cos = Math.cos(ang);
-    const isFront = sin > 0.62 && Math.abs(cos) < 0.785;
-    const isBack = sin < -0.62 && Math.abs(cos) < 0.785;
-    const sideSign = cos < 0 ? -1 : 1;
-    const shieldX = isFront ? 15 : isBack ? -15 : sideSign * 17;
-    const shieldY = isFront ? -2 : 0;
+    ctx.save();
+    ctx.rotate(ang - Math.PI / 2);
     if (!e.shieldBroken) {
-      ctx.save();
-      ctx.translate(shieldX, shieldY);
-      if (isFront) {
-        ctx.strokeStyle = '#3b1e0e';
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(timeSec * 3.2) * 7.5, Math.sin(timeSec * 3.2) * 7.5);
-        ctx.moveTo(0, 0);
-        ctx.lineTo(Math.cos(timeSec * 0.7) * 5.0, Math.sin(timeSec * 0.7) * 5.0);
-        ctx.stroke();
-      }
+      ctx.strokeStyle = '#3b1e0e';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.moveTo(0, 12);
+      ctx.lineTo(Math.cos(timeSec * 3.4) * 7.5, 12 + Math.sin(timeSec * 3.4) * 7.5);
+      ctx.moveTo(0, 12);
+      ctx.lineTo(Math.cos(timeSec * 0.8) * 5.0, 12 + Math.sin(timeSec * 0.8) * 5.0);
+      ctx.stroke();
       if (e.skillTimer < 0.85) {
         const p = 1 - Math.max(0, e.skillTimer / 0.85);
-        ctx.strokeStyle = `rgba(255, 209, 102, ${0.4 + p * 0.6})`;
+        ctx.strokeStyle = `rgba(255, 209, 102, ${0.42 + p * 0.58})`;
         ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.arc(0, 0, 12 + p * 22, 0, Math.PI * 2);
+        ctx.arc(0, 0, 14 + p * 22, 0, Math.PI * 2);
         ctx.stroke();
       }
-      ctx.restore();
     } else if (Math.sin(timeSec * 32 + e.id) > 0) {
-      ctx.save();
       ctx.strokeStyle = '#00f5d4';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(-12, -10);
-      ctx.lineTo(-4, -2);
-      ctx.lineTo(10, -8);
+      ctx.moveTo(-12, -8);
+      ctx.lineTo(-4, 0);
+      ctx.lineTo(10, -6);
       ctx.stroke();
-      ctx.restore();
     }
+    ctx.restore();
     return;
   }
 
-  // 14. 风雪唤潮者：方向感知法杖风铃暖金脉动 + 绕身漂浮鸦羽冰屑
+  // 14. 风雪唤潮者：纯俯视法杖风铃微光 + 绕身水平旋转鸦羽冰屑
   if (e.kind === 'storm_herald') {
-    const sin = Math.sin(ang);
-    const cos = Math.cos(ang);
-    const isFront = sin > 0.62 && Math.abs(cos) < 0.785;
-    const isBack = sin < -0.62 && Math.abs(cos) < 0.785;
-    const sideSign = cos < 0 ? -1 : 1;
-    const staffX = isFront || isBack ? -17 : sideSign * 19;
-    const staffY = -5 + Math.sin(timeSec * 5.6 + e.id) * 4;
+    const staffX = Math.cos(ang - 0.5) * 18;
+    const staffY = Math.sin(ang - 0.5) * 18;
     drawGlowStamp(
       ctx,
       staffX,
@@ -389,36 +370,29 @@ export function drawMonsterPostLayer(
       e.skillTimer < 0.9 ? 'rgba(114, 239, 221, 0.82)' : 'rgba(255, 209, 102, 0.48)'
     );
     for (let k = 0; k < 2; k++) {
-      const fa = timeSec * 2.6 + k * Math.PI + e.id;
+      const fa = timeSec * 2.8 + k * Math.PI + e.id;
       const fx = Math.cos(fa) * 24;
-      const fy = Math.sin(fa) * 11 - 6;
+      const fy = Math.sin(fa) * 24;
       ctx.fillStyle = hasColor ? '#3a5a78' : '#706c66';
       ctx.beginPath();
-      ctx.ellipse(fx, fy, 4.5, 1.8, fa, 0, Math.PI * 2);
+      ctx.ellipse(fx, fy, 4.8, 2.0, fa + Math.PI / 2, 0, Math.PI * 2);
       ctx.fill();
     }
     return;
   }
 
-  // 15. 拟态残响机兵 UNIT-089：方向感知裂冰电青胸核脉动 + 过载故障闪弧！
+  // 15. 拟态残响机兵 UNIT-089：纯俯视裂冰电青核脉动 + 冲锋蓄能环
   if (e.kind === 'mirror_husk') {
-    const sin = Math.sin(ang);
-    const cos = Math.cos(ang);
-    const isBack = sin < -0.62 && Math.abs(cos) < 0.785;
-    const isFront = sin > 0.62 && Math.abs(cos) < 0.785;
     const pulse = 0.55 + Math.sin(timeSec * 9 + e.id) * 0.45;
-    if (!isBack) {
-      const cx = isFront ? 0 : (cos < 0 ? -10 : 10);
-      drawGlowStamp(
-        ctx,
-        cx,
-        -4,
-        e.chargeTimer <= 0 ? 30 : 19,
-        'rgba(0, 245, 212, 0.65)',
-        'rgba(144, 224, 239, 0.25)',
-        pulse
-      );
-    }
+    drawGlowStamp(
+      ctx,
+      Math.cos(ang) * 4,
+      Math.sin(ang) * 4,
+      e.chargeTimer <= 0 ? 28 : 18,
+      'rgba(0, 245, 212, 0.65)',
+      'rgba(144, 224, 239, 0.25)',
+      pulse
+    );
     if ((e.lungeTelegraph ?? 0) > 0) {
       const p = e.lungeTelegraph ?? 0;
       ctx.save();
@@ -429,6 +403,42 @@ export function drawMonsterPostLayer(
       ctx.stroke();
       ctx.restore();
     }
+    return;
+  }
+
+  // 16. 霜燃爆弹兵：俯视炙红熔芯脉动与引信火星
+  if (e.kind === 'frost_bomber') {
+    const fuseActive = (e.bomberFuseTimer ?? 0) > 0;
+    const pulse = fuseActive ? 0.85 + Math.sin(timeSec * 26) * 0.15 : 0.55 + Math.sin(timeSec * 7 + e.id) * 0.35;
+    drawGlowStamp(
+      ctx,
+      0,
+      0,
+      fuseActive ? 28 : 17,
+      fuseActive ? 'rgba(255, 77, 109, 0.88)' : 'rgba(255, 140, 66, 0.55)',
+      undefined,
+      pulse
+    );
+    return;
+  }
+
+  // 17. 折光棱镜织者：俯视旋转三角晶环
+  if (e.kind === 'prism_weaver') {
+    ctx.save();
+    ctx.rotate(timeSec * 2.2 + e.id);
+    ctx.strokeStyle = hasColor ? 'rgba(114, 239, 221, 0.72)' : 'rgba(220, 215, 205, 0.6)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3;
+      const px = Math.cos(a) * 23;
+      const py = Math.sin(a) * 23;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
     void targetPos;
   }
 }

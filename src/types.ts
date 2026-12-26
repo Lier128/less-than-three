@@ -131,6 +131,15 @@ export interface StageAvalancheLedgeDef {
   width: number;
 }
 
+export type MiniBossKind =
+  | 'lantern_warden'
+  | 'fire_eater_yeti'
+  | 'abyssal_ice_eel'
+  | 'tailor_spider'
+  | 'mirror_self'
+  | 'avalanche_warden'
+  | 'frost_executioner';
+
 export interface StageDef {
   id: StageId;
   name: string;
@@ -143,7 +152,8 @@ export interface StageDef {
   pillars: StagePillar[];
   windZones: StageWindZone[];
   campfireCount: number;
-  miniBossKind?: 'fire_eater_yeti' | 'abyssal_ice_eel' | 'tailor_spider' | 'avalanche_warden';
+  miniBossKind?: MiniBossKind;
+  secondMiniBossKind?: MiniBossKind;
   arenaBounds?: ArenaBounds;
   hasIceCracks?: boolean;
   hasHearthBeacon?: boolean;
@@ -496,10 +506,15 @@ export type EnemyKind =
   | 'pendulum_golem'    // 第4夜专属：报时铜傀（正面铜盾卡位+敲钟推波，碎盾漏电）
   | 'storm_herald'      // 第5夜专属：风雪唤潮者（加速暴雪+寒旋风，死后暖流清弹点塔）
   | 'mirror_husk'       // 第5夜专属：拟态残响机兵 UNIT-089（冲锋拖冰线，交叉截断过载）
+  | 'frost_bomber'      // v6.0 俯视精英：寒晶自爆甲虫（近身引信爆破，轰飞敌群反炸破甲）
+  | 'prism_weaver'      // v6.0 俯视精英：棱镜折光蛛卫（拉出队友伤害冰光束 + 分裂折光冰球）
+  | 'lantern_warden'    // v6.0 第1夜守关Boss：霜灯钟守（冰雾盾 + 可弹反霜火灯笼 + 寒铃拼招冲锋）
   | 'fire_eater_yeti'   // 第2夜小Boss：吞火霜兽（抢火+锤柱松果+过热吐息露背）
   | 'abyssal_ice_eel'   // 第3夜小Boss：裂湖寒螭·冰下巨鳗（潜冰跃击+大圈锁螭）
   | 'tailor_spider'     // 第4夜小Boss：永冬裁缝蛛王（X封桥冰丝墙+钩墩跃迁）
-  | 'avalanche_warden'; // 第5夜小Boss：永冬雪崩巨像（裂地斩+风核吸聚+砸塔逆温崩核）
+  | 'mirror_self'       // v6.0 第4夜第二Boss：镜影 UNIT-143Ω（自己和自己对打！模仿三红毛线武器）
+  | 'avalanche_warden'  // 第5夜小Boss：永冬雪崩巨像（裂地斩+风核吸聚+砸塔逆温崩核）
+  | 'frost_executioner';// v6.0 第5夜第二Boss：极夜裁决者·霜镰织魂（反刃旋风+回旋飞镰+锁链拖曳）
 
 export type BossDuelStance =
   | 'none'
@@ -590,6 +605,20 @@ export interface Enemy {
   duelCooldown?: number;
   duelFacingLock?: number;
   duelCounterCd?: number;
+  // v6.0 进阶多 Boss、镜像自我与精英专属战斗态
+  enragedPhase?: boolean;
+  bellTelegraph?: number;
+  breathHitCd?: number;
+  mirrorMode?: 'loop' | 'fist' | 'shuttle';
+  mirrorModeTimer?: number;
+  mirrorScarfTrail?: Vec2[];
+  mirrorNeedles?: Array<{ x: number; y: number; timer: number; maxTimer: number }>;
+  mirrorFistTelegraph?: number;
+  mirrorFistAngle?: number;
+  bomberFuseTimer?: number;
+  bomberFuseMax?: number;
+  beamTargetId?: number;
+  beamTickCd?: number;
 }
 
 export interface IceCrackHazard {
@@ -628,6 +657,11 @@ export interface EnemyProjectile {
   ownerId?: number;
   deflectDamage?: number;
   deflectLabel?: string;
+  /** v6.0 专属技能贴图与回旋/分裂特性 */
+  visualKind?: 'ice' | 'orb' | 'scythe' | 'lantern' | 'prism';
+  boomerangReturnToId?: number;
+  boomerangAge?: number;
+  splitOnExpire?: boolean;
 }
 
 export interface IceSilkWall {
@@ -915,8 +949,22 @@ export interface FinaleBossShockRing {
   hitPlayer: boolean;
 }
 
+export interface FinaleBossCrossFissure {
+  id: number;
+  x: number;
+  y: number;
+  horizontal: boolean;
+  halfSpan: number;
+  halfWidth: number;
+  timer: number;
+  maxTimer: number;
+  erupted: boolean;
+  afterglow: number;
+  hitPlayer: boolean;
+}
+
 export interface FinaleBossState {
-  phase: 1 | 2;
+  phase: 1 | 2 | 3;
   armorShells: number;
   maxArmorShells: number;
   vulnerableTimer: number;
@@ -928,14 +976,18 @@ export interface FinaleBossState {
   patternIndex: number;
   clockAngle: number;
   enrageBannerTimer: number;
+  enrageBannerText?: string;
   beam: FinaleBossBeam | null;
+  secondaryBeam: FinaleBossBeam | null;
   meteorWarns: FinaleBossMeteorWarn[];
   shockRings: FinaleBossShockRing[];
+  crossFissures: FinaleBossCrossFissure[];
   leftHandX: number;
   leftHandY: number;
   rightHandX: number;
   rightHandY: number;
   embeddedHand: FinaleBossEmbeddedHand | null;
+  handSlamFollowUp: number;
 }
 
 export interface ScorePopup {

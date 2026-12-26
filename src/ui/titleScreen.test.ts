@@ -42,11 +42,11 @@ describe('Opening Title Screen (Spec 016)', () => {
     expect(state.selectedQuickMode).toBe(true);
 
     const loadoutHtml = buildTitleScreenHtml(world, state);
-    expect(loadoutHtml).toContain('行前整装 · 择一红线形态');
+    expect(loadoutHtml).toContain('行前整装 · 挑一缕红线');
     expect(loadoutHtml).toContain('btn-start-quick');
-    expect(loadoutHtml).toContain('./assets/augments/shepherd_cord.png');
-    expect(loadoutHtml).toContain('./assets/augments/spring_coil_fist.png');
-    expect(loadoutHtml).toContain('./assets/augments/five_needle_loom.png');
+    expect(loadoutHtml).toContain('./assets/ui/weapon_emblem_loop.png');
+    expect(loadoutHtml).toContain('./assets/ui/weapon_emblem_fist.png');
+    expect(loadoutHtml).toContain('./assets/ui/weapon_emblem_shuttle.png');
 
     // Escape returns cleanly to home
     const esc = handleTitleKeyDown('Escape', world, state);
@@ -85,7 +85,11 @@ describe('Opening Title Screen (Spec 016)', () => {
 
     activateHomeMenuAction(world, state, 'guide');
     expect(state.view).toBe('guide');
-    expect(buildTitleScreenHtml(world, state)).toContain('滑行织线 · 破冰救旅人');
+    const guideHtml = buildTitleScreenHtml(world, state);
+    expect(guideHtml).toContain('滑冰织线 · 破招救人');
+    expect(guideHtml).toContain('闪电封口 / 闪现雷拳 / 雷切收线');
+    expect(guideHtml).not.toContain('1 ~ 8');
+    expect(guideHtml).not.toContain('怀表慢放');
 
     handleTitleKeyDown('ArrowRight', world, state);
     expect(state.guideTab).toBe('keepsakes');

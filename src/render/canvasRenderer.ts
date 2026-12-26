@@ -127,7 +127,7 @@ export class CanvasRenderer {
 
     const foeTarget = world.isFinale ? world.herPos : world.player;
     for (const e of world.enemies) {
-      drawTopDownEnemy(ctx, e, foeTarget, timeSec, hasColor);
+      drawTopDownEnemy(ctx, e, foeTarget, timeSec, hasColor, world.enemies);
     }
 
     drawCombatVfxLayer(ctx, world, timeSec);
@@ -356,7 +356,9 @@ export class CanvasRenderer {
         tg.kind === 'frost_priest' ||
         tg.kind === 'pendulum_golem' ||
         tg.kind === 'storm_herald' ||
-        tg.kind === 'mirror_husk';
+        tg.kind === 'mirror_husk' ||
+        tg.kind === 'frost_bomber' ||
+        tg.kind === 'prism_weaver';
       const col = isElite ? '#ff3355' : '#00b4d8';
 
       ctx.save();
@@ -389,6 +391,8 @@ export class CanvasRenderer {
         pendulum_golem: '!铜傀',
         storm_herald: '!唤潮',
         mirror_husk: '!089',
+        frost_bomber: '!甲虫',
+        prism_weaver: '!折光',
       };
       const tag = maskTextWithLovePreserved(tagMap[tg.kind] ?? '!', penActive);
       ctx.fillStyle = isElite ? '#ffccd5' : '#caf0f8';
@@ -406,7 +410,7 @@ export class CanvasRenderer {
     let targetX = 640;
     let targetY = 215;
     let r = 64;
-    let msg = '① 绕寒影画圈一锅端 · 左键【织步滑闪】与红线闭环即瞬斩闪烁！';
+    let msg = '绕怪画圈收网 · 左键织步滑闪 · 右键闪电封口';
     let col = '#ffd166';
     let pillLabel = '绕一圈';
     let showOrbitArrows = world.weapon === 'loop_scarf';
@@ -415,15 +419,15 @@ export class CanvasRenderer {
       targetX = world.enemies[0].x;
       targetY = world.enemies[0].y;
       if (world.weapon === 'taut_fist') {
-        msg = '① 按住左键减速拉弦蓄力 ➔ 松手向前方窄扇形突进重拳（撞柱/撞怪破甲）！';
+        msg = '按住左键蓄力松手出重拳 · 右键闪现雷拳破防';
         pillLabel = '蓄力重拳';
         showOrbitArrows = false;
       } else if (world.weapon === 'shuttle_needle') {
-        msg = '① WASD 独立走位 · 鼠标瞄准左键射针 ➔ 右键随时一键猛扯收线割裂！';
+        msg = 'WASD 移动 · 左键瞄准射针 · 右键随时扯线收割';
         pillLabel = '射针收线';
         showOrbitArrows = false;
       } else {
-        msg = '① 绕寒影画圈一锅端 · 左键【织步滑闪】与红线闭环即瞬斩闪烁！';
+        msg = '绕怪画圈收网 · 左键织步滑闪 · 右键闪电封口';
         pillLabel = '绕一圈';
       }
     } else if (world.tutorialStep === 1) {
@@ -444,17 +448,17 @@ export class CanvasRenderer {
           : '绕圈救人';
       msg =
         world.weapon === 'taut_fist'
-          ? '② 对准冰晶按住左键拉弦蓄力重拳 ➔ 破冰救出同行旅人'
+          ? '对准冰晶蓄力出拳，把旅人救出来'
           : world.weapon === 'shuttle_needle'
-          ? '② 鼠标瞄准冰晶左键钉针后右键收线 ➔ 破冰救出同行旅人'
-          : '② 绕冰晶画圈（或左键织步闭环瞬斩）➔ 旅人即刻系上红围巾同行';
+          ? '朝冰晶射针再右键扯线，把旅人救出来'
+          : '绕着冰晶画一圈，旅人就会系上红线跟你走';
     } else if (world.tutorialStep === 2 && world.campfires.length > 0) {
       targetX = world.campfires[0].x;
       targetY = world.campfires[0].y;
       r = 56;
       col = '#ff9f1c';
       pillLabel = '借火破甲';
-      msg = '③ 借随机篝火命中敌人 ➔ 灼烧破甲 + 获得限时【织绒护盾】（限3薪）';
+      msg = '借篝火命中敌人可灼烧破甲，还能拿到一层织绒护盾';
     } else {
       ctx.restore();
       return;

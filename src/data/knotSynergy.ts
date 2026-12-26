@@ -86,8 +86,8 @@ const SOULMATE_SPECS: Record<
   },
   forester: {
     title: '【护林雷棘】',
-    cardShort: '[E] 金丝护体 + 荆棘破甲',
-    detail: '释放 [E] 雷切获 3.5s 红线免剪护体，并震出 185px 破甲波',
+    cardShort: '右键金丝护体 + 荆棘破甲',
+    detail: '释放右键雷切获 3.5 秒红线免剪护体，并震出 185px 破甲波',
   },
   postman: {
     title: '【星途急件】',
@@ -128,7 +128,7 @@ function buildCrossThankLine(companionId: CompanionId, ksId: KeepsakeId): string
     case 'forester':
       return `“把【${gift}】托付给我这粗人？……放心，只要我还站着，这股暖意绝不会灭！”`;
     case 'postman':
-      return `“好家伙，带着你这份【${gift}】赶路，老邮差脚底下像生了风——山顶准时送达！”`;
+      return `“好家伙，带着你这份【${gift}】赶路，老邮差脚底下像生了风，山顶准时送到！”`;
     case 'diviner':
       return `“星盘没有算到你会递来【${gift}】……意料之外的馈赠，反而织出了更耀眼的星轨！”`;
   }
@@ -181,33 +181,33 @@ function buildCrossDyeMechanicsText(
       case 'shiba':
         return {
           title: '【瞬发聚怪雷】',
-          cardShort: '[E] 雷切瞬发 250px 聚怪',
-          detail: '按 [E] 闪电直切缩至 3s，瞬发 250px 强力聚怪一网打尽',
+          cardShort: '右键雷切瞬发 250px 聚怪',
+          detail: '右键闪电直切缩至 3 秒，瞬发 250px 强力聚怪一网打尽',
         };
       case 'grandpa':
       case 'sculptor':
         return {
           title: '【瞬发冰封雷】',
-          cardShort: '[E] 雷切瞬发清弹 + 冰封',
-          detail: '按 [E] 闪电直切缩至 3s，瞬发清散弹幕并冰封 195px 敌群 1.4s',
+          cardShort: '右键雷切清弹 + 冰封',
+          detail: '右键闪电直切缩至 3 秒，清散弹幕并冰封 195px 敌群 1.4 秒',
         };
       case 'match_girl':
         return {
           title: '【瞬发融甲雷】',
-          cardShort: '[E] 雷切瞬发融甲火环',
-          detail: '按 [E] 闪电直切缩至 3s，瞬发炸开 195px 融甲烈焰火环',
+          cardShort: '右键雷切瞬发融甲火环',
+          detail: '右键闪电直切缩至 3 秒，炸开 195px 融甲烈焰火环',
         };
       case 'painter':
         return {
           title: '【瞬发泼墨雷】',
-          cardShort: '[E] 雷切瞬发泼墨引爆',
-          detail: '按 [E] 闪电直切缩至 3s，瞬发泼洒 230px 彩墨并引爆脚下画布',
+          cardShort: '右键雷切泼墨引爆',
+          detail: '右键闪电直切缩至 3 秒，泼洒 230px 彩墨并引爆脚下画布',
         };
       default:
         return {
           title: '【瞬发疾电闪】',
-          cardShort: '[E] 雷切获极速 + 双电弧',
-          detail: '按 [E] 闪电直切缩至 3s，赋予 1.8s 幽灵极速并叠双层电弧',
+          cardShort: '右键雷切获疾速 + 双电弧',
+          detail: '右键闪电直切缩至 3 秒，赋予 1.8 秒极速穿行并叠双层电弧',
         };
     }
   }

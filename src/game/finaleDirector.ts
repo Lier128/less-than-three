@@ -84,25 +84,29 @@ export interface FinaleHost extends LoopWorldContext {
 export function createInitialFinaleBossState(): FinaleBossState {
   return {
     phase: 1,
-    armorShells: 3,
-    maxArmorShells: 3,
+    armorShells: 4,
+    maxArmorShells: 4,
     vulnerableTimer: 0,
     hitFlashTimer: 0,
     hitRecoilY: 0,
     action: 'idle',
-    actionTimer: 1.9,
-    actionDuration: 1.9,
+    actionTimer: 1.5,
+    actionDuration: 1.5,
     patternIndex: 0,
     clockAngle: 0,
     enrageBannerTimer: 0,
+    enrageBannerText: undefined,
     beam: null,
+    secondaryBeam: null,
     meteorWarns: [],
     shockRings: [],
+    crossFissures: [],
     leftHandX: 518,
     leftHandY: 212,
     rightHandX: 762,
     rightHandY: 212,
     embeddedHand: null,
+    handSlamFollowUp: 0,
   };
 }
 
@@ -141,7 +145,7 @@ export function hitFinaleEmbeddedHand(
   if (hand.hp <= 0) {
     hand.shattered = true;
     hand.embeddedTimer = 0;
-    const shatterBonus = applyDamageToFinaleBoss(host, 175, {
+    const shatterBonus = applyDamageToFinaleBoss(host, 240, {
       armorPierce: 1,
       sourceLabel: 'hand_shatter',
     });
@@ -211,15 +215,16 @@ export function applyDamageToFinaleBoss(
       }
     }
     if (boss.armorShells > 0) {
-      dmg *= 0.52;
+      dmg *= 0.42;
     }
   } else if (opts.bypassArmor && pierce >= 99 && boss.armorShells > 0) {
     boss.armorShells = 0;
-    boss.vulnerableTimer = Math.max(boss.vulnerableTimer, 4.5);
+    boss.vulnerableTimer = Math.max(boss.vulnerableTimer, 4.2);
     boss.action = 'staggered';
-    boss.actionTimer = 4.5;
-    boss.actionDuration = 4.5;
+    boss.actionTimer = 4.2;
+    boss.actionDuration = 4.2;
     boss.beam = null;
+    boss.secondaryBeam = null;
     sound.playArmorShatter();
     spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 118, {
       color: '#ffd166',
@@ -235,47 +240,59 @@ export function applyDamageToFinaleBoss(
   }
 
   if (boss.vulnerableTimer > 0) {
-    dmg *= 1.55;
+    dmg *= 1.5;
   }
 
-  const finalDmg = Math.max(8, Math.round(dmg));
+  let finalDmg = Math.max(8, Math.round(dmg));
+  const p2Threshold = Math.round(host.bossMaxHp * 0.66);
+  const p3Threshold = Math.round(host.bossMaxHp * 0.32);
+
+  // 防止单次巨额伤害直接跳过整个阶段：触达阶段门限时先停在门槛并触发阶段转换演出！
+  if (boss.phase === 1 && host.bossHp > p2Threshold && host.bossHp - finalDmg <= p2Threshold) {
+    finalDmg = Math.max(8, host.bossHp - p2Threshold);
+  } else if (boss.phase === 2 && host.bossHp > p3Threshold && host.bossHp - finalDmg <= p3Threshold) {
+    finalDmg = Math.max(8, host.bossHp - p3Threshold);
+  }
+
   host.bossHp = Math.max(0, host.bossHp - finalDmg);
   boss.hitFlashTimer = 0.16;
   boss.hitRecoilY = -12;
   spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 112, {
-    color: boss.vulnerableTimer > 0 ? '#ffd166' : '#72efdd',
+    color: boss.vulnerableTimer > 0 ? '#ffd166' : boss.phase === 3 ? '#ff9f1c' : '#72efdd',
     count: 8,
     speed: 210,
     size: 5.5,
     shape: 'spark',
   });
 
-  // 55% 血触发二阶段「极夜永冬暴走」：裂甲觉醒 + 冰甲再生 + 解锁零度扫射射线！
-  if (boss.phase === 1 && host.bossHp > 0 && host.bossHp <= host.bossMaxHp * 0.55) {
+  // 66% 血触发二阶段「极夜裂甲暴走」：再生 4 层甲 + 解锁零度射线、双拳连砸与十字冰裂！
+  if (boss.phase === 1 && host.bossHp > 0 && host.bossHp <= p2Threshold) {
     boss.phase = 2;
-    boss.armorShells = 2;
-    boss.maxArmorShells = 2;
+    boss.armorShells = 4;
+    boss.maxArmorShells = 4;
     boss.vulnerableTimer = 0;
     boss.enrageBannerTimer = 3.2;
+    boss.enrageBannerText = '二阶段 · 极夜裂甲暴走';
     boss.action = 'shock_ring';
-    boss.actionTimer = 1.1;
-    boss.actionDuration = 1.1;
+    boss.actionTimer = 1.05;
+    boss.actionDuration = 1.05;
     boss.patternIndex = 0;
     boss.beam = null;
+    boss.secondaryBeam = null;
 
     sound.playBossEnrage();
     host.shakeMag = Math.max(host.shakeMag, 12);
     host.triggerImpactFlash?.('#72efdd', 0.24);
     pushShockwave(host, {
       x: 640,
-      y: 112,
+      y: 198,
       radius: 26,
       maxRadius: 460,
       color: '#72efdd',
       life: 0.65,
       maxLife: 0.65,
     });
-    spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 112, {
+    spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 198, {
       color: '#ffd166',
       coreColor: '#ffffff',
       count: 24,
@@ -284,21 +301,74 @@ export function applyDamageToFinaleBoss(
       shape: 'shard',
     });
     if (host.impactLines) {
-      spawnImpactLines(host.impactLines, 640, 112, '#72efdd', 16, 44, 130);
+      spawnImpactLines(host.impactLines, 640, 198, '#72efdd', 16, 44, 130);
     }
     addPopup(
       host,
       640,
       195,
-      '⚠ 二阶段 · 极夜永冬暴走！',
+      '二阶段 · 极夜裂甲暴走',
       '#72efdd',
       1.42,
-      '时钟裂甲再生 · 零度扫射射线已解锁！'
+      '零度射线、双拳连砸与十字寒裂已启动'
     );
     host.pushSystemLog(
-      '[CRITICAL] 永冬时钟圣像裂甲过载 · 核心时序全面崩解',
-      '> 警告：零度极寒射线与双层暴雪已激活，抓住星辰透镜聚焦破甲！',
+      '[二阶段] 永冬圣像裂甲再生 · 零度射线与寒裂启动',
+      '> 小心横扫射线，趁巨拳嵌冰或三镜聚焦破甲。',
       'warn'
+    );
+    host.onHudDirty?.();
+  } else if (boss.phase === 2 && host.bossHp > 0 && host.bossHp <= p3Threshold) {
+    // 32% 血触发全新三阶段「终焉时芯暴走」：切三阶段核心外观 + 再生 3 层甲 + 解锁双向对夹零度双射线！
+    boss.phase = 3;
+    boss.armorShells = 3;
+    boss.maxArmorShells = 3;
+    boss.vulnerableTimer = 0;
+    boss.enrageBannerTimer = 3.6;
+    boss.enrageBannerText = '三阶段 · 终焉时芯暴走';
+    boss.action = 'shock_ring';
+    boss.actionTimer = 1.0;
+    boss.actionDuration = 1.0;
+    boss.patternIndex = 0;
+    boss.beam = null;
+    boss.secondaryBeam = null;
+
+    sound.playBossEnrage();
+    host.shakeMag = Math.max(host.shakeMag, 14);
+    host.triggerImpactFlash?.('#ff9f1c', 0.28);
+    pushShockwave(host, {
+      x: 640,
+      y: 198,
+      radius: 26,
+      maxRadius: 520,
+      color: '#ff9f1c',
+      life: 0.72,
+      maxLife: 0.72,
+    });
+    spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 198, {
+      color: '#ff9f1c',
+      coreColor: '#ffffff',
+      count: 28,
+      speed: 330,
+      size: 7.5,
+      shape: 'star',
+    });
+    if (host.impactLines) {
+      spawnImpactLines(host.impactLines, 640, 198, '#ffd166', 18, 48, 145);
+    }
+    addPopup(
+      host,
+      640,
+      195,
+      '三阶段 · 终焉时芯觉醒！',
+      '#ffd166',
+      1.46,
+      '双向零度双射线 · 逆旋双核弹幕 · 最后一搏！'
+    );
+    host.pushSystemLog(
+      '[三阶段] 永冬圣像外壳崩解 · 赤金时芯进入绝对零度过载',
+      '> 穿过双射线，弹回两枚时序陨核，把黎明带给她。',
+      'override'
     );
     host.onHudDirty?.();
   }
@@ -326,6 +396,51 @@ const PHASE2_PATTERN: FinaleBossAction[] = [
   'beam_charge',
 ];
 
+const PHASE3_PATTERN: FinaleBossAction[] = [
+  'beam_charge',
+  'spiral_barrage',
+  'hand_slam',
+  'frost_gale',
+  'meteor_slam',
+  'beam_charge',
+  'shock_ring',
+];
+
+function spawnCrossArenaFissures(host: FinaleHost, target: Vec2): void {
+  const boss = host.finaleBoss;
+  if (boss.crossFissures.length >= 6) boss.crossFissures.splice(0, 2);
+  const cx = Math.max(220, Math.min(1060, target.x));
+  const cy = Math.max(220, Math.min(545, target.y));
+  boss.crossFissures.push(
+    {
+      id: host.nextEntityId++,
+      x: cx,
+      y: cy,
+      horizontal: true,
+      halfSpan: 480,
+      halfWidth: 22,
+      timer: 1.2,
+      maxTimer: 1.2,
+      erupted: false,
+      afterglow: 0.45,
+      hitPlayer: false,
+    },
+    {
+      id: host.nextEntityId++,
+      x: cx,
+      y: cy,
+      horizontal: false,
+      halfSpan: 280,
+      halfWidth: 22,
+      timer: 1.2,
+      maxTimer: 1.2,
+      erupted: false,
+      afterglow: 0.45,
+      hitPlayer: false,
+    }
+  );
+}
+
 function launchFrostGaleWave(host: FinaleHost, isPhase2: boolean): void {
   const bossOrigin = { x: 640, y: 194 };
   const ang = Math.atan2(host.herPos.y - bossOrigin.y, host.herPos.x - bossOrigin.x);
@@ -345,12 +460,11 @@ function launchFrostGaleWave(host: FinaleHost, isPhase2: boolean): void {
   addPopup(host, 640, 270, '极寒风暴袭向她！迎风替她挡下充能！', '#90e0ef', 1.1);
 }
 
-function fireClockworkSpiralBurst(host: FinaleHost, count: number, spinOffset: number, speed: number): void {
+function fireClockworkSpiralBurst(host: FinaleHost, count: number, spinOffset: number, speed: number, twinOrbs = false): void {
   const origin = { x: 640, y: 198 };
   for (let i = 0; i < count; i++) {
     if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
     const a = spinOffset + (i / count) * Math.PI * 2;
-    // 避开最上方出界角度，集中向战场下半区倾泻
     if (Math.sin(a) < -0.25) continue;
     host.enemyProjectiles.push({
       x: origin.x + Math.cos(a) * 38,
@@ -364,21 +478,25 @@ function fireClockworkSpiralBurst(host: FinaleHost, count: number, spinOffset: n
     });
   }
   sound.playFrostShrinkTick();
-  // 伴随螺旋弹幕发射 1 枚发光可弹反【时序陨核球】供主角反拍破甲！
-  if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
-    const ca = Math.atan2(host.player.y - origin.y, host.player.x - origin.x);
+  // 伴随螺旋弹幕发射 1~2 枚发光可弹反【时序陨核球】供主角三武器反拍破甲！
+  const orbOffsets = twinOrbs ? [-0.26, 0.26] : [0];
+  const baseCa = Math.atan2(host.player.y - origin.y, host.player.x - origin.x);
+  for (const off of orbOffsets) {
+    if (host.enemyProjectiles.length >= CAPS.ENEMY_PROJECTILES) break;
+    const ca = baseCa + off;
     host.enemyProjectiles.push({
       x: origin.x + Math.cos(ca) * 44,
       y: origin.y + Math.sin(ca) * 32,
-      vx: Math.cos(ca) * 225,
-      vy: Math.sin(ca) * 225,
-      radius: 17,
+      vx: Math.cos(ca) * 240,
+      vy: Math.sin(ca) * 240,
+      radius: 18,
       color: '#ffd166',
       life: 3.6,
       fromBoss: true,
       deflectable: true,
-      deflectDamage: 255,
-      deflectLabel: '★ 时序逆转回击 · 破甲！',
+      deflectDamage: 290,
+      deflectLabel: '时序逆转回击 · 破甲！',
+      visualKind: 'orb',
     });
   }
   spawnStyledParticles(host.particles, CAPS.PARTICLES, origin.x, origin.y, {
@@ -456,7 +574,9 @@ function spawnColossusShockRing(host: FinaleHost, isPhase2: boolean): void {
  */
 export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
   const boss = host.finaleBoss;
-  const isP2 = boss.phase === 2;
+  const isP2 = boss.phase >= 2;
+  const isP3 = boss.phase === 3;
+  const idleRecovery = isP3 ? 0.95 : isP2 ? 1.25 : 1.65;
 
   // 1. 衰减视觉弹性与计时器
   if (boss.hitFlashTimer > 0) boss.hitFlashTimer = Math.max(0, boss.hitFlashTimer - dt);
@@ -466,19 +586,23 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
     boss.vulnerableTimer = Math.max(0, boss.vulnerableTimer - dt);
     if (boss.vulnerableTimer <= 0 && boss.action === 'staggered') {
       boss.action = 'idle';
-      boss.actionTimer = 1.1;
-      boss.actionDuration = 1.1;
+      boss.actionTimer = 0.95;
+      boss.actionDuration = 0.95;
     }
   }
 
-  // 时钟指针运转（螺旋弹幕倒转、二阶段加速狂转！）
+  // 时钟指针运转（三阶段加速狂转！）
   const clockSpeed =
     boss.action === 'staggered'
       ? 0.25
       : boss.action === 'spiral_barrage'
-      ? -4.8
+      ? isP3
+        ? -6.4
+        : -4.8
       : boss.action === 'beam_charge' || boss.action === 'beam_sweep'
-      ? 6.2
+      ? 7.2
+      : isP3
+      ? 3.4
       : isP2
       ? 2.2
       : 1.05;
@@ -490,31 +614,32 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
 
   if (boss.action === 'idle') {
     if (boss.actionTimer <= 0) {
-      const seq = isP2 ? PHASE2_PATTERN : PHASE1_PATTERN;
+      const seq = isP3 ? PHASE3_PATTERN : isP2 ? PHASE2_PATTERN : PHASE1_PATTERN;
       const nextAct = seq[boss.patternIndex % seq.length];
       boss.patternIndex++;
       boss.action = nextAct;
 
       if (nextAct === 'frost_gale') {
-        boss.actionDuration = isP2 ? 1.5 : 1.7;
+        boss.actionDuration = isP3 ? 1.35 : isP2 ? 1.5 : 1.65;
         boss.actionTimer = boss.actionDuration;
         launchFrostGaleWave(host, isP2);
       } else if (nextAct === 'spiral_barrage') {
-        boss.actionDuration = isP2 ? 2.1 : 1.9;
+        boss.actionDuration = isP3 ? 2.2 : isP2 ? 2.0 : 1.85;
         boss.actionTimer = boss.actionDuration;
-        fireClockworkSpiralBurst(host, isP2 ? 14 : 11, boss.clockAngle, isP2 ? 255 : 220);
-        addPopup(host, 640, 165, '时序逆转 · 碎星冰环弹幕！', '#72efdd', 1.12);
+        fireClockworkSpiralBurst(host, isP3 ? 16 : isP2 ? 14 : 11, boss.clockAngle, isP3 ? 285 : isP2 ? 255 : 225, isP3);
+        addPopup(host, 640, 165, isP3 ? '终焉逆旋 · 双核星环弹幕！' : '时序逆转 · 碎星冰环弹幕！', '#72efdd', 1.14);
       } else if (nextAct === 'meteor_slam') {
-        boss.actionDuration = 1.35;
+        boss.actionDuration = 1.3;
         boss.actionTimer = boss.actionDuration;
-        spawnGlacialMeteorVolley(host, isP2 ? 4 : 3);
+        spawnGlacialMeteorVolley(host, isP3 ? 6 : isP2 ? 5 : 4);
+        if (isP2) spawnCrossArenaFissures(host, host.player);
       } else if (nextAct === 'hand_slam') {
-        // 博弈重招：巨拳砸落战场并嵌入冰面 2.6s，暴露可被所有武器直接击碎破甲的近身弱点！
-        boss.actionDuration = 3.55;
+        boss.actionDuration = 3.4;
         boss.actionTimer = boss.actionDuration;
+        boss.handSlamFollowUp = isP2 ? 1 : 0;
         const side: 'left' | 'right' = boss.patternIndex % 2 === 0 ? 'left' : 'right';
         let tx = Math.max(280, Math.min(1000, host.player.x));
-        let ty = Math.max(280, Math.min(440, host.player.y));
+        let ty = Math.max(280, Math.min(460, host.player.y));
         if (dist({ x: tx, y: ty }, host.herPos) < 95) {
           tx = tx < 640 ? 485 : 795;
         }
@@ -522,73 +647,99 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
           side,
           x: tx,
           y: ty,
-          radius: 50,
-          telegraphTimer: 1.0,
-          maxTelegraph: 1.0,
-          embeddedTimer: 2.55,
-          maxEmbedded: 2.55,
-          hp: isP2 ? 280 : 220,
-          maxHp: isP2 ? 280 : 220,
+          radius: 52,
+          telegraphTimer: isP3 ? 0.85 : 0.96,
+          maxTelegraph: isP3 ? 0.85 : 0.96,
+          embeddedTimer: isP2 ? 1.5 : 2.55,
+          maxEmbedded: isP2 ? 1.5 : 2.55,
+          hp: isP3 ? 340 : isP2 ? 280 : 220,
+          maxHp: isP3 ? 340 : isP2 ? 280 : 220,
           shattered: false,
           hitFlash: 0,
         };
         sound.playFrostShrinkTick();
-        addPopup(host, tx, ty - 44, '⚠ 巨拳砸落 · 躲开后趁嵌冰痛击破甲！', '#ffd166', 1.2);
+        addPopup(host, tx, ty - 44, isP2 ? '双拳连环砸落 · 躲开后碎拳破甲！' : '巨拳砸落 · 趁嵌冰痛击破甲！', '#ffd166', 1.2);
       } else if (nextAct === 'shock_ring') {
-        boss.actionDuration = isP2 ? 1.65 : 1.2;
+        boss.actionDuration = isP2 ? 1.6 : 1.15;
         boss.actionTimer = boss.actionDuration;
         spawnColossusShockRing(host, isP2);
       } else if (nextAct === 'beam_charge') {
-        boss.actionDuration = 1.35;
+        boss.actionDuration = isP3 ? 1.25 : 1.32;
         boss.actionTimer = boss.actionDuration;
         const leftToRight = boss.patternIndex % 2 === 0;
-        const startA = leftToRight ? Math.PI * 0.2 : Math.PI * 0.8;
-        const endA = leftToRight ? Math.PI * 0.8 : Math.PI * 0.2;
+        const startA = leftToRight ? Math.PI * 0.18 : Math.PI * 0.82;
+        const endA = leftToRight ? Math.PI * 0.82 : Math.PI * 0.18;
         boss.beam = {
           originX: 640,
           originY: 202,
           angle: startA,
           startAngle: startA,
           endAngle: endA,
-          chargeTimer: 1.35,
-          maxCharge: 1.35,
-          sweepTimer: 1.65,
-          maxSweep: 1.65,
+          chargeTimer: boss.actionDuration,
+          maxCharge: boss.actionDuration,
+          sweepTimer: isP3 ? 1.85 : 1.65,
+          maxSweep: isP3 ? 1.85 : 1.65,
           width: 34,
           hitCooldown: 0,
         };
+        if (isP3) {
+          // 三阶段解锁：双向对夹零度双射线！
+          boss.secondaryBeam = {
+            originX: 640,
+            originY: 202,
+            angle: endA,
+            startAngle: endA,
+            endAngle: startA,
+            chargeTimer: boss.actionDuration,
+            maxCharge: boss.actionDuration,
+            sweepTimer: 1.85,
+            maxSweep: 1.85,
+            width: 30,
+            hitCooldown: 0,
+          };
+        } else {
+          boss.secondaryBeam = null;
+        }
         sound.playBossLaserCharge();
-        addPopup(host, 640, 175, '⚠ 零度极寒射线蓄力 · 准备穿束闪避！', '#ff758f', 1.24);
+        addPopup(
+          host,
+          640,
+          175,
+          isP3 ? '双向零度极寒双射线蓄力 · 轻跃穿束！' : '零度极寒射线蓄力 · 准备穿束闪避！',
+          '#ff758f',
+          1.26
+        );
       }
     }
   } else if (boss.action === 'spiral_barrage') {
-    // 中段再发第二轮交错反向螺旋！
     const midPoint = boss.actionDuration * 0.48;
     if (prevTimer > midPoint && boss.actionTimer <= midPoint) {
-      fireClockworkSpiralBurst(host, isP2 ? 14 : 11, -boss.clockAngle + 0.28, isP2 ? 275 : 235);
+      fireClockworkSpiralBurst(host, isP3 ? 16 : isP2 ? 14 : 11, -boss.clockAngle + 0.28, isP3 ? 305 : isP2 ? 275 : 240, isP3);
     }
     if (boss.actionTimer <= 0) {
       boss.action = 'idle';
-      boss.actionDuration = isP2 ? 1.4 : 2.1;
-      boss.actionTimer = boss.actionDuration;
+      boss.actionDuration = idleRecovery;
+      boss.actionTimer = idleRecovery;
     }
   } else if (boss.action === 'shock_ring') {
-    // 二阶段额外砸出第二道连环震地波！
     const secondWave = boss.actionDuration * 0.45;
     if (isP2 && prevTimer > secondWave && boss.actionTimer <= secondWave) {
       spawnColossusShockRing(host, true);
     }
     if (boss.actionTimer <= 0) {
       boss.action = 'idle';
-      boss.actionDuration = isP2 ? 1.35 : 2.0;
-      boss.actionTimer = boss.actionDuration;
+      boss.actionDuration = idleRecovery;
+      boss.actionTimer = idleRecovery;
     }
   } else if (boss.action === 'beam_charge' && boss.beam) {
     boss.beam.chargeTimer = Math.max(0, boss.beam.chargeTimer - dt);
+    if (boss.secondaryBeam) {
+      boss.secondaryBeam.chargeTimer = Math.max(0, boss.secondaryBeam.chargeTimer - dt);
+    }
     if (Math.random() < 0.65) {
       const a = Math.random() * Math.PI * 2;
       spawnStyledParticles(host.particles, CAPS.PARTICLES, 640 + Math.cos(a) * 58, 122 + Math.sin(a) * 58, {
-        color: '#72efdd',
+        color: isP3 ? '#ffd166' : '#72efdd',
         count: 1,
         speed: 95,
         size: 4.5,
@@ -602,45 +753,50 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
       boss.actionDuration = boss.beam.maxSweep;
       boss.actionTimer = boss.beam.maxSweep;
       sound.playBossLaserSweep();
-      host.shakeMag = Math.max(host.shakeMag, 8);
+      host.shakeMag = Math.max(host.shakeMag, 8.5);
     }
   } else if (boss.action === 'beam_sweep' && boss.beam) {
-    const bm = boss.beam;
-    bm.sweepTimer = Math.max(0, bm.sweepTimer - dt);
-    if (bm.hitCooldown > 0) bm.hitCooldown = Math.max(0, bm.hitCooldown - dt);
-    const sweepProgress = 1 - bm.sweepTimer / Math.max(0.05, bm.maxSweep);
-    const eased = sweepProgress < 0.5
-      ? 2 * sweepProgress * sweepProgress
-      : 1 - Math.pow(-2 * sweepProgress + 2, 2) / 2;
-    bm.angle = bm.startAngle + (bm.endAngle - bm.startAngle) * eased;
+    const updateSingleBeam = (bm: NonNullable<FinaleBossState['beam']>) => {
+      bm.sweepTimer = Math.max(0, bm.sweepTimer - dt);
+      if (bm.hitCooldown > 0) bm.hitCooldown = Math.max(0, bm.hitCooldown - dt);
+      const sweepProgress = 1 - bm.sweepTimer / Math.max(0.05, bm.maxSweep);
+      const eased =
+        sweepProgress < 0.5
+          ? 2 * sweepProgress * sweepProgress
+          : 1 - Math.pow(-2 * sweepProgress + 2, 2) / 2;
+      bm.angle = bm.startAngle + (bm.endAngle - bm.startAngle) * eased;
 
-    const endPt = {
-      x: bm.originX + Math.cos(bm.angle) * 860,
-      y: bm.originY + Math.sin(bm.angle) * 860,
+      const endPt = {
+        x: bm.originX + Math.cos(bm.angle) * 880,
+        y: bm.originY + Math.sin(bm.angle) * 880,
+      };
+      if (
+        bm.hitCooldown <= 0 &&
+        host.invulnTimer <= 0 &&
+        !host.isInvincibleDashing &&
+        distToSegment(host.player, { x: bm.originX, y: bm.originY }, endPt) < bm.width * 0.62
+      ) {
+        bm.hitCooldown = 0.65;
+        host.damagePlayerHeart();
+      }
     };
-    if (
-      bm.hitCooldown <= 0 &&
-      host.invulnTimer <= 0 &&
-      !host.isInvincibleDashing &&
-      host.ghostSpeedTimer <= 0 &&
-      distToSegment(host.player, { x: bm.originX, y: bm.originY }, endPt) < bm.width * 0.56
-    ) {
-      bm.hitCooldown = 0.7;
-      host.damagePlayerHeart();
-    }
-    if (bm.sweepTimer <= 0) {
+    updateSingleBeam(boss.beam);
+    if (boss.secondaryBeam) updateSingleBeam(boss.secondaryBeam);
+
+    if (boss.beam.sweepTimer <= 0) {
       boss.beam = null;
+      boss.secondaryBeam = null;
       boss.action = 'idle';
-      boss.actionDuration = 1.65;
-      boss.actionTimer = 1.65;
+      boss.actionDuration = idleRecovery;
+      boss.actionTimer = idleRecovery;
     }
   } else if (boss.action !== 'staggered' && boss.actionTimer <= 0) {
     boss.action = 'idle';
-    boss.actionDuration = isP2 ? 1.45 : 2.1;
-    boss.actionTimer = boss.actionDuration;
+    boss.actionDuration = idleRecovery;
+    boss.actionTimer = idleRecovery;
   }
 
-  // 3.5 更新【巨拳砸地嵌冰破绽】状态机
+  // 3.5 更新【巨拳砸地嵌冰破绽】状态机（二/三阶段首拳砸落后紧跟另一只巨拳连砸嵌冰！）
   if (boss.embeddedHand) {
     const eh = boss.embeddedHand;
     if (eh.hitFlash > 0) eh.hitFlash = Math.max(0, eh.hitFlash - dt);
@@ -653,7 +809,7 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
           x: eh.x,
           y: eh.y,
           radius: 16,
-          maxRadius: eh.radius + 46,
+          maxRadius: eh.radius + 48,
           color: '#90e0ef',
           life: 0.4,
           maxLife: 0.4,
@@ -669,22 +825,70 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
         if (
           host.invulnTimer <= 0 &&
           !host.isInvincibleDashing &&
-          host.ghostSpeedTimer <= 0 &&
-          dist(host.player, eh) < eh.radius + 8
+          dist(host.player, eh) < eh.radius + 12
         ) {
           host.damagePlayerHeart();
         }
-        addPopup(host, eh.x, eh.y - 38, '★ 巨拳嵌冰暴露！快轰碎它破甲！', '#ffd166', 1.18);
+        addPopup(host, eh.x, eh.y - 38, '巨拳嵌冰暴露 · 快轰碎它破甲！', '#ffd166', 1.18);
       }
     } else if (!eh.shattered && eh.embeddedTimer > 0) {
       eh.embeddedTimer = Math.max(0, eh.embeddedTimer - dt);
       if (eh.embeddedTimer <= 0) {
-        boss.embeddedHand = null;
+        if (boss.handSlamFollowUp > 0) {
+          boss.handSlamFollowUp--;
+          const nextSide: 'left' | 'right' = eh.side === 'left' ? 'right' : 'left';
+          let tx = Math.max(280, Math.min(1000, host.player.x));
+          let ty = Math.max(280, Math.min(460, host.player.y));
+          if (dist({ x: tx, y: ty }, host.herPos) < 95) tx = tx < 640 ? 485 : 795;
+          boss.embeddedHand = {
+            side: nextSide,
+            x: tx,
+            y: ty,
+            radius: 52,
+            telegraphTimer: 0.85,
+            maxTelegraph: 0.85,
+            embeddedTimer: 2.35,
+            maxEmbedded: 2.35,
+            hp: isP3 ? 320 : 260,
+            maxHp: isP3 ? 320 : 260,
+            shattered: false,
+            hitFlash: 0,
+          };
+          boss.actionTimer = Math.max(boss.actionTimer, 3.2);
+          sound.playFrostShrinkTick();
+        } else {
+          boss.embeddedHand = null;
+        }
       }
     } else {
       boss.embeddedHand = null;
     }
   }
+
+  // 3.6 更新二/三阶段十字寒渊冰裂封场
+  const nextFissures = [];
+  for (const cf of boss.crossFissures) {
+    if (!cf.erupted) {
+      cf.timer -= dt;
+      if (cf.timer <= 0) {
+        cf.erupted = true;
+        sound.playSnapBreak(false);
+        host.shakeMag = Math.max(host.shakeMag, 6.5);
+        const hitLine = cf.horizontal
+          ? Math.abs(host.player.y - cf.y) < cf.halfWidth && Math.abs(host.player.x - cf.x) < cf.halfSpan
+          : Math.abs(host.player.x - cf.x) < cf.halfWidth && Math.abs(host.player.y - cf.y) < cf.halfSpan;
+        if (!cf.hitPlayer && hitLine && host.invulnTimer <= 0 && !host.isInvincibleDashing) {
+          cf.hitPlayer = true;
+          host.damagePlayerHeart();
+        }
+      }
+      nextFissures.push(cf);
+    } else {
+      cf.afterglow -= dt;
+      if (cf.afterglow > 0) nextFissures.push(cf);
+    }
+  }
+  boss.crossFissures = nextFissures;
 
   // 3. 独立左右悬浮冰钢巨拳目标位插值（丝滑关节运动感！）
   const prog = boss.actionDuration > 0 ? 1 - Math.max(0, boss.actionTimer / boss.actionDuration) : 0;
@@ -763,8 +967,7 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
       if (
         host.invulnTimer <= 0 &&
         !host.isInvincibleDashing &&
-        host.ghostSpeedTimer <= 0 &&
-        dist(host.player, mw) < mw.radius - 6
+        dist(host.player, mw) < mw.radius - 2
       ) {
         host.damagePlayerHeart();
       }
@@ -793,8 +996,7 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
     if (
       !ring.hitPlayer &&
       host.invulnTimer <= 0 &&
-      !host.isInvincibleDashing &&
-      host.ghostSpeedTimer <= 0
+      !host.isInvincibleDashing
     ) {
       const dp = dist(host.player, { x: ring.x, y: ring.y });
       if (Math.abs(dp - ring.radius) < ring.thickness * 0.72) {
@@ -930,9 +1132,11 @@ export function enterFinalePhase2Director(host: FinaleHost): void {
   host.phase = 'finale_p2_knot';
   host.bossFrostWaves = [];
   host.finaleBoss.beam = null;
+  host.finaleBoss.secondaryBeam = null;
   host.finaleBoss.embeddedHand = null;
   host.finaleBoss.meteorWarns = [];
   host.finaleBoss.shockRings = [];
+  host.finaleBoss.crossFissures = [];
   host.enemies = [];
   host.enemyProjectiles = [];
   host.iceSilkWalls = [];

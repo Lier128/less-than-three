@@ -1,6 +1,6 @@
 # Spec 019 · v6.0 战斗难度与多 Boss 博弈大升级、受击与护盾清晰化、键位精简、全怪俯视 360° 旋转、UI 精修与去 AI 味文案
 
-- **状态**：`Draft`
+- **状态**：`Verified`
 - **日期**：2026-12-27
 - **背景与用户诉求**：
   1. 清怪开传送门虽更流畅，但单关怪群总量偏少、第 1 夜缺少 Boss、守门 Boss 易被中后期构筑速秒、终局大 Boss 不堪一击；需显著抬升小怪与 Boss 数值与技能压迫，新增多只 Boss（含第 1 夜守关 Boss、第 4 夜「自己打自己」镜像对决 Boss、第 5 夜双 Boss 终考搭档）及新精英怪，且所有 Boss 技能需与全部三把红毛线武器形成鲜明博弈。
@@ -68,8 +68,8 @@
 3. 同步 `docs/kb/` 全量文档，提交至本地 Git 并通过 `gh` 创建/推送至 GitHub 仓库。
 
 ## 6. 可验证验收标准
-- [ ] `vitest` 单测覆盖：1~8 键不再施法、右键/Shift 不再触发慢放、右键对三武器正确触发雷切/闪现雷拳/收线超载。
-- [ ] `vitest` 单测覆盖：`ghostSpeedTimer` 不吞伤害、寒螭破冰/雪崩巨像吸聚核爆/铜傀震波/火兽吐息等均真实扣血、织绒护盾抵挡触发碎盾反馈且清零护盾。
-- [ ] `vitest` 单测覆盖：第 1 夜 `lantern_warden`、第 4 夜 `mirror_self`（三武器镜像态与反制）、第 5 夜 `frost_executioner`、`frost_bomber`、`prism_weaver`、以及终局三阶段转换与高血量压迫。
-- [ ] 全新 Nano Banana 俯视精灵、技能贴图与 UI 资产无绿边、正确加载，所有怪物在画布中按 `facingAngle` 360° 平滑旋转。
-- [ ] `npm test` 全部通过，`npm run build` 零错误通过，本地预览无报错，成功推送 GitHub。
+- [x] `vitest` 单测覆盖：1~8 键不再施法、右键/Shift 不再触发慢放、右键对三武器正确触发雷切/闪现雷拳/收线超载。
+- [x] `vitest` 单测覆盖：`ghostSpeedTimer` 不吞伤害、寒螭破冰/雪崩巨像吸聚核爆/铜傀震波/火兽吐息等均真实扣血、织绒护盾抵挡触发碎盾反馈且清零护盾。
+- [x] `vitest` 单测覆盖：第 1 夜 `lantern_warden`、第 4 夜 `mirror_self`（三武器镜像态与反制）、第 5 夜 `frost_executioner`、`frost_bomber`、`prism_weaver`、以及终局三阶段转换与高血量压迫。
+- [x] 全新 Nano Banana 俯视精灵、技能贴图与 UI 资产无绿边、正确加载，所有怪物在画布中按 `facingAngle` 360° 平滑旋转。
+- [x] `npm test` 全部通过（57/57），`npm run build` 零错误通过，实机浏览器 5 视图零报错目视验收通过，成功推送 GitHub。

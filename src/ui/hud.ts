@@ -9,7 +9,6 @@ import {
 } from '../data/buildTree';
 import {
   COMPANION_MAP,
-  KEEPSAKES,
   KEEPSAKE_MAP,
   maskTextWithLovePreserved,
 } from '../data/roguelikeData';
@@ -41,13 +40,16 @@ export class HudController {
   private lastPhase = '';
   private lastStructuralKey = '';
 
-  // 缓存高频局部刷新 DOM 引用，避免每 0.15s 执行 18 次 querySelector 与冗余 DOM 写操作
+  // 缓存高频局部刷新 DOM 引用，避免每 0.15s 执行多次 querySelector 与冗余 DOM 写操作
   private domCache: {
     timerEl: Element | null;
     progressFill: HTMLElement | null;
     subEl: Element | null;
     spoolEl: Element | null;
     shieldEl: HTMLElement | null;
+    shieldHeartBadge: HTMLElement | null;
+    shieldHeartVal: Element | null;
+    rmbSkillPill: HTMLElement | null;
     logBox: HTMLElement | null;
     logCode: Element | null;
     logOverride: Element | null;
@@ -55,13 +57,15 @@ export class HudController {
     dashPill: HTMLElement | null;
     tapeEl: HTMLElement | null;
     whisperEl: HTMLElement | null;
-    cdMasks: Partial<Record<KeepsakeId, HTMLElement | null>>;
   } = {
     timerEl: null,
     progressFill: null,
     subEl: null,
     spoolEl: null,
     shieldEl: null,
+    shieldHeartBadge: null,
+    shieldHeartVal: null,
+    rmbSkillPill: null,
     logBox: null,
     logCode: null,
     logOverride: null,
@@ -69,7 +73,6 @@ export class HudController {
     dashPill: null,
     tapeEl: null,
     whisperEl: null,
-    cdMasks: {},
   };
 
   constructor(root: HTMLElement, world: GameWorld) {
@@ -122,17 +125,17 @@ export class HudController {
   }
 
   private refreshDomCache(): void {
-    const cdMasks: Partial<Record<KeepsakeId, HTMLElement | null>> = {};
-    for (const ks of KEEPSAKES) {
-      cdMasks[ks.id] = this.root.querySelector(`#cd-mask-${ks.id}`) as HTMLElement | null;
-    }
     const logBox = this.root.querySelector('#robot-terminal-box') as HTMLElement | null;
+    const shieldHeartBadge = this.root.querySelector('#yarn-shield-heart-badge') as HTMLElement | null;
     this.domCache = {
       timerEl: this.root.querySelector('#clock-timer-val'),
       progressFill: this.root.querySelector('#dawn-progress-fill') as HTMLElement | null,
       subEl: this.root.querySelector('#clock-sub-val'),
       spoolEl: this.root.querySelector('#live-spool-growth'),
       shieldEl: this.root.querySelector('#yarn-shield-box') as HTMLElement | null,
+      shieldHeartBadge,
+      shieldHeartVal: shieldHeartBadge?.querySelector('.shield-heart-sec') ?? null,
+      rmbSkillPill: this.root.querySelector('#rmb-skill-pill') as HTMLElement | null,
       logBox,
       logCode: logBox?.querySelector('#robot-log-code') ?? null,
       logOverride: logBox?.querySelector('#robot-log-override') ?? null,
@@ -140,7 +143,34 @@ export class HudController {
       dashPill: this.root.querySelector('#dash-live-pill') as HTMLElement | null,
       tapeEl: this.root.querySelector('#night-memory-tape') as HTMLElement | null,
       whisperEl: this.root.querySelector('#opening-whisper-bar') as HTMLElement | null,
-      cdMasks,
+    };
+  }
+
+  private formatRmbSkillLabel(): { text: string; ready: boolean } {
+    const w = this.world;
+    const cd = w.activeCds.pen;
+    const ready = cd <= 0.06;
+    if (w.weapon === 'loop_scarf' || w.usesScarf) {
+      return {
+        text: ready ? '右键 · 闪电封口 就绪' : `右键 · 闪电封口 ${cd.toFixed(1)}s`,
+        ready,
+      };
+    }
+    if (w.weapon === 'taut_fist') {
+      return {
+        text: ready ? '右键 · 闪现雷拳 就绪' : `右键 · 闪现雷拳 ${cd.toFixed(1)}s`,
+        ready,
+      };
+    }
+    if (w.tetheredNeedles.length > 0) {
+      return {
+        text: ready ? '右键 · 雷切收线 就绪' : `右键 · 扯线（雷切 ${cd.toFixed(1)}s）`,
+        ready: true,
+      };
+    }
+    return {
+      text: ready ? '右键 · 雷切收线 就绪' : `右键 · 雷切冷却 ${cd.toFixed(1)}s`,
+      ready,
     };
   }
 
@@ -167,22 +197,27 @@ export class HudController {
             : '众爱归流 · 复苏';
       } else if (w.phase === 'finale_p1') {
         const pct = Math.max(0, Math.ceil((w.bossHp / Math.max(1, w.bossMaxHp)) * 100));
-        txt = this.maskText(
-          w.finaleBoss.phase === 2 ? `二阶段暴走 · 圣像 ${pct}%` : `击破永冬圣像 · ${pct}%`
-        );
-        isOvertime = w.finaleBoss.phase === 2;
+        const pLabel =
+          w.finaleBoss.phase === 3
+            ? `终幕暴走 · 圣像 ${pct}%`
+            : w.finaleBoss.phase === 2
+            ? `二阶破壳 · 圣像 ${pct}%`
+            : `击破永冬圣像 · ${pct}%`;
+        txt = this.maskText(pLabel);
+        isOvertime = w.finaleBoss.phase >= 2;
       } else if (w.stagePortal.active) {
         txt = this.maskText('★ 全歼 · 步入传送门');
         isOvertime = false;
       } else {
         const rem = w.getRemainingEnemiesCount();
-        const bossOnField = w.enemies.some((e) => e.isMiniBoss && e.hp > 0);
+        const liveBossCount = w.enemies.filter((e) => e.isMiniBoss && e.hp > 0).length;
+        const bossTag = liveBossCount >= 2 ? '双强敌压境' : liveBossCount === 1 ? '守关强敌' : '剩余寒影';
         if (!w.hasSenseActive('watch')) {
-          txt = this.maskText(bossOnField ? '守关巨兽 · 剩 ??' : '剩余寒影 ??');
+          txt = this.maskText(liveBossCount > 0 ? `${bossTag} · 剩 ??` : '剩余寒影 ??');
         } else {
-          txt = this.maskText(bossOnField ? `守关巨兽 · 剩 ${rem}` : `剩余寒影 ${rem}`);
+          txt = this.maskText(liveBossCount > 0 ? `${bossTag} · 剩 ${rem}` : `剩余寒影 ${rem}`);
         }
-        isOvertime = bossOnField;
+        isOvertime = liveBossCount > 0;
       }
       if (c.timerEl.textContent !== txt) c.timerEl.textContent = txt;
       c.timerEl.classList.toggle('overtime', isOvertime);
@@ -233,14 +268,37 @@ export class HudController {
       if (c.spoolEl.textContent !== txt) c.spoolEl.textContent = txt;
     }
 
+    const hasShield = w.yarnShieldTimer > 0.05;
+    if (c.shieldHeartBadge) {
+      if (hasShield) {
+        if (c.shieldHeartBadge.style.display !== 'inline-flex') {
+          c.shieldHeartBadge.style.display = 'inline-flex';
+        }
+        const secTxt = `护盾 ${w.yarnShieldTimer.toFixed(1)}s`;
+        if (c.shieldHeartVal && c.shieldHeartVal.textContent !== secTxt) {
+          c.shieldHeartVal.textContent = secTxt;
+        }
+      } else if (c.shieldHeartBadge.style.display !== 'none') {
+        c.shieldHeartBadge.style.display = 'none';
+      }
+    }
+
     if (c.shieldEl) {
-      if (w.yarnShieldTimer > 0.05) {
+      if (hasShield) {
         if (c.shieldEl.style.display !== 'flex') c.shieldEl.style.display = 'flex';
-        const txt = `织绒护盾 ${w.yarnShieldTimer.toFixed(1)}s`;
+        const txt = `织绒护盾生效 · 可挡 1 击 (${w.yarnShieldTimer.toFixed(1)}s)`;
         if (c.shieldEl.textContent !== txt) c.shieldEl.textContent = txt;
       } else if (c.shieldEl.style.display !== 'none') {
         c.shieldEl.style.display = 'none';
       }
+    }
+
+    if (c.rmbSkillPill) {
+      const rmb = this.formatRmbSkillLabel();
+      const masked = this.maskText(rmb.text);
+      if (c.rmbSkillPill.textContent !== masked) c.rmbSkillPill.textContent = masked;
+      c.rmbSkillPill.classList.toggle('ready', rmb.ready);
+      c.rmbSkillPill.classList.toggle('cooling', !rmb.ready);
     }
 
     // 复古黄铜发条打字纸带（悬停底部信物时优雅退让，零重叠！）
@@ -336,19 +394,6 @@ export class HudController {
         c.whisperEl.style.display = 'none';
       }
     }
-
-    for (const ks of KEEPSAKES) {
-      const mask = c.cdMasks[ks.id];
-      if (!mask) continue;
-      const cd = w.activeCds[ks.id];
-      if (w.bodyKeepsakes.has(ks.id) && cd > 0.05) {
-        if (mask.style.display !== 'flex') mask.style.display = 'flex';
-        const txt = `${cd.toFixed(1)}s`;
-        if (mask.textContent !== txt) mask.textContent = txt;
-      } else if (mask.style.display !== 'none') {
-        mask.style.display = 'none';
-      }
-    }
   }
 
   private maskText(text: string): string {
@@ -403,23 +448,9 @@ export class HudController {
       }
     }
 
-    // 底部 1~8 物品栏：已赠出槽位换用专属【红线同心结 knot_seal】，彻底与干花图标解耦！
-    const slotsHtml = KEEPSAKES.map((ks) => {
-      const intact = w.bodyKeepsakes.has(ks.id);
-      const isDrafting = w.phase === 'draft' && intact;
-      const cd = w.activeCds[ks.id];
-      return `
-        <div class="keepsake-slot ${intact ? '' : 'gifted'} ${isDrafting ? 'draft-ready' : ''}"
-             data-ks-id="${ks.id}">
-          <span class="slot-num">${ks.slotKey}</span>
-          ${intact ? pxImg(ks.icon, 22) : pxImg('knot_seal', 20)}
-          <div class="slot-cd-mask" id="cd-mask-${ks.id}" style="display:${
-        intact && cd > 0.05 ? 'flex' : 'none'
-      };">${cd.toFixed(1)}s</div>
-        </div>`;
-    }).join('');
-
     const weaponDef = WEAPON_FORM_MAP[w.weapon];
+    const rmbInfo = this.formatRmbSkillLabel();
+    const hasShieldNow = w.yarnShieldTimer > 0.05;
     const latestLog = w.systemLogs[w.systemLogs.length - 1];
     const showLogNow =
       !!latestLog &&
@@ -442,6 +473,7 @@ export class HudController {
         ? 0.94
         : w.getStageClearRatio();
     const hasBossMarker = !w.isFinale && !!w.stage.miniBossKind;
+    const hasSecondBossMarker = !w.isFinale && !!w.stage.secondMiniBossKind;
     const stageStars = '★'.repeat(w.stage.difficultyStars);
     const liveWeaponMetric =
       w.weapon === 'loop_scarf' || w.usesScarf
@@ -491,22 +523,37 @@ export class HudController {
       <div class="hud-top-left">
         <div class="oak-panel status-badge">
           <div class="status-top-line">
-            <div class="hearts-px-row" title="心灯生命 ${w.hearts}/${w.maxHearts}">${heartsHtml}</div>
-            <div class="flower-purse-badge" title="冬日干花：破晓通关(+1) · 每夜首只衔花精英(+1) · 守门小Boss(+2) · 高温救人(+1)。用于破晓织法单卡重随与篝火补给/织法淬炼升阶">
+            <div class="hearts-shield-group">
+              <div class="hearts-px-row" title="心灯生命 ${w.hearts}/${w.maxHearts}">${heartsHtml}</div>
+              <div class="shield-heart-badge" id="yarn-shield-heart-badge" style="display:${
+                hasShieldNow ? 'inline-flex' : 'none'
+              };" title="织绒护盾激活中：可完整抵挡下一次伤害">
+                ${pxImg('shield_silk', 13)}<span class="shield-heart-sec">护盾 ${w.yarnShieldTimer.toFixed(1)}s</span>
+              </div>
+            </div>
+            <div class="flower-purse-badge" title="冬日干花：破晓(+1) · 衔花精英(+1) · 守关强敌(+2) · 高温救人(+1)，用于织法重随与篝火补给">
               ${pxImg('flower', 15)}<span>×${w.driedFlowers}</span>
             </div>
           </div>
           <div class="status-mid-line">
-            <span class="doctrine-crest" title="${weaponDef.name}（触发系数 ${weaponDef.procCoeff}×）">
+            <span class="doctrine-crest" title="${weaponDef.name}">
               ${pxImg(weaponDef.icon, 13)} ${weaponDef.name.split('·')[0].trim()}
             </span>
             <span class="spool-metric" id="live-spool-growth">${liveWeaponMetric}</span>
           </div>
+          <div class="status-rmb-line">
+            <div class="rmb-skill-pill ${rmbInfo.ready ? 'ready' : 'cooling'}" id="rmb-skill-pill" title="右键触发武器专属雷切特技；赠出白羽钢笔后冷却大幅缩短">
+              ${this.maskText(rmbInfo.text)}
+            </div>
+            <span class="keepsake-mini-pill ${emptyCount > 0 ? 'lit' : ''}" title="随身信物 ${w.bodyKeepsakes.size}/8 · 每在篝火赠出 1 件，围巾增长且倾心共鸣提升">
+              ${emptyCount > 0 ? `${pxImg('heart', 11)} 倾心 +${emptyCount}` : `信物 ${w.bodyKeepsakes.size}/8`}
+            </span>
+          </div>
           ${duoHudRow}
           <div class="yarn-shield-pill" id="yarn-shield-box" style="display:${
-            w.yarnShieldTimer > 0.05 ? 'flex' : 'none'
+            hasShieldNow ? 'flex' : 'none'
           };">
-            织绒护盾 ${w.yarnShieldTimer.toFixed(1)}s
+            织绒护盾生效 · 可挡 1 击 (${w.yarnShieldTimer.toFixed(1)}s)
           </div>
           <div class="silk-immunity-pill" id="silk-immunity-box" style="display:${
             w.yarnCutImmunityTimer > 0 ? 'flex' : 'none'
@@ -521,7 +568,7 @@ export class HudController {
         </div>
       </div>
 
-      <div class="brass-ticker-strip ${latestLog?.tone ?? 'boot'}" id="robot-terminal-box" style="display:${
+      <div class="brass-ticker-strip ${latestLog?.tone ?? 'boot'}" id="robot-terminal-box" style="background-image:url('./assets/ui/hud_ribbon_frame.png');display:${
         showLogNow ? 'flex' : 'none'
       };">
         <div class="brass-ticker-icon">${pxImg('gear', 18)}</div>
@@ -550,10 +597,11 @@ export class HudController {
           }</span>
           <span class="clock-sub" id="clock-sub-val">${this.maskText(`驱散 ${w.totalKills}`)}</span>
         </div>
-        <div class="dawn-progress-row" title="本图清剿进度 · 全歼寒影后开启破晓传送门${hasBossMarker ? '（琥珀刻度为守关小 Boss 节点）' : ''}">
+        <div class="dawn-progress-row" title="清剿进度 · 全歼寒影后开启破晓传送门${hasSecondBossMarker ? '（两个刻度分别为双 Boss 降临节点）' : hasBossMarker ? '（刻度为守关强敌降临节点）' : ''}">
           <div class="dawn-progress-track">
             <div class="dawn-progress-fill" id="dawn-progress-fill" style="transform:scaleX(${dawnRatio.toFixed(3)});"></div>
-            ${hasBossMarker ? '<span class="dawn-boss-tick" style="left:42%;"></span>' : ''}
+            ${hasBossMarker ? `<span class="dawn-boss-tick" style="left:${hasSecondBossMarker ? '36%' : '42%'};"></span>` : ''}
+            ${hasSecondBossMarker ? '<span class="dawn-boss-tick second" style="left:72%;"></span>' : ''}
           </div>
           <span class="stage-diff-stars" title="当夜险境等级">${stageStars}</span>
         </div>
@@ -570,21 +618,11 @@ export class HudController {
         <span>${w.nightMemoryBanner ? this.maskText(w.nightMemoryBanner.text) : ''}</span>
       </div>
 
-      <div class="opening-whisper-bar" id="opening-whisper-bar" style="display:${
+      <div class="opening-whisper-bar" id="opening-whisper-bar" style="background-image:url('./assets/ui/hud_ribbon_frame.png');display:${
         showOpeningWhisper ? 'flex' : 'none'
       };">
         ${pxImg('heart', 14)}
-        <span>她把光、色彩与旋律缝进你的胸口，自己沉睡在山顶——带着红围巾，把春天一圈一圈带回来。</span>
-      </div>
-
-      <div class="hud-bottom-bar">
-        <div class="oak-panel hotbar-dock" title="按 [1]~[8] 或点击槽位可释放随身信物，悬停查看记忆注记">
-          ${slotsHtml}
-          <span class="dock-divider"></span>
-          <div class="empty-bonus-tag ${emptyCount > 0 ? 'lit' : ''}" title="每赠出 1 件信物，红围巾永久增长、羁绊共鸣更炽烈">
-            ${pxImg('heart', 13)} 倾心 +${emptyCount}
-          </div>
-        </div>
+        <span>她把光、颜色和旋律都缝进了你的胸口，自己留在山顶沉睡。裹紧红围巾，一圈一圈把春天带回去吧。</span>
       </div>`;
 
     this.root.innerHTML = `
@@ -642,18 +680,6 @@ export class HudController {
         this.updateTooltipInPlace();
       });
     };
-
-    this.root.querySelectorAll('[data-ks-id]').forEach((el) => {
-      const ksId = el.getAttribute('data-ks-id') as KeepsakeId;
-      previewBind(el, ksId, w.phase === 'draft');
-      el.addEventListener('click', () => {
-        if (w.phase === 'draft' && w.bodyKeepsakes.has(ksId)) {
-          this.confirmGiftKeepsake(ksId);
-        } else if (w.phase === 'playing' || w.phase === 'finale_p1') {
-          w.useBodyKeepsakeActive(ksId);
-        }
-      });
-    });
 
     this.root.querySelectorAll('[data-gift-ks]').forEach((el) => {
       const ksId = el.getAttribute('data-gift-ks') as KeepsakeId;
@@ -818,55 +844,6 @@ export class HudController {
       }
       return;
     }
-
-    const tapeEl = this.domCache.tapeEl ?? (this.root.querySelector('#night-memory-tape') as HTMLElement | null);
-    if (tapeEl) {
-      if (
-        w.nightMemoryBanner &&
-        (w.phase === 'playing' || w.phase === 'finale_p1') &&
-        w.systemLogs.length === 0 &&
-        !this.hoveredKeepsake
-      ) {
-        tapeEl.style.display = 'flex';
-        const fade = Math.min(1, w.nightMemoryBanner.timer / 0.8);
-        tapeEl.style.opacity = fade.toFixed(2);
-      } else {
-        tapeEl.style.display = 'none';
-      }
-    }
-
-    const whisperEl = this.domCache.whisperEl ?? (this.root.querySelector('#opening-whisper-bar') as HTMLElement | null);
-    if (whisperEl) {
-      if (this.hoveredKeepsake) {
-        whisperEl.style.display = 'none';
-      } else if (
-        w.phase === 'playing' &&
-        w.wave === 1 &&
-        w.openingWhisperTimer > 0 &&
-        w.systemLogs.length === 0
-      ) {
-        whisperEl.style.display = 'flex';
-      }
-    }
-
-    if (!this.hoveredKeepsake) return;
-    const ks = KEEPSAKE_MAP[this.hoveredKeepsake];
-    const intact = this.world.bodyKeepsakes.has(ks.id);
-    const div = document.createElement('div');
-    div.className = 'oak-panel hover-tooltip';
-    div.innerHTML = `
-      <div class="tooltip-head">
-        ${pxImg(ks.icon, 18)}
-        <span>[${ks.slotKey}] ${this.maskText(ks.name)}</span>
-        <span class="tooltip-state ${intact ? 'active' : 'gifted'}">
-          ${intact ? `按 [${ks.slotKey}] 轻触释放` : '已化作红线羁绊'}
-        </span>
-      </div>
-      <div class="tooltip-line"><b>随身轻触 (${ks.activeSkillCd}s)：</b>${this.maskText(ks.activeSkillDesc)}</div>
-      <div class="tooltip-line accent"><b>赠予旅人觉醒：</b>${ks.knotModTitle} ${this.maskText(ks.knotModDesc)}</div>
-      ${ks.memoryNote ? `<div class="tooltip-memory-note">${this.maskText(ks.memoryNote)}</div>` : ''}
-    `;
-    this.root.appendChild(div);
   }
 
   private confirmGiftKeepsake(ksId: KeepsakeId): void {

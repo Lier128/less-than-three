@@ -67,7 +67,7 @@ export function buildDraftPreviewRibbonContent(
     return `
       <div class="draft-preview-detail idle">
         <div class="draft-preview-body">
-          悬停下方信物<b>实时预览感官变化</b>：<b class="love-accent">♥ 知音专精</b> 升阶 +1★ 解锁专属质变；<b class="duo-accent">✦ 跨界赠礼</b> 同样会染上旅人属性并点亮<b>双色织鸣</b>。
+          鼠标悬停信物可<b>预览感官变化</b>：<b class="love-accent">♥ 知音专精</b> 升阶 +1★ 并解锁专属效果；<b class="duo-accent">✦ 跨界赠礼</b> 也会染上旅人属性，凑出<b>双色织鸣</b>。
         </div>
       </div>`;
   }
@@ -114,7 +114,7 @@ function buildHexAugmentCeremonyHtml(world: GameWorld): string {
               `<span class="hex-duo-chip" title="${DUO_RESONANCE_MAP[id].desc}">★ ${DUO_RESONANCE_MAP[id].name}</span>`
           )
           .join('')
-      : `<span class="hex-duo-hint">拼合异色标签（灼烧/彩墨/寒霜/电弧/重击/广域）即可觉醒 6 大双色织鸣</span>`;
+      : `<span class="hex-duo-hint">凑齐两种不同属性（灼烧/彩墨/寒霜/电弧/重击/广域），就能点亮 6 种双色织鸣</span>`;
 
   const cardsHtml = world.draftRelicChoices
     .map((rId, idx) => {
@@ -315,7 +315,7 @@ export function buildModalHtml(
             <div class="awaken-card-top">
               <span class="awaken-card-ident">
                 ${pxImg(k.icon, 16)}
-                <span class="awaken-card-name">[${k.slotKey}] ${mask(world, k.name)}</span>
+                <span class="awaken-card-name">${mask(world, k.name)}</span>
               </span>
               ${badgeHtml}
             </div>
@@ -382,8 +382,8 @@ export function buildModalHtml(
         <span class="workshop-balance">${pxImg('flower', 18)} 持有冬日干花 <b>×${world.driedFlowers}</b></span>
         <span class="workshop-source">${
           bought
-            ? '✓ 本夜补给限额已用完（剩余干花留待下夜织法单卡重随）'
-            : '破晓 +1 · 衔花精英 +1/夜 · 小Boss +2 · 高温救人 +1（每夜限购 1 项补给）'
+            ? '✓ 今晚补给已买过一次（余下的干花留着下夜重随织法）'
+            : '破晓 +1 · 衔花精英 +1/夜 · 守关强敌 +2 · 高温救人 +1（每夜限购 1 项）'
         }</span>
       </div>
       <div class="workshop-two-col">
@@ -476,8 +476,8 @@ export function buildModalHtml(
   if (world.phase === 'finale_p2_knot' && world.finaleP2Sub === 'silence_shutdown') {
     return `
       <div class="oak-panel finale-whisper-bar" id="btn-finale-awaken">
-        <div class="finale-whisper-title">[UNIT-143 关机] 核心读数：0（&lt; 3）—— 自保协议失败……</div>
-        <div class="finale-whisper-sub">“……但我好像，解析出 &lt;3 的意思了。”</div>
+        <div class="finale-whisper-title">[UNIT-143 关机] 核心读数：0（&lt; 3）· 自保协议失效</div>
+        <div class="finale-whisper-sub">“……可我好像，读懂 &lt;3 是什么意思了。”</div>
       </div>`;
   }
 
@@ -544,7 +544,7 @@ export function buildModalHtml(
             ${
               win
                 ? `<b>破晓手记：</b>${buildPersonalMemorySentence(world)}`
-                : `<b>关机残语：</b>[UNIT-143 低电量休眠] 第 ${world.wave} 夜的风雪太冷了……但我把红围巾护在怀里，还没弄丢。<br/><span style="opacity:0.82;">小提示：在篝火把信物留给旅人可立刻回心/获开局暖盾并大幅增强爆发；绕柱/顺风/借火命中怪可触发限时【织绒护盾】。</span>`
+                : `<b>熄灯残语：</b>[UNIT-143 低电量休眠] 第 ${world.wave} 夜的风雪真冷啊，不过红围巾还好好捂在怀里。<br/><span style="opacity:0.86;">小贴士：右键可触发闪电收招破阵；绕柱、顺风或借火命中敌人会撑起显眼的红金【织绒护盾】，能稳稳挡下一次失误。</span>`
             }
           </div>
 

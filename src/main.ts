@@ -1,5 +1,5 @@
 import { sound } from './audio/soundEngine';
-import { createEnemyFromSpec } from './game/enemyBehaviors';
+import { createEnemyFromSpec, spawnMiniBoss } from './game/enemyBehaviors';
 import { GameWorld } from './game/gameWorld';
 import { preloadAllAssets } from './render/assets';
 import { CanvasRenderer } from './render/canvasRenderer';
@@ -230,6 +230,96 @@ async function bootstrap(): Promise<void> {
       };
       world.player = { x: 460, y: 420 };
       world.triggerDash();
+    } else if (preview === 'mirror_duel') {
+      world.startNewRun(false, 'loop_scarf');
+      world.beginWave(4);
+      world.waveTimer = 30;
+      world.enemies = [];
+      world.spawnTelegraphs = [];
+      world.player = { x: 520, y: 375 };
+      world.mousePos = { x: 640, y: 360 };
+      world.yarnShieldTimer = 4.6;
+      world.trail = [
+        { x: 440, y: 320 },
+        { x: 490, y: 295 },
+        { x: 545, y: 315 },
+        { x: 560, y: 365 },
+        { x: 520, y: 375 },
+      ];
+      spawnMiniBoss(world, 'mirror_self');
+      const m = world.enemies.find((e) => e.kind === 'mirror_self');
+      if (m) {
+        m.x = 770;
+        m.y = 355;
+        m.facingAngle = Math.PI;
+        m.mirrorMode = 'loop';
+        m.mirrorScarfTrail = [
+          { x: 840, y: 300 },
+          { x: 820, y: 360 },
+          { x: 770, y: 355 },
+        ];
+      }
+      world.onHudDirty?.();
+    } else if (preview === 'v6_bosses') {
+      world.startNewRun(false, 'taut_fist');
+      world.beginWave(5);
+      world.waveTimer = 99;
+      world.player = { x: 640, y: 390 };
+      world.mousePos = { x: 640, y: 390 };
+      world.yarnShieldTimer = 5.0;
+      world.enemies = [
+        createEnemyFromSpec(951, 'lantern_warden', 320, 220, 1, 1),
+        createEnemyFromSpec(952, 'mirror_self', 640, 215, 4, 1),
+        createEnemyFromSpec(953, 'frost_executioner', 960, 225, 5, 1),
+        createEnemyFromSpec(954, 'fire_eater_yeti', 320, 520, 2, 1),
+        createEnemyFromSpec(955, 'avalanche_warden', 960, 520, 5, 1),
+        createEnemyFromSpec(956, 'frost_bomber', 470, 360, 3, 1),
+        createEnemyFromSpec(957, 'prism_weaver', 810, 360, 4, 1),
+        createEnemyFromSpec(958, 'pendulum_golem', 490, 530, 4, 1),
+        createEnemyFromSpec(959, 'storm_herald', 790, 530, 5, 1),
+      ];
+      for (const foe of world.enemies) {
+        foe.facingAngle = Math.atan2(world.player.y - foe.y, world.player.x - foe.x);
+      }
+      world.openStagePortal();
+      world.onHudDirty?.();
+    } else if (preview === 'finale_p3') {
+      world.startNewRun(true, 'loop_scarf');
+      world.beginWave(world.maxWaves + 1);
+      world.damageFinaleBoss(9999, { bypassArmor: true });
+      world.damageFinaleBoss(9999, { bypassArmor: true });
+      world.yarnShieldTimer = 4.2;
+      world.finaleBoss.action = 'beam_sweep';
+      world.finaleBoss.actionDuration = 1.65;
+      world.finaleBoss.actionTimer = 1.1;
+      world.finaleBoss.beam = {
+        originX: 640,
+        originY: 202,
+        angle: Math.PI * 0.36,
+        startAngle: Math.PI * 0.16,
+        endAngle: Math.PI * 0.84,
+        chargeTimer: 0,
+        maxCharge: 1.1,
+        sweepTimer: 1.1,
+        maxSweep: 1.65,
+        width: 34,
+        hitCooldown: 0,
+      };
+      world.finaleBoss.secondaryBeam = {
+        originX: 640,
+        originY: 202,
+        angle: Math.PI * 0.64,
+        startAngle: Math.PI * 0.84,
+        endAngle: Math.PI * 0.16,
+        chargeTimer: 0,
+        maxCharge: 1.1,
+        sweepTimer: 1.1,
+        maxSweep: 1.65,
+        width: 32,
+        hitCooldown: 0,
+      };
+      world.player = { x: 640, y: 495 };
+      world.onHudDirty?.();
     }
   }
 
@@ -270,15 +360,6 @@ async function bootstrap(): Promise<void> {
     if (e.code === 'Space' || e.code === 'Enter') {
       e.preventDefault();
       if (!e.repeat) world.startDashCharge();
-    } else if (e.code === 'KeyE') {
-      world.triggerLightningClose();
-    } else if (e.code.startsWith('Digit')) {
-      const num = Number(e.code.replace('Digit', ''));
-      if (num >= 1 && num <= 8) {
-        world.useBodyKeepsakeBySlot(num);
-      }
-    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-      world.mouseRightDown = true;
     }
   });
 
@@ -286,8 +367,6 @@ async function bootstrap(): Promise<void> {
     world.keys.delete(e.code);
     if (e.code === 'Space') {
       world.releaseDashCharge();
-    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-      world.mouseRightDown = false;
     }
   });
 

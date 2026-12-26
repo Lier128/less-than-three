@@ -23,10 +23,10 @@ function clearStageAndEnterPortal(world: GameWorld): void {
   world.remainingSpawns = 0;
   world.spawnTelegraphs = [];
   world.hazards.wave1EliteSpawned = true;
-  world.enemies = [];
-  world.update(0.04); // 若有守关小 Boss 会在此帧生成
-  world.enemies = []; // 击杀守关小 Boss
-  world.update(0.04); // 全歼 → 开启破晓传送门！
+  for (let pass = 0; pass < 3 && !world.stagePortal.active; pass++) {
+    world.enemies = [];
+    world.update(0.04); // 触发第1/第2守关小 Boss 或开启破晓传送门
+  }
   expect(world.stagePortal.active).toBe(true);
   // 等待传送门展开并滑入传送门
   for (let i = 0; i < 12; i++) world.update(0.04);
@@ -446,7 +446,7 @@ describe('v4.0 New Monsters (A/B/D/E) & Mini-Bosses (Tailor Spider & Fire-Eater 
     spawnMiniBoss(world, 'fire_eater_yeti');
     const yeti = world.enemies.find((e) => e.kind === 'fire_eater_yeti')!;
     expect(yeti).toBeTruthy();
-    expect(yeti.armorShells).toBe(2);
+    expect(yeti.armorShells).toBe(3);
 
     // 把吞火霜兽拉到火堆旁一起包进圈 -> 反烹破甲 + 虚弱易伤！
     yeti.x = fire.x + 12;
@@ -751,11 +751,13 @@ describe('v4.7 Hex Augment Fixed Cadence, Per-Card Reroll, Bounded Flower Econom
     world.update(0.04);
     expect(world.iceSilkWalls.length).toBe(0);
 
-    // 守门小 Boss 与清怪传送门：即使倒计时归零、小 Boss 存活时绝不开门；全歼清场后开启传送门，滑入方可进入整备！
+    // 守门小 Boss 与清怪传送门：即使倒计时归零、小 Boss 存活时绝不开门；全歼双 Boss 后开启传送门！
     world.remainingSpawns = 0;
     world.spawnTelegraphs = [];
     world.enemies = [];
-    spawnMiniBoss(world, 'tailor_spider');
+    world.update(0.04); // 触发第1守关小 Boss (tailor_spider)
+    world.enemies = [];
+    world.update(0.04); // 触发第2守关小 Boss (mirror_self)
     world.waveTimer = 0.01;
     world.update(0.04);
     expect(world.phase).toBe('playing');
@@ -817,7 +819,7 @@ describe('v5.1 Love Theme Depth, Soulmate Gifting Ceremony, Sensory Signatures &
     for (let i = 0; i < 40; i++) world.update(0.05);
     expect(world.phase).toBe('playing');
     expect(world.wave).toBe(2);
-    expect(world.nightMemoryBanner?.text).toContain('测试 #14');
+    expect(world.nightMemoryBanner?.text).toContain('#14');
   });
 
   it('triggers <3 error foreshadowing on low hearts, carries full-HP gift shield to next night, and fires screen-spanning map starBeam & watch clock pulse', () => {
@@ -978,16 +980,16 @@ describe('v5.1.1 Crash Hardening, Performance Safety & Mouse Hover-to-Stop (Spec
 });
 
 describe('v5.2 Finale P1 Multi-Phase Boss Difficulty, Anti-Cheese, Robot Fine-Motion & Styled VFX (Spec 012)', () => {
-  it('enforces real Finale P1 Boss fight: high HP + armor, no timer skip, no empty-air cheese, Phase 2 enrage at <=55%, and warmth stakes', () => {
+  it('enforces real Finale P1 Boss fight: high HP + armor, no timer skip, no empty-air cheese, 3-phase enrage (66%/32%), and warmth stakes', () => {
     const world = new GameWorld();
     world.startNewRun(false, 'loop_scarf');
     world.beginWave(world.maxWaves + 1);
 
     expect(world.phase).toBe('finale_p1');
-    expect(world.bossMaxHp).toBe(2800);
-    expect(world.bossHp).toBe(2800);
+    expect(world.bossMaxHp).toBe(5800);
+    expect(world.bossHp).toBe(5800);
     expect(world.finaleBoss.phase).toBe(1);
-    expect(world.finaleBoss.armorShells).toBe(3);
+    expect(world.finaleBoss.armorShells).toBe(4);
 
     // 1. 倒计时归零绝不允许逃课跳过终局 Boss！
     world.waveTimer = 0.01;
@@ -1013,7 +1015,7 @@ describe('v5.2 Finale P1 Multi-Phase Boss Difficulty, Anti-Cheese, Robot Fine-Mo
       },
       false
     );
-    expect(world.bossHp).toBe(2800);
+    expect(world.bossHp).toBe(5800);
 
     // 3. 贴近北侧圣像核心投影域（y <= 200）画圈可直伤 Boss 并剥落 1 层永冬冰甲！
     resolveClosedLoop(
@@ -1033,14 +1035,15 @@ describe('v5.2 Finale P1 Multi-Phase Boss Difficulty, Anti-Cheese, Robot Fine-Mo
       },
       false
     );
-    expect(world.bossHp).toBeLessThan(2800);
-    expect(world.finaleBoss.armorShells).toBe(2);
+    expect(world.bossHp).toBeLessThan(5800);
+    expect(world.finaleBoss.armorShells).toBe(3);
 
-    // 4. 压低 Boss 血量至 55% 以下 -> 触发二阶段「极夜永冬暴走」并再生 2 层冰甲 + 发射震地环！
-    world.damageFinaleBoss(1450, { bypassArmor: true });
+    // 4. 压低 Boss 血量至 66% 以下 -> 触发二阶段「冰壳碎裂 · 极夜暴走」并再生 4 层冰甲（单击不跳阶段！）
+    world.damageFinaleBoss(9999, { bypassArmor: true });
     expect(world.finaleBoss.phase).toBe(2);
-    expect(world.finaleBoss.armorShells).toBe(2);
+    expect(world.finaleBoss.armorShells).toBe(4);
     expect(world.finaleBoss.enrageBannerTimer).toBeGreaterThan(2.0);
+    expect(world.bossHp).toBeGreaterThan(world.bossMaxHp * 0.6);
 
     // 5. 二阶段循环推进可触发零度扫射射线蓄力与横扫！
     world.finaleBoss.action = 'idle';
@@ -1074,7 +1077,12 @@ describe('v5.2 Finale P1 Multi-Phase Boss Difficulty, Anti-Cheese, Robot Fine-Mo
     expect(world.hearts).toBe(2);
     expect(world.herWarmth).toBe(34);
 
-    // 7. 彻底击破 Boss（bossHp <= 0）后正确推进至 finale_p2_knot！
+    // 7. 压入三阶段（<= 32%）后触发终幕双射线与再生 3 层冰甲，击破三阶段才推进至 finale_p2_knot！
+    world.damageFinaleBoss(9999, { bypassArmor: true });
+    expect(world.finaleBoss.phase).toBe(3);
+    expect(world.finaleBoss.armorShells).toBe(3);
+    expect(world.bossHp).toBeGreaterThan(0);
+
     world.damageFinaleBoss(9999, { bypassArmor: true });
     expect(world.bossHp).toBe(0);
     world.update(0.05);
@@ -1243,21 +1251,21 @@ describe('v5.4 Weave Arts Naming, 6 Bipartite Duo Resonances & Soulmate vs Cross
     world.update(0.05);
     expect(world.projectiles.some((p) => p.paintApply === true)).toBe(true);
 
-    // 2. 跨界染色：雪夜柴犬持有【白羽钢笔】 -> 按 [E] 瞬发 250px 聚怪牵引，且钢笔冷却随星级缩短（1★ 3.2s -> 3★ 2.3s）
+    // 2. 跨界染色：雪夜柴犬持有【白羽钢笔】 -> 右键雷切瞬发 250px 聚怪牵引，且冷却随星级缩短（1★ 3.0s -> 3★ 2.2s）
     const wPen = new GameWorld();
     wPen.startNewRun(false, 'taut_fist');
     wPen.giftKeepsakeToCompanion('shiba', 'pen');
     const foe = createEnemyFromSpec(1202, 'slime', wPen.player.x + 150, wPen.player.y, 1, 1);
     wPen.enemies = [foe];
     expect(castLightningSpecial(wPen)).toBe(true);
-    expect(wPen.activeCds.pen).toBeCloseTo(3.2, 2);
+    expect(wPen.activeCds.pen).toBeCloseTo(3.0, 2);
     expect(foe.vx).toBeLessThan(0); // 被拉向左侧玩家！
 
     const shibaKnot = wPen.knots.find((k) => k.companionId === 'shiba')!;
     shibaKnot.stars = 3;
     wPen.activeCds.pen = 0;
     expect(castLightningSpecial(wPen)).toBe(true);
-    expect(wPen.activeCds.pen).toBeCloseTo(2.3, 2);
+    expect(wPen.activeCds.pen).toBeCloseTo(2.2, 2);
 
     // 3. 知音专精：守林人 + 白羽钢笔 -> 按 [E] 张开 3.5s 金丝免剪护体；日记本线长随星级成长 (+120 -> +190px)
     const wSoul = new GameWorld();
@@ -1287,10 +1295,13 @@ describe('v5.7 Kill-All-Enemies Portal Progression, Boss Poise, Duel Stances, De
     expect(world.phase).toBe('playing');
     expect(world.stagePortal.active).toBe(false);
 
-    // 清空所有预算、预警与在场怪（含分裂出的小雪球）→ 立即开启安全距离传送门！
+    // 清空所有预算、预警、在场怪与第 1 夜提灯狱卒 Boss → 立即开启安全距离传送门！
     world.remainingSpawns = 0;
     world.spawnTelegraphs = [];
     world.hazards.wave1EliteSpawned = true;
+    world.enemies = [];
+    world.update(0.04); // 触发第 1 夜提灯狱卒降临
+    expect(world.enemies.some((e) => e.kind === 'lantern_warden')).toBe(true);
     world.enemies = [];
     world.update(0.04);
 
@@ -1435,7 +1446,7 @@ describe('v5.7 Kill-All-Enemies Portal Progression, Boss Poise, Duel Stances, De
     world.beginWave(world.maxWaves + 1);
     expect(world.phase).toBe('finale_p1');
     const startHp = world.bossHp;
-    expect(world.finaleBoss.armorShells).toBe(3);
+    expect(world.finaleBoss.armorShells).toBe(4);
 
     // 触发巨拳砸地嵌冰动作并推进过 1.0s 预警落地
     world.finaleBoss.action = 'idle';
@@ -1459,7 +1470,7 @@ describe('v5.7 Kill-All-Enemies Portal Progression, Boss Poise, Duel Stances, De
     world.hitEmbeddedFinaleHand(hand, 60, 260);
     expect(hand.shattered).toBe(true);
     expect(world.bossHp).toBeLessThan(startHp - 180);
-    expect(world.finaleBoss.armorShells).toBe(2);
+    expect(world.finaleBoss.armorShells).toBe(3);
   });
 });
 
@@ -1843,5 +1854,201 @@ describe('v5.8 All-Weapon Counterplay (Loop Scarf / Shuttle Needle / Taut Fist) 
     ];
     recallShuttleNeedles(world, false);
     expect(husk2.stunTimer ?? 0).toBeGreaterThanOrEqual(2.4);
+  });
+});
+
+describe('v6.0 Combat Overhaul, Mirror Self Boss, Silent-Damage Fixes, RMB Lightning & 3-Phase Finale (Spec 019)', () => {
+  it('removes 1-8 active skills and RMB slow-mo, rebinds RMB to weapon lightning skill, and grants +12% CD haste for Watch', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+
+    // 1. 1~8 信物主动技已彻底停用
+    expect(world.useBodyKeepsakeActive('lantern')).toBe(false);
+    expect(world.useBodyKeepsakeActive('musicbox')).toBe(false);
+
+    // 2. 右键不再触发时间慢放（mouseRightDown=true 时仍按 1.0x 时间推进）
+    world.mouseRightDown = true;
+    const t0 = world.waveElapsed;
+    world.update(0.05);
+    expect(world.waveElapsed - t0).toBeCloseTo(0.05, 3);
+
+    // 3. 织环右键直接触发闪电封口（原 E 技能），直接结算圈内目标并进入冷却
+    const targetSlime = createEnemyFromSpec(6099, 'slime', 640, 340, 1, 1);
+    world.enemies = [targetSlime];
+    world.trail = [
+      { x: 520, y: 280 },
+      { x: 640, y: 260 },
+      { x: 740, y: 340 },
+      { x: 660, y: 420 },
+      { x: 560, y: 400 },
+    ];
+    world.player = { x: 560, y: 400 };
+    world.activeCds.pen = 0;
+    world.handleSecondaryMouseDown();
+    expect(world.activeCds.pen).toBeGreaterThan(4.0);
+    expect(targetSlime.hp).toBeLessThan(targetSlime.maxHp);
+    expect(world.shockwaves.length).toBeGreaterThan(0);
+
+    // 4. 随身保留【金色怀表】时冷却恢复速率为 1.12x；赠出后回到 1.0x
+    const cdBefore = world.activeCds.pen;
+    world.update(0.05);
+    const deltaWithWatch = cdBefore - world.activeCds.pen;
+    expect(deltaWithWatch).toBeCloseTo(0.05 * 1.12, 3);
+
+    world.giftKeepsakeToCompanion('sculptor', 'watch');
+    const cdBefore2 = world.activeCds.pen;
+    world.update(0.05);
+    const deltaNoWatch = cdBefore2 - world.activeCds.pen;
+    expect(deltaNoWatch).toBeCloseTo(0.05, 3);
+  });
+
+  it('fixes silent-damage bugs: ghostSpeedTimer never grants invuln; Eel emerge, Warden suction, Pendulum bell, Bomber blast & Prism beam all damage player; Yarn Shield blocks cleanly', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'taut_fist');
+    world.hearts = 4;
+    world.maxHearts = 4;
+    world.invulnTimer = 0;
+    world.yarnShieldTimer = 0;
+    world.ghostSpeedTimer = 2.0; // 过去会静默免伤，现在必须照常掉血！
+
+    // 1. 幽灵极速下挨冰锥子弹必须扣血
+    world.player = { x: 640, y: 360 };
+    world.enemies = [];
+    world.enemyProjectiles = [
+      { x: 642, y: 360, vx: -50, vy: 0, radius: 10, color: '#90e0ef', life: 2 },
+    ];
+    world.update(0.03);
+    expect(world.hearts).toBe(3);
+
+    // 2. 报时铜傀敲钟波纹在预警结束瞬间必须真实扣血
+    world.invulnTimer = 0;
+    world.ghostSpeedTimer = 2.0;
+    const golem = createEnemyFromSpec(6101, 'pendulum_golem', 640, 360, 1, 1);
+    golem.bellTelegraph = 0.02;
+    golem.skillTimer = 5;
+    world.enemies = [golem];
+    world.player = { x: 740, y: 360 }; // 在 155px 钟波内
+    world.update(0.04);
+    expect(world.hearts).toBe(2);
+
+    // 3. 霜燃爆弹兵引信倒计时归零爆炸必须真实扣血
+    world.invulnTimer = 0;
+    const bomber = createEnemyFromSpec(6102, 'frost_bomber', 640, 360, 1, 1);
+    bomber.bomberFuseTimer = 0.02;
+    bomber.bomberFuseMax = 0.9;
+    world.enemies = [bomber];
+    world.player = { x: 710, y: 360 }; // 在 135px 爆炸范围内
+    world.update(0.04);
+    expect(world.hearts).toBe(1);
+
+    // 4. 织绒护盾存在时：完整挡下 1 次伤害且清零护盾，不掉红心！
+    world.invulnTimer = 0;
+    world.yarnShieldTimer = 4.5;
+    world.damagePlayerHeart();
+    expect(world.hearts).toBe(1);
+    expect(world.yarnShieldTimer).toBe(0);
+    expect(world.popups.some((p) => p.label.includes('织绒护盾抵挡'))).toBe(true);
+  });
+
+  it('spawns dual bosses on Night 4 (Tailor Spider + Mirror Self) and Night 5 (Avalanche Warden + Frost Executioner) and enforces 3-weapon counterplay against Mirror Self and Frost Executioner', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'taut_fist');
+    world.beginWave(4);
+    expect(world.stage.miniBossKind).toBe('tailor_spider');
+    expect(world.stage.secondMiniBossKind).toBe('mirror_self');
+
+    // 1. 触发双 Boss 依次降临：第 1 只清空后生成镜像自我，必须两只全清才开传送门！
+    world.remainingSpawns = 0;
+    world.spawnTelegraphs = [];
+    world.enemies = [];
+    world.update(0.04);
+    expect(world.enemies.some((e) => e.kind === 'tailor_spider')).toBe(true);
+    expect(world.stagePortal.active).toBe(false);
+
+    world.enemies = [];
+    world.update(0.04);
+    const mirror = world.enemies.find((e) => e.kind === 'mirror_self')!;
+    expect(mirror).toBeTruthy();
+    expect(world.stagePortal.active).toBe(false);
+
+    // 2. 镜像自我【织环态】留下蓝色围巾线：用重拳挥断蓝线 -> 立刻触发镜像破防硬直并碎 2 甲！
+    mirror.x = 680;
+    mirror.y = 360;
+    mirror.armorShells = 3;
+    mirror.mirrorMode = 'loop';
+    mirror.mirrorScarfTrail = [
+      { x: 640, y: 340 },
+      { x: 640, y: 380 },
+    ];
+    world.player = { x: 590, y: 360 };
+    world.mousePos = { x: 690, y: 360 };
+    resolveTautFistHeavySlam(world, 1.0, false);
+    expect(mirror.duelStance).toBe('staggered');
+    expect(mirror.armorShells).toBeLessThanOrEqual(1);
+
+    // 清掉镜像后才真正开启传送门！（先走完破防顿帧）
+    world.enemies = [];
+    world.hitstopTimer = 0;
+    world.update(0.04);
+    expect(world.stagePortal.active).toBe(true);
+
+    // 3. 第 5 夜霜镰行刑官：投出可弹反回旋霜镰，快拳弹反飞回砸中行刑官破防！
+    world.beginWave(5);
+    expect(world.stage.secondMiniBossKind).toBe('frost_executioner');
+    spawnMiniBoss(world, 'frost_executioner');
+    const exec = world.enemies.find((e) => e.kind === 'frost_executioner')!;
+    expect(exec).toBeTruthy();
+    exec.x = 700;
+    exec.y = 360;
+    exec.armorShells = 4;
+    world.player = { x: 520, y: 360 };
+    world.mousePos = { x: 700, y: 360 };
+    world.enemyProjectiles = [
+      {
+        x: 565,
+        y: 360,
+        vx: -250,
+        vy: 0,
+        radius: 17,
+        color: '#90e0ef',
+        life: 3,
+        fromBoss: true,
+        deflectable: true,
+        ownerId: exec.id,
+        deflectDamage: 300,
+        deflectLabel: '反镰断枷！',
+        visualKind: 'scythe',
+        boomerangReturnToId: exec.id,
+      },
+    ];
+    resolveTautFistJab(world);
+    expect(world.enemyProjectiles[0].reflected).toBe(true);
+    world.hitstopTimer = 0;
+    for (let i = 0; i < 15; i++) world.update(0.03);
+    expect(exec.duelStance).toBe('staggered');
+    expect(exec.armorShells).toBeLessThanOrEqual(2);
+  });
+
+  it('runs Finale Boss Phase 3 dual counter-sweeping beams and twin deflectable orbs', () => {
+    const world = new GameWorld();
+    world.startNewRun(true, 'loop_scarf');
+    world.beginWave(world.maxWaves + 1);
+    expect(world.bossMaxHp).toBe(4400);
+
+    // 依次压入 P2 -> P3
+    world.damageFinaleBoss(9999, { bypassArmor: true });
+    expect(world.finaleBoss.phase).toBe(2);
+    world.damageFinaleBoss(9999, { bypassArmor: true });
+    expect(world.finaleBoss.phase).toBe(3);
+
+    // P3 第 1 招（index 0）直接激活双反向扫射极寒射线！
+    world.finaleBoss.action = 'idle';
+    world.finaleBoss.actionTimer = 0.01;
+    world.finaleBoss.patternIndex = 0;
+    world.hitstopTimer = 0;
+    updateFinalePhase1Boss(world, 0.04);
+    expect(world.finaleBoss.action).toBe('beam_charge');
+    expect(world.finaleBoss.beam).not.toBeNull();
+    expect(world.finaleBoss.secondaryBeam).not.toBeNull();
   });
 });
