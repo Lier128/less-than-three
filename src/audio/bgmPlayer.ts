@@ -75,8 +75,10 @@ export class BgmPlayer {
   private activeDeck: ActiveDeck | null = null;
   private fadingDecks: Array<{ deck: ActiveDeck; stopTimer: number }> = [];
   private bufferCache = new Map<PlayableMusicCueId, AudioBuffer>();
+  private readonly maxCachedBuffers = 4;
   private inFlight = new Map<PlayableMusicCueId, Promise<AudioBuffer | null>>();
   private failedCues = new Set<PlayableMusicCueId>();
+  private prefetchTimer: number | null = null;
 
   private currentState: ResolvedMusicState = {
     cue: 'title',
@@ -306,18 +308,53 @@ export class BgmPlayer {
     });
   }
 
-  private prefetchNeighbors(cue: PlayableMusicCueId): void {
-    const nextCues = getPrefetchCueIds(cue);
-    for (const cid of nextCues) {
-      if (!this.bufferCache.has(cid) && !this.inFlight.has(cid) && !this.failedCues.has(cid)) {
-        void this.loadBuffer(cid);
+  private touchCachedBuffer(cue: PlayableMusicCueId, buf: AudioBuffer): void {
+    this.bufferCache.delete(cue);
+    this.bufferCache.set(cue, buf);
+    // 严格封顶已解码 PCM AudioBuffer 数量，避免长局多场景切换累积 260MB+ 内存引发闪退或 GC 卡顿
+    if (this.bufferCache.size > this.maxCachedBuffers) {
+      const protectedCues = new Set<PlayableMusicCueId>([cue]);
+      if (this.activeDeck) protectedCues.add(this.activeDeck.cue);
+      for (const f of this.fadingDecks) protectedCues.add(f.deck.cue);
+      for (const oldest of Array.from(this.bufferCache.keys())) {
+        if (this.bufferCache.size <= this.maxCachedBuffers) break;
+        if (!protectedCues.has(oldest)) {
+          this.bufferCache.delete(oldest);
+        }
       }
     }
   }
 
+  private prefetchNeighbors(cue: PlayableMusicCueId): void {
+    if (typeof window === 'undefined') return;
+    if (this.prefetchTimer !== null) {
+      window.clearTimeout(this.prefetchTimer);
+      this.prefetchTimer = null;
+    }
+    const nextCues = getPrefetchCueIds(cue);
+    const primaryNext = nextCues.find(
+      (cid) => !this.bufferCache.has(cid) && !this.inFlight.has(cid) && !this.failedCues.has(cid)
+    );
+    if (!primaryNext) return;
+    // 错峰延迟 2.4s 仅预热最可能的 1 首邻轨，杜绝切场景瞬间并发解码 3 首 MP3 导致 90ms+ 掉帧卡顿！
+    const tokenAtSchedule = this.transitionToken;
+    this.prefetchTimer = window.setTimeout(() => {
+      this.prefetchTimer = null;
+      if (tokenAtSchedule !== this.transitionToken) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!this.bufferCache.has(primaryNext) && !this.inFlight.has(primaryNext)) {
+        void this.loadBuffer(primaryNext);
+      }
+    }, 2400);
+  }
+
   private async loadBuffer(cue: PlayableMusicCueId): Promise<AudioBuffer | null> {
     if (!this.ctx || typeof fetch === 'undefined') return null;
-    if (this.bufferCache.has(cue)) return this.bufferCache.get(cue)!;
+    const hit = this.bufferCache.get(cue);
+    if (hit) {
+      this.touchCachedBuffer(cue, hit);
+      return hit;
+    }
     if (this.failedCues.has(cue)) return null;
 
     const existing = this.inFlight.get(cue);
@@ -334,7 +371,7 @@ export class BgmPlayer {
         }
         const arr = await res.arrayBuffer();
         const decoded = await ctxRef.decodeAudioData(arr);
-        this.bufferCache.set(cue, decoded);
+        this.touchCachedBuffer(cue, decoded);
         return decoded;
       } catch {
         this.failedCues.add(cue);
@@ -524,6 +561,10 @@ export class BgmPlayer {
 
   public dispose(): void {
     this.stopFallbackSynth();
+    if (this.prefetchTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.prefetchTimer);
+      this.prefetchTimer = null;
+    }
     if (this.ambientSource) {
       try {
         this.ambientSource.stop();

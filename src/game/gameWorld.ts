@@ -145,6 +145,7 @@ import {
 } from './playerSkills';
 import {
   fireShuttleNeedle,
+  getMaxShuttlePins,
   recallShuttleNeedles,
   resolveTautFistHeavySlam,
   resolveTautFistJab,
@@ -467,8 +468,11 @@ export class GameWorld {
   public companionBarkCd = 0;
 
   public mousePos: Vec2 = { x: 640, y: 240 };
+  public primaryMouseDown = false;
   public mouseRightDown = false;
   public isConfirmHeld = false;
+  private primaryBufferTimer = 0;
+  private dashBufferTimer = 0;
   public keys: Set<string> = new Set();
   public nextEntityId = 1;
   private spawnAccum = 0;
@@ -1953,31 +1957,47 @@ export class GameWorld {
     if (this.phase !== 'playing' && this.phase !== 'finale_p1') return;
     if (this.playerFrozenStatue) return;
 
+    this.primaryMouseDown = true;
+
     if (this.weapon === 'loop_scarf') {
       const res = triggerLoopWeaveSlide(this);
-      if (res && this.wave === 1) this.hasDashedInWave1 = true;
+      if (res) {
+        this.primaryBufferTimer = 0;
+        if (this.wave === 1) this.hasDashedInWave1 = true;
+      } else {
+        // 织步冷却尾声 0.12s 输入缓冲，避免急战时轻微早按被吞
+        this.primaryBufferTimer = 0.12;
+      }
       return;
     }
 
     if (this.weapon === 'taut_fist') {
       if (this.fistAttackCd <= 0) {
+        this.primaryBufferTimer = 0;
         this.isChargingFist = true;
         this.fistChargeTime = 0;
         this.fistChargeFullNotified = false;
         this.fistSweetSpotTimer = 0;
         this.updateFistAimDirection();
+      } else {
+        // 冷却中按下左键：记录 0.14s 快拳缓冲；若持续按住，冷却归零瞬间自动衔接拉弦蓄力！
+        this.primaryBufferTimer = 0.14;
       }
       return;
     }
     if (this.weapon === 'shuttle_needle') {
       if (this.needleFireCd <= 0) {
+        this.primaryBufferTimer = 0;
         this.needleFireCd = 0.16;
         fireShuttleNeedle(this);
+      } else {
+        this.primaryBufferTimer = 0.14;
       }
     }
   }
 
   public handlePrimaryMouseUp(): void {
+    this.primaryMouseDown = false;
     this.isConfirmHeld = false;
     if (this.weapon === 'taut_fist' && this.isChargingFist) {
       const held = this.fistChargeTime;
@@ -1987,6 +2007,7 @@ export class GameWorld {
       this.fistChargeTime = 0;
       this.fistChargeFullNotified = false;
       this.fistSweetSpotTimer = 0;
+      this.primaryBufferTimer = 0;
 
       if (
         (this.phase === 'playing' || this.phase === 'finale_p1') &&
@@ -2147,7 +2168,12 @@ export class GameWorld {
       return;
     }
     if (this.phase !== 'playing' && this.phase !== 'finale_p1') return;
-    if (this.playerFrozenStatue || this.dashCd > 0 || this.chargeDashTimer > 0) return;
+    if (this.playerFrozenStatue) return;
+    if (this.dashCd > 0 || this.chargeDashTimer > 0) {
+      // 轻跃冷却尾声 0.12s 输入缓冲，避免连闪手感发涩
+      if (!this.isChargeDashUnlocked) this.dashBufferTimer = 0.12;
+      return;
+    }
 
     if (!this.isChargeDashUnlocked) {
       this.triggerDash();
@@ -2174,6 +2200,9 @@ export class GameWorld {
   }
 
   public cancelDashCharge(): void {
+    this.primaryMouseDown = false;
+    this.primaryBufferTimer = 0;
+    this.dashBufferTimer = 0;
     this.isConfirmHeld = false;
     this.isChargingFist = false;
     this.fistChargeTime = 0;
@@ -2362,6 +2391,47 @@ export class GameWorld {
       this.fistPunchAnimTimer = Math.max(0, this.fistPunchAnimTimer - safeRawDt);
     }
     if (this.needleFireCd > 0) this.needleFireCd = Math.max(0, this.needleFireCd - safeRawDt);
+    if (this.primaryBufferTimer > 0) {
+      this.primaryBufferTimer = Math.max(0, this.primaryBufferTimer - safeRawDt);
+    }
+    if (this.dashBufferTimer > 0) {
+      this.dashBufferTimer = Math.max(0, this.dashBufferTimer - safeRawDt);
+    }
+
+    // 动作输入缓冲与长按无缝衔接（消除三武器在冷却尾声与顿帧后按了没反应/吞蓄力的发涩体感）
+    if ((this.phase === 'playing' || this.phase === 'finale_p1') && !this.playerFrozenStatue) {
+      if (this.weapon === 'taut_fist' && this.fistAttackCd <= 0 && !this.isChargingFist) {
+        if (this.primaryMouseDown) {
+          this.primaryBufferTimer = 0;
+          this.isChargingFist = true;
+          this.fistChargeTime = 0;
+          this.fistChargeFullNotified = false;
+          this.fistSweetSpotTimer = 0;
+          this.updateFistAimDirection();
+        } else if (this.primaryBufferTimer > 0) {
+          this.primaryBufferTimer = 0;
+          this.fistAttackCd = 0.25;
+          resolveTautFistJab(this);
+        }
+      } else if (this.weapon === 'shuttle_needle' && this.needleFireCd <= 0) {
+        if (this.primaryBufferTimer > 0) {
+          this.primaryBufferTimer = 0;
+          this.needleFireCd = 0.16;
+          fireShuttleNeedle(this);
+        } else if (
+          this.primaryMouseDown &&
+          this.tetheredNeedles.length < getMaxShuttlePins(this)
+        ) {
+          this.needleFireCd = 0.16;
+          fireShuttleNeedle(this);
+        }
+      } else if (this.weapon === 'loop_scarf' && this.primaryBufferTimer > 0 && this.weaveSlideCd <= 0) {
+        this.primaryBufferTimer = 0;
+        const res = triggerLoopWeaveSlide(this);
+        if (res && this.wave === 1) this.hasDashedInWave1 = true;
+      }
+    }
+
     if (this.isChargingFist) {
       if (
         this.weapon !== 'taut_fist' ||
@@ -2412,6 +2482,16 @@ export class GameWorld {
       }
     }
     if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - safeRawDt * cdRate);
+    if (
+      this.dashBufferTimer > 0 &&
+      this.dashCd <= 0 &&
+      this.chargeDashTimer <= 0 &&
+      !this.playerFrozenStatue &&
+      (this.phase === 'playing' || this.phase === 'finale_p1')
+    ) {
+      this.dashBufferTimer = 0;
+      this.triggerDash();
+    }
     if (this.isChargingDash) {
       if (!this.isChargeDashUnlocked || this.playerFrozenStatue || this.dashCd > 0) this.cancelDashCharge();
       else {

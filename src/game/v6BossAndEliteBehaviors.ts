@@ -1,5 +1,5 @@
 import { sound } from '../audio/soundEngine';
-import { getStageBounds } from '../data/stages';
+import { getStageBounds, resolvePillarCollisions } from '../data/stages';
 import { dist, distToSegment, normalizeAngleDiff, pointInPolygon } from '../math/loopGeometry';
 import { spawnImpactLines, spawnStyledParticles } from '../render/vfxRenderer';
 import { Enemy, EnemyKind, Vec2 } from '../types';
@@ -63,7 +63,12 @@ export function getV6EnemyBaseSpec(kind: EnemyKind): {
 }
 
 function canDamagePlayerNow(host: V5EnemyHost): boolean {
-  return host.invulnTimer <= 0 && host.dashTimer <= 0 && host.chargeDashTimer <= 0;
+  return (
+    host.invulnTimer <= 0 &&
+    host.dashTimer <= 0 &&
+    host.chargeDashTimer <= 0 &&
+    host.weaveSlideDashTimer <= 0
+  );
 }
 
 export function updateV6EnemyAI(
@@ -108,8 +113,9 @@ export function updateV6EnemyAI(
         if (canDamagePlayerNow(host) && dist(host.player, e) < blastR) {
           host.damagePlayerHeart();
         }
-        // 同时波及附近怪物，鼓励玩家重拳打飞/扯线拉进怪群引爆！
-        for (const near of host.enemies) {
+        // 同时波及附近怪物，鼓励玩家重拳打飞/扯线拉进怪群引爆！（使用快照防分裂雪球同帧污染迭代）
+        const nearSnap = host.enemies.slice();
+        for (const near of nearSnap) {
           if (near.id !== e.id && near.hp > 0 && dist(near, e) < blastR + 12) {
             applyDamageToEnemy(host, near, 78, { armorPierce: 1, tag: 'burn' });
           }
@@ -577,9 +583,16 @@ export function updateV6EnemyAI(
       if (e.bellTelegraph <= 0) {
         e.duelStance = 'none';
         e.duelStanceTimer = 0;
-        if (d < 340 && host.dashTimer <= 0 && host.chargeDashTimer <= 0) {
-          host.player.x += ((e.x - host.player.x) / d) * Math.min(95, d * 0.45);
-          host.player.y += ((e.y - host.player.y) / d) * Math.min(95, d * 0.45);
+        if (d < 340 && host.dashTimer <= 0 && host.chargeDashTimer <= 0 && host.weaveSlideDashTimer <= 0) {
+          host.player.x = Math.max(
+            b.minX,
+            Math.min(b.maxX, host.player.x + ((e.x - host.player.x) / d) * Math.min(95, d * 0.45))
+          );
+          host.player.y = Math.max(
+            b.minY,
+            Math.min(b.maxY, host.player.y + ((e.y - host.player.y) / d) * Math.min(95, d * 0.45))
+          );
+          resolvePillarCollisions(host.player, 15, host.stage);
         }
         sound.playChargeImpact();
         host.shakeMag = Math.max(host.shakeMag, 8.5);

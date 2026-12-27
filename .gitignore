@@ -24,3 +24,7 @@ Thumbs.db
 .worktrees/
 *.log
 npm-debug.log*
+
+# Large local demo videos and packaged submission archives
+*.mp4
+*.zip

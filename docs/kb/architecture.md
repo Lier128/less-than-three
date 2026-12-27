@@ -69,7 +69,7 @@
 4. **双层输出**：Canvas 每帧重绘舞台与特效；DOM HUD 采用事件驱动 `onHudDirty` 全量渲染 + `0.15s` 轻量 `tickClockOnly()` 局部刷新数值；音频通过 `syncAudioSense()` 实时联动 `[3] 发条八音盒` 状态与伙伴数量。
 
 ## 常用已验证命令（均于本仓库实测通过）
-- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 4/4 + `perfGuard.test.ts` 6/6 + `musicDirector.test.ts` 8/8 + `gameWorld.test.ts` 52/52 + `stageEcology.test.ts` 7/7 + `titleScreen.test.ts` 5/5 + `defeatScreen.test.ts` 5/5 + `testAndPause.test.ts` 5/5，合计 92/92 通过）
+- 单元测试：`npm test`（`vitest run`，`loopGeometry.test.ts` 4/4 + `perfGuard.test.ts` 6/6 + `musicDirector.test.ts` 8/8 + `gameWorld.test.ts` 53/53 + `stageEcology.test.ts` 7/7 + `titleScreen.test.ts` 5/5 + `defeatScreen.test.ts` 5/5 + `testAndPause.test.ts` 5/5，合计 93/93 通过）
 - 类型检查与生产构建：`npm run build`（`tsc && vite build`，产出 `dist/`）
 - 本地开发预览：`npm run dev`（`vite --port 5173`，多 worktree 可用 `npx vite --port 5174`）与生产构建预览 `npm run preview`
 - Windows 单文件 Demo 打包与冒烟测试：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_demo_exe.ps1`（需先执行 `npm run build`）

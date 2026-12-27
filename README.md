@@ -12,8 +12,8 @@
 | 在线试玩 | [https://lier128.github.io/less-than-three/](https://lier128.github.io/less-than-three/)（免安装，桌面浏览器直开） |
 | 离线 Demo | [`submission/LessThanThree-Demo-Win.exe`](./submission/LessThanThree-Demo-Win.exe)（Windows 免安装单文件，约 33.2 MB） |
 | 账号与网络 | 无需注册或登录，无后端依赖，离线可玩 |
-| 画面与架构 | `1280×720` 逻辑画布（自适应缩放），零外部游戏引擎依赖（主 JS 构建包 `192.5 kB gzip`） |
-| 自动化测试 | **8 组测试套件 / 92 项单元测试**（含渲染性能防回退静态门禁）全部通过 |
+| 画面与架构 | `1280×720` 逻辑画布（自适应缩放），零外部游戏引擎依赖（主 JS 构建包 `193.6 kB gzip`） |
+| 自动化测试 | **8 组测试套件 / 93 项单元测试**（含渲染性能防回退静态门禁）全部通过 |
 
 ---
 
@@ -126,7 +126,7 @@ npm run dev
 > 提示：以下多行命令同时兼容 **Windows PowerShell 5.1**、CMD、macOS 与 Linux 终端（PowerShell 5.1 不支持 `&&` 串联，建议逐行执行）。
 
 ```bash
-# 运行全部 8 组测试套件 / 92 项单元测试（含性能防回退静态门禁）
+# 运行全部 8 组测试套件 / 93 项单元测试（含性能防回退静态门禁）
 npm test
 
 # TypeScript 严格类型检查 + Vite 生产构建（输出至 dist/）

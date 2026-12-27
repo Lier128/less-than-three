@@ -96,7 +96,7 @@ namespace LessThanThreeLauncher
                     ProcessStartInfo psi = new ProcessStartInfo();
                     psi.FileName = browserPath;
                     psi.Arguments = string.Format(
-                        "--app=\"{0}\" --window-size=1296,760 --no-first-run --no-default-browser-check --user-data-dir=\"{1}\"",
+                        "--app=\"{0}\" --window-size=1296,760 --no-first-run --no-default-browser-check --disable-background-timer-throttling --user-data-dir=\"{1}\"",
                         baseUrl,
                         profileDir
                     );
@@ -196,7 +196,7 @@ namespace LessThanThreeLauncher
             {
                 try
                 {
-                    client.ReceiveTimeout = 5000;
+                    client.ReceiveTimeout = 2500;
                     client.SendTimeout = 10000;
                     using (NetworkStream stream = client.GetStream())
                     {
@@ -271,12 +271,13 @@ namespace LessThanThreeLauncher
                             if (TryParseRange(rangeHeader.Substring("bytes=".Length), data.Length, out start, out end))
                             {
                                 int len = end - start + 1;
-                                WriteResponse(stream, "206 Partial Content", contentType, data, start, len, data.Length, method == "HEAD", true);
+                                WriteResponse(stream, "206 Partial Content", contentType, data, start, len, data.Length, method == "HEAD", true, true);
                                 return;
                             }
                         }
 
-                        WriteResponse(stream, "200 OK", contentType, data, 0, data.Length, data.Length, method == "HEAD", false);
+                        bool allowCache = path.StartsWith("/assets/", StringComparison.OrdinalIgnoreCase);
+                        WriteResponse(stream, "200 OK", contentType, data, 0, data.Length, data.Length, method == "HEAD", false, allowCache);
                     }
                 }
                 catch
@@ -381,7 +382,8 @@ namespace LessThanThreeLauncher
             int length,
             int totalLength,
             bool headOnly,
-            bool isPartial
+            bool isPartial,
+            bool allowCache = false
         )
         {
             StringBuilder sb = new StringBuilder();
@@ -393,7 +395,7 @@ namespace LessThanThreeLauncher
             {
                 sb.AppendFormat("Content-Range: bytes {0}-{1}/{2}\r\n", offset, offset + length - 1, totalLength);
             }
-            sb.Append("Cache-Control: no-cache\r\n");
+            sb.Append(allowCache ? "Cache-Control: public, max-age=3600\r\n" : "Cache-Control: no-cache\r\n");
             sb.Append("Connection: close\r\n\r\n");
 
             byte[] headerBytes = Encoding.ASCII.GetBytes(sb.ToString());

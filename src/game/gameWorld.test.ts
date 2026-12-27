@@ -2568,4 +2568,67 @@ describe('Spec 024: Shuttle Balance (Speed & Tether Length), Crash Hardening & P
     expect(world.defeatInputLockTimer).toBeCloseTo(0.45, 2);
     expect(world.defeatFadeInTimer).toBeCloseTo(0.42, 2);
   });
+
+  it('buffers rapid primary/dash inputs and auto-chains hold-to-charge / hold-to-fire across all 3 weapons', () => {
+    // 1. 绷弦红拳：在快拳后摇冷却内按住左键 -> 冷却归零自动无缝进入拉弦蓄力；冷却尾声轻点抬手 -> 自动补出快拳
+    const fistWorld = new GameWorld();
+    fistWorld.startTestRun({ stageId: 'village', godMode: true, weapon: 'taut_fist' });
+    fistWorld.enemies = [];
+    fistWorld.handlePrimaryMouseDown();
+    fistWorld.update(0.05);
+    fistWorld.handlePrimaryMouseUp();
+    expect(fistWorld.fistAttackCd).toBeGreaterThan(0.15);
+
+    fistWorld.handlePrimaryMouseDown(); // 冷却期间立即按住左键准备下一记蓄力重拳
+    for (let i = 0; i < 10; i++) fistWorld.update(0.03);
+    expect(fistWorld.isChargingFist).toBe(true);
+    fistWorld.handlePrimaryMouseUp();
+    expect(fistWorld.fistAttackCd).toBeGreaterThan(0.1);
+
+    // 冷却只剩 0.08s 时快速轻点抬手 -> 冷却结束当帧自动补出快拳
+    fistWorld.fistAttackCd = 0.08;
+    fistWorld.meleeArcs = [];
+    fistWorld.handlePrimaryMouseDown();
+    fistWorld.handlePrimaryMouseUp();
+    fistWorld.update(0.05);
+    expect(fistWorld.meleeArcs.length).toBe(0);
+    fistWorld.update(0.05);
+    expect(fistWorld.meleeArcs.length).toBe(1);
+
+    // 2. 飞梭织针：冷却内快速点射不吞针，且按住左键自动平滑连射至满针上限并静默停射
+    const shuttleWorld = new GameWorld();
+    shuttleWorld.startTestRun({ stageId: 'village', godMode: true, weapon: 'shuttle_needle' });
+    shuttleWorld.enemies = [];
+    shuttleWorld.handlePrimaryMouseDown();
+    expect(shuttleWorld.tetheredNeedles.length).toBe(1);
+    shuttleWorld.handlePrimaryMouseUp();
+    shuttleWorld.update(0.08);
+    shuttleWorld.handlePrimaryMouseDown(); // 在 0.16s 射针冷却内再次快速点击
+    shuttleWorld.handlePrimaryMouseUp();
+    shuttleWorld.update(0.1);
+    expect(shuttleWorld.tetheredNeedles.length).toBe(2);
+
+    // 长按左键持续连射至满针（3 针），满针后不刷满针提示
+    shuttleWorld.popups = [];
+    shuttleWorld.handlePrimaryMouseDown();
+    for (let i = 0; i < 12; i++) shuttleWorld.update(0.04);
+    expect(shuttleWorld.tetheredNeedles.length).toBe(3);
+    expect(shuttleWorld.popups.some((p) => p.label.includes('满针'))).toBe(false);
+    shuttleWorld.handlePrimaryMouseUp();
+
+    // 3. 织环围巾：织步与空格轻跃冷却尾声 0.08s 提前按键均被 0.12s 缓冲接住
+    const loopWorld = new GameWorld();
+    loopWorld.startTestRun({ stageId: 'village', godMode: true, weapon: 'loop_scarf' });
+    loopWorld.enemies = [];
+    loopWorld.weaveSlideCd = 0.08;
+    loopWorld.dashCd = 0.08;
+    loopWorld.handlePrimaryMouseDown();
+    loopWorld.handlePrimaryMouseUp();
+    loopWorld.startDashCharge();
+    loopWorld.releaseDashCharge();
+    loopWorld.update(0.05);
+    loopWorld.update(0.05);
+    expect(loopWorld.weaveSlideCd).toBeGreaterThan(1.0);
+    expect(loopWorld.dashTimer).toBeGreaterThan(0);
+  });
 });

@@ -132,7 +132,7 @@ export function drawPassingLoveLayer(
       ctx.strokeStyle = embraced ? '#ffd166' : '#ff8fa3';
       ctx.lineWidth = embraced ? 2.6 : 1.9;
       ctx.setLineDash(DASH_WARM_LINK);
-      ctx.lineDashOffset = -timeSec * 36;
+      ctx.lineDashOffset = -((timeSec * 36) % 11);
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.quadraticCurveTo(mx, my, tx, ty);

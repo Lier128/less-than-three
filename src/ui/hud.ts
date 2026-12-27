@@ -119,6 +119,7 @@ export class HudController {
             const res = handleTitleKeyDown(e.code, this.world, this.titleState);
             if (res.handled) {
               e.preventDefault();
+              e.stopImmediatePropagation();
               if (res.needsRender) this.render();
             }
             return;
@@ -132,6 +133,7 @@ export class HudController {
             );
             if (res.handled) {
               e.preventDefault();
+              e.stopImmediatePropagation();
               if (res.needsRender) this.render();
             }
             return;
@@ -139,11 +141,13 @@ export class HudController {
           if (this.world.testWorkbenchOpen) {
             if (e.code === 'Escape') {
               e.preventDefault();
+              e.stopImmediatePropagation();
               this.world.setTestWorkbenchOpen(false);
               return;
             }
             if (e.code === 'Tab') {
               e.preventDefault();
+              e.stopImmediatePropagation();
               const order: TestBenchTabId[] = ['stage', 'talents', 'blessings'];
               this.ingameBenchState.tab =
                 order[(order.indexOf(this.ingameBenchState.tab) + 1) % order.length];
@@ -153,6 +157,7 @@ export class HudController {
             }
             if (e.code === 'KeyG') {
               e.preventDefault();
+              e.stopImmediatePropagation();
               this.ingameBenchState.godMode = !this.ingameBenchState.godMode;
               sound.playGraze();
               this.render();
@@ -160,6 +165,7 @@ export class HudController {
             }
             if (e.code === 'Enter') {
               e.preventDefault();
+              e.stopImmediatePropagation();
               this.applyIngameWorkbenchAndClose();
               return;
             }
@@ -174,6 +180,7 @@ export class HudController {
             );
             if (res.handled) {
               e.preventDefault();
+              e.stopImmediatePropagation();
               if (res.needsRender) this.render();
             }
             return;
@@ -181,12 +188,14 @@ export class HudController {
           if (this.world.canOpenPauseMenu()) {
             if (e.code === 'Escape') {
               e.preventDefault();
+              e.stopImmediatePropagation();
               this.pauseState.focusIndex = 0;
               this.world.setPaused(true);
               return;
             }
             if (e.code === 'KeyB' && this.world.testMode && this.world.phase !== 'draft') {
               e.preventDefault();
+              e.stopImmediatePropagation();
               this.openIngameWorkbench();
             }
           }

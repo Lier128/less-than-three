@@ -12,7 +12,7 @@
 | 账号与登录 | 无需注册或登录，无测试账号，打开直接游玩 |
 | 逻辑分辨率 | `1280×720`（自适应窗口缩放与全屏） |
 | 代码仓库 | [https://github.com/Lier128/less-than-three](https://github.com/Lier128/less-than-three) |
-| 验证基线 | 8 组测试文件 / 92 项自动化单元测试全部通过，`tsc && vite build` 零报错 |
+| 验证基线 | 8 组测试文件 / 93 项自动化单元测试全部通过，`tsc && vite build` 零报错 |
 
 ![Less Than Three (<3) 开局主画面实机截图](./screenshots/01_title_live.png)
 
@@ -217,7 +217,7 @@
 
 ### 零外部游戏引擎依赖的原生实现
 
-项目没有引入 PixiJS、Phaser 或 Three.js，物理、几何求交、粒子、多朝向精灵表、手织围巾贴图切片和双轨混音全部用原生 TypeScript + Canvas 2D + WebAudio 写完。全仓共 51 个 TypeScript 文件（含 8 组测试，36,420 行 TS 代码；连同 5 份 CSS 样式共 42,097 行），生产打包后的主 JS 体积只有 `192.5 kB (gzip)`。
+项目没有引入 PixiJS、Phaser 或 Three.js，物理、几何求交、粒子、多朝向精灵表、手织围巾贴图切片和双轨混音全部用原生 TypeScript + Canvas 2D + WebAudio 写完。全仓共 51 个 TypeScript 文件（含 8 组测试，36,420 行 TS 代码；连同 5 份 CSS 样式共 42,097 行），生产打包后的主 JS 体积只有 `193.6 kB (gzip)`。
 
 ### 把性能红线锁进自动化单元测试
 
@@ -243,7 +243,7 @@
 | 图形渲染 | 原生 HTML5 Canvas 2D | 11 层合成管线、Chaikin 曲线贴图围巾、离屏 GPU 复用缓存与运行时帧率调控 |
 | 界面叠层 | 原生 DOM + 模块化 CSS | 事件驱动结构签名更新 + 局部刷新（`tickClockOnly`），禁 `backdrop-filter` 与动画 `box-shadow` |
 | 音频引擎 | WebAudio API | 双轨等功率交叉淡化、首尾静音修剪零间隙循环、防削波压限总线与共享噪声缓冲 SFX |
-| 自动化测试 | Vitest 2.1 | 8 组测试套件 / 92 项单元测试，覆盖玩法逻辑、几何求交、音乐状态机与性能门禁 |
+| 自动化测试 | Vitest 2.1 | 8 组测试套件 / 93 项单元测试，覆盖玩法逻辑、几何求交、音乐状态机与性能门禁 |
 | 离线桌面打包 | .NET Framework 4.x (`csc.exe`) | 单文件自包含启动器，内嵌 `dist.zip` 与回环静态服务（支持 `HEAD` 与 `Range 206`） |
 
 ### 6.2 系统分层架构
@@ -299,11 +299,11 @@
 
 ### 6.4 自动化测试基线
 
-当前版本执行 `npm test` 的实测结果（Vitest 2.1.9，8 个测试文件 / 92 项用例全部通过）：
+当前版本执行 `npm test` 的实测结果（Vitest 2.1.9，8 个测试文件 / 93 项用例全部通过）：
 
 | 测试文件 | 用例数 | 覆盖范围 |
 | --- | :---: | --- |
-| `src/game/gameWorld.test.ts` | 52 | 三武器机制、感官割爱、干花经济、双轨羁绊、全 Boss 攻防博弈、死亡演出与飞梭线长限制 |
+| `src/game/gameWorld.test.ts` | 53 | 三武器机制与输入缓冲、感官割爱、干花经济、双轨羁绊、全 Boss 攻防博弈、死亡演出与飞梭线长限制 |
 | `src/audio/musicDirector.test.ts` | 8 | 10 类情绪切曲、终局渐暗滤波、八音盒水底低通、`1-4-3` 心跳与静音修剪边界 |
 | `src/game/stageEcology.test.ts` | 7 | 6 大关卡独立刷怪池隔离与灯柱、风带、薄冰、缺口、雪崩等双向机关触发 |
 | `src/render/perfGuard.test.ts` | 6 | 静态扫描渲染源码与 CSS（禁 `ctx.filter` / `shadowBlur` / `backdrop-filter` / 内联 `setLineDash`、强制离屏画布复用）及帧率自适应降级 |
@@ -340,7 +340,7 @@ npm install
 # 2. 启动本地开发预览（默认 http://localhost:5173/）
 npm run dev
 
-# 3. 运行全量 92 项单元测试与性能门禁
+# 3. 运行全量 93 项单元测试与性能门禁
 npm test
 
 # 4. TypeScript 类型检查 + Vite 生产构建（输出至 dist/）

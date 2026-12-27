@@ -531,11 +531,19 @@ async function bootstrap(): Promise<void> {
     world.onHudDirty?.();
   });
 
-  canvas.addEventListener('mousedown', (e) => {
+  const INTERACTIVE_UI_SELECTOR =
+    'button, input, select, textarea, a, label, #audio-control-dock, .title-screen-overlay, .defeat-screen-overlay, .tw-overlay, .pm-overlay, .modal-backdrop, .talisman-plaque, .keepsake-mini-pill, .test-live-bar';
+
+  const viewportShell = document.getElementById('viewport-shell') ?? canvas;
+  viewportShell.addEventListener('mousedown', (e) => {
     try {
       // 拦截鼠标侧键（后退/前进），防止激战中误触浏览器返回导致“莫名闪退”
       if (e.button >= 3) {
         e.preventDefault();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target && target !== canvas && target.closest(INTERACTIVE_UI_SELECTOR)) {
         return;
       }
       blurFocusedButton();
@@ -548,7 +556,7 @@ async function bootstrap(): Promise<void> {
         world.handleSecondaryMouseDown();
       }
     } catch (err) {
-      console.error('[WEIPAI] Canvas mousedown recovered:', err);
+      console.error('[WEIPAI] Viewport mousedown recovered:', err);
     }
   });
 
@@ -583,7 +591,8 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('keydown', (e) => {
     try {
-      sound.unlock();
+      if (e.defaultPrevented) return;
+      if (!e.repeat) sound.unlock();
       if (e.code === 'KeyM' && !e.repeat) {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {

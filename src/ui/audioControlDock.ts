@@ -14,6 +14,36 @@ export class AudioControlDock {
   private unsubscribe: (() => void) | null = null;
   private lastPhase: GamePhase = 'title';
   private lastRenderedMuted: boolean | null = null;
+  private lastTrackText = '';
+  private lastMoodText = '';
+  private lastTitleText = '';
+  private lastBgmPct = -1;
+  private lastSfxPct = -1;
+  private refs: {
+    pill: Element | null;
+    muteBtn: HTMLButtonElement | null;
+    panelBtn: HTMLButtonElement | null;
+    popover: HTMLElement | null;
+    trackLbl: Element | null;
+    moodEl: Element | null;
+    titleEl: Element | null;
+    bgmSlider: HTMLInputElement | null;
+    bgmVal: Element | null;
+    sfxSlider: HTMLInputElement | null;
+    sfxVal: Element | null;
+  } = {
+    pill: null,
+    muteBtn: null,
+    panelBtn: null,
+    popover: null,
+    trackLbl: null,
+    moodEl: null,
+    titleEl: null,
+    bgmSlider: null,
+    bgmVal: null,
+    sfxSlider: null,
+    sfxVal: null,
+  };
 
   constructor(hostContainer: HTMLElement | null) {
     if (typeof document === 'undefined' || !hostContainer) return;
@@ -107,25 +137,44 @@ export class AudioControlDock {
 
   private bindEvents(): void {
     if (!this.el) return;
-    this.el.querySelector('#btn-audio-mute')?.addEventListener('click', (ev) => {
+    this.refs = {
+      pill: this.el.querySelector('#audio-dock-pill'),
+      muteBtn: this.el.querySelector('#btn-audio-mute'),
+      panelBtn: this.el.querySelector('#btn-audio-panel'),
+      popover: this.el.querySelector('#audio-popover'),
+      trackLbl: this.el.querySelector('#audio-track-label'),
+      moodEl: this.el.querySelector('#audio-pop-mood'),
+      titleEl: this.el.querySelector('#audio-pop-title'),
+      bgmSlider: this.el.querySelector('#slider-bgm-vol'),
+      bgmVal: this.el.querySelector('#val-bgm-vol'),
+      sfxSlider: this.el.querySelector('#slider-sfx-vol'),
+      sfxVal: this.el.querySelector('#val-sfx-vol'),
+    };
+
+    // 阻止音控区域鼠标事件穿透至战斗画布触发误击
+    this.el.addEventListener('mousedown', (ev) => ev.stopPropagation());
+
+    this.refs.muteBtn?.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      this.refs.muteBtn?.blur();
       sound.toggleMute();
     });
 
-    this.el.querySelector('#btn-audio-panel')?.addEventListener('click', (ev) => {
+    this.refs.panelBtn?.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      this.refs.panelBtn?.blur();
       sound.unlock();
       sound.playUiHover();
       this.setPopoverOpen(!this.popoverOpen);
     });
 
-    const bgmSlider = this.el.querySelector('#slider-bgm-vol') as HTMLInputElement | null;
+    const bgmSlider = this.refs.bgmSlider;
     bgmSlider?.addEventListener('input', () => {
       sound.unlock();
       sound.setBgmVolume(Number(bgmSlider.value) / 100);
     });
 
-    const sfxSlider = this.el.querySelector('#slider-sfx-vol') as HTMLInputElement | null;
+    const sfxSlider = this.refs.sfxSlider;
     sfxSlider?.addEventListener('input', () => {
       sound.unlock();
       sound.setSfxVolume(Number(sfxSlider.value) / 100);
@@ -138,10 +187,8 @@ export class AudioControlDock {
   private setPopoverOpen(open: boolean): void {
     this.popoverOpen = open;
     if (!this.el) return;
-    const pop = this.el.querySelector('#audio-popover') as HTMLElement | null;
-    const btn = this.el.querySelector('#btn-audio-panel') as HTMLElement | null;
-    if (pop) pop.style.display = open ? 'flex' : 'none';
-    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (this.refs.popover) this.refs.popover.style.display = open ? 'flex' : 'none';
+    if (this.refs.panelBtn) this.refs.panelBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     this.el.classList.toggle('is-open', open);
   }
 
@@ -160,37 +207,47 @@ export class AudioControlDock {
 
   public syncFromSnapshot(snap: AudioUiSnapshot): void {
     if (!this.el) return;
-    const pill = this.el.querySelector('#audio-dock-pill');
-    if (pill) pill.classList.toggle('is-muted', snap.muted);
+    const r = this.refs;
 
-    const muteBtn = this.el.querySelector('#btn-audio-mute');
-    if (muteBtn && this.lastRenderedMuted !== snap.muted) {
+    if (this.lastRenderedMuted !== snap.muted) {
       this.lastRenderedMuted = snap.muted;
-      muteBtn.innerHTML = this.speakerSvg(snap.muted);
-      muteBtn.setAttribute('title', snap.muted ? '取消静音 (M)' : '一键静音 (M)');
+      if (r.pill) r.pill.classList.toggle('is-muted', snap.muted);
+      if (r.muteBtn) {
+        r.muteBtn.innerHTML = this.speakerSvg(snap.muted);
+        r.muteBtn.setAttribute('title', snap.muted ? '取消静音 (M)' : '一键静音 (M)');
+      }
     }
 
     const shortTitle = snap.trackTitle.split('·')[0].trim();
-    const lbl = this.el.querySelector('#audio-track-label');
-    if (lbl) lbl.textContent = snap.muted ? '已静音' : shortTitle;
+    const trackTxt = snap.muted ? '已静音' : shortTitle;
+    if (this.lastTrackText !== trackTxt) {
+      this.lastTrackText = trackTxt;
+      if (r.trackLbl) r.trackLbl.textContent = trackTxt;
+    }
 
-    const moodEl = this.el.querySelector('#audio-pop-mood');
-    if (moodEl) moodEl.textContent = snap.moodTag;
+    if (this.lastMoodText !== snap.moodTag) {
+      this.lastMoodText = snap.moodTag;
+      if (r.moodEl) r.moodEl.textContent = snap.moodTag;
+    }
 
-    const titleEl = this.el.querySelector('#audio-pop-title');
-    if (titleEl) titleEl.textContent = snap.trackTitle;
+    if (this.lastTitleText !== snap.trackTitle) {
+      this.lastTitleText = snap.trackTitle;
+      if (r.titleEl) r.titleEl.textContent = snap.trackTitle;
+    }
 
     const bgmPct = Math.round(snap.bgmVolume * 100);
-    const sfxPct = Math.round(snap.sfxVolume * 100);
-    const bgmSlider = this.el.querySelector('#slider-bgm-vol') as HTMLInputElement | null;
-    if (bgmSlider && document.activeElement !== bgmSlider) bgmSlider.value = String(bgmPct);
-    const bgmVal = this.el.querySelector('#val-bgm-vol');
-    if (bgmVal) bgmVal.textContent = `${bgmPct}%`;
+    if (this.lastBgmPct !== bgmPct) {
+      this.lastBgmPct = bgmPct;
+      if (r.bgmSlider && document.activeElement !== r.bgmSlider) r.bgmSlider.value = String(bgmPct);
+      if (r.bgmVal) r.bgmVal.textContent = `${bgmPct}%`;
+    }
 
-    const sfxSlider = this.el.querySelector('#slider-sfx-vol') as HTMLInputElement | null;
-    if (sfxSlider && document.activeElement !== sfxSlider) sfxSlider.value = String(sfxPct);
-    const sfxVal = this.el.querySelector('#val-sfx-vol');
-    if (sfxVal) sfxVal.textContent = `${sfxPct}%`;
+    const sfxPct = Math.round(snap.sfxVolume * 100);
+    if (this.lastSfxPct !== sfxPct) {
+      this.lastSfxPct = sfxPct;
+      if (r.sfxSlider && document.activeElement !== r.sfxSlider) r.sfxSlider.value = String(sfxPct);
+      if (r.sfxVal) r.sfxVal.textContent = `${sfxPct}%`;
+    }
   }
 
   public dispose(): void {

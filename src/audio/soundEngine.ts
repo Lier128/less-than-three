@@ -54,6 +54,7 @@ export class SoundEngine {
   private lastSfxAt: Record<string, number> = {};
   private lastSceneSnapshot: MusicSceneSnapshot | null = null;
   private uiListeners = new Set<(snap: AudioUiSnapshot) => void>();
+  private lastNotifiedUnlocked = false;
 
   constructor() {
     this.loadSettings();
@@ -208,6 +209,14 @@ export class SoundEngine {
 
   public unlock(): void {
     if (typeof window === 'undefined') return;
+    // 早就解锁且运行中时 O(1) 直接返回，严禁在每次按键/点击时反复触发 notifyUi() 重绘 DOM！
+    if (this.ctx && this.ctx.state === 'running') {
+      if (!this.lastNotifiedUnlocked) {
+        this.lastNotifiedUnlocked = true;
+        this.notifyUi();
+      }
+      return;
+    }
     try {
       if (!this.ctx) {
         const AudioCtx =
@@ -245,8 +254,14 @@ export class SoundEngine {
         this.bindVisibilityHandler();
       }
       if (this.ctx.state === 'suspended') {
-        void this.ctx.resume().then(() => this.notifyUi());
-      } else {
+        void this.ctx.resume().then(() => {
+          if (this.ctx?.state === 'running' && !this.lastNotifiedUnlocked) {
+            this.lastNotifiedUnlocked = true;
+            this.notifyUi();
+          }
+        });
+      } else if (!this.lastNotifiedUnlocked) {
+        this.lastNotifiedUnlocked = true;
         this.notifyUi();
       }
     } catch {
