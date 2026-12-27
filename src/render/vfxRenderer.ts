@@ -2,7 +2,11 @@ import { maskTextWithLovePreserved } from '../data/roguelikeData';
 import { GameWorld } from '../game/gameWorld';
 import { ImpactLineVfx, Particle, ParticleShape } from '../types';
 import { sprites } from './assets';
+import { perfGovernor } from './perfGuard';
 import { drawGlowStamp } from './spriteCache';
+
+const DASH_MELEE_YARN: number[] = [12, 8];
+const DASH_NONE: number[] = [];
 
 /**
  * v5.2 高爽感战斗特效渲染引擎（零 ctx.filter / 零 ctx.shadowBlur / 零每帧 createRadialGradient）
@@ -111,25 +115,30 @@ export function spawnImpactLines(
  * 绘制增强版双层高反差冲击波环（外扩主环 + 锐利白热前沿 + 次级回声细环）
  */
 export function drawEnhancedShockwaves(ctx: CanvasRenderingContext2D, world: GameWorld): void {
+  const lite = perfGovernor.liteVfx;
   for (const sw of world.shockwaves) {
     const t = Math.max(0, Math.min(1, sw.life / Math.max(0.001, sw.maxLife)));
     const p = 1 - t;
-    // 缓出爆发扩张曲线，前 30% 瞬间爆开更有打击感！
-    const easedR = Math.max(2, 16 + (1 - Math.pow(1 - p, 2.4)) * (sw.maxRadius - 16));
+    // 支持向心收束环（闭环瞬间的吸聚张力）与缓出外扩环（强打击爆发！）
+    const easedR = sw.inward
+      ? Math.max(4, sw.maxRadius * (1 - Math.pow(p, 0.72) * 0.88))
+      : Math.max(2, 16 + (1 - Math.pow(1 - p, 2.4)) * (sw.maxRadius - 16));
 
     ctx.save();
     // 1. 柔和外晕环
-    ctx.globalAlpha = t * 0.34;
-    ctx.strokeStyle = sw.color;
-    ctx.lineWidth = 16 * t + 4;
-    ctx.beginPath();
-    ctx.arc(sw.x, sw.y, easedR, 0, Math.PI * 2);
-    ctx.stroke();
+    if (!lite) {
+      ctx.globalAlpha = t * 0.34;
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = 16 * t + 4;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, easedR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // 2. 主高光环
     ctx.globalAlpha = t * 0.94;
     ctx.strokeStyle = sw.color;
-    ctx.lineWidth = 4.5 * t + 1.5;
+    ctx.lineWidth = (sw.inward ? 3.8 : 4.5) * t + 1.5;
     ctx.beginPath();
     ctx.arc(sw.x, sw.y, easedR, 0, Math.PI * 2);
     ctx.stroke();
@@ -144,8 +153,8 @@ export function drawEnhancedShockwaves(ctx: CanvasRenderingContext2D, world: Gam
       ctx.stroke();
     }
 
-    // 4. 次级滞后细回声环（使用实心细环避免每帧 arc 虚线 CPU 路径细分）
-    if (p > 0.14 && easedR > 26) {
+    // 4. 次级滞后细回声环（非 lite 模式绘制，使用实心细环避免虚线 CPU 细分）
+    if (!lite && !sw.inward && p > 0.14 && easedR > 26) {
       ctx.globalAlpha = t * 0.36;
       ctx.strokeStyle = '#fff8e7';
       ctx.lineWidth = 1.5;
@@ -237,11 +246,11 @@ export function drawEnhancedMeleeArcs(ctx: CanvasRenderingContext2D, world: Game
       ctx.globalAlpha = t * 0.8;
       ctx.strokeStyle = '#e84855';
       ctx.lineWidth = 2.4;
-      ctx.setLineDash([12, 8]);
+      ctx.setLineDash(DASH_MELEE_YARN);
       ctx.beginPath();
       ctx.arc(0, 0, outerR * 0.78, startA - 0.06, endA + 0.06);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
     }
     ctx.restore();
   }
@@ -636,6 +645,17 @@ interface PopupBitmapEntry {
 
 const popupBitmapCache = new Map<string, PopupBitmapEntry>();
 const MAX_POPUP_BITMAPS = 64;
+let popupMeasureCtx: CanvasRenderingContext2D | null = null;
+
+function getPopupMeasureCtx(): CanvasRenderingContext2D | null {
+  if (popupMeasureCtx) return popupMeasureCtx;
+  if (typeof document === 'undefined') return null;
+  const mc = document.createElement('canvas');
+  mc.width = 1;
+  mc.height = 1;
+  popupMeasureCtx = mc.getContext('2d');
+  return popupMeasureCtx;
+}
 
 function getPopupBitmap(
   label: string,
@@ -647,17 +667,24 @@ function getPopupBitmap(
   const hit = popupBitmapCache.get(key);
   if (hit) return hit;
 
-  if (popupBitmapCache.size >= MAX_POPUP_BITMAPS) {
-    const oldest = popupBitmapCache.keys().next().value;
-    if (oldest !== undefined) popupBitmapCache.delete(oldest);
-  }
-
-  const c = document.createElement('canvas');
-  const mctx = c.getContext('2d');
+  const mctx = getPopupMeasureCtx();
   if (!mctx) return null;
 
-  const mainFont = '900 22px "Trebuchet MS", "Microsoft YaHei", sans-serif';
-  const subFont = 'bold 12px "Microsoft YaHei", sans-serif';
+  // 复用被淘汰的离屏 <canvas>，将整局 GPU 纹理分配总量永久封顶在 MAX_POPUP_BITMAPS（杜绝长局 GPU 表面暴涨闪退！）
+  let recycledCanvas: HTMLCanvasElement | null = null;
+  if (popupBitmapCache.size >= MAX_POPUP_BITMAPS) {
+    const oldest = popupBitmapCache.keys().next().value;
+    if (oldest !== undefined) {
+      recycledCanvas = popupBitmapCache.get(oldest)?.canvas ?? null;
+      popupBitmapCache.delete(oldest);
+    }
+  }
+
+  const isNumericCallout = /^[+\-\d,.!×★\s]+$/.test(label);
+  const mainFont = isNumericCallout
+    ? '900 20px "Trebuchet MS", "Microsoft YaHei", sans-serif'
+    : '900 15.5px "Microsoft YaHei", sans-serif';
+  const subFont = 'bold 11px "Microsoft YaHei", sans-serif';
   mctx.font = mainFont;
   const mainW = mctx.measureText(label).width;
   let subW = 0;
@@ -666,21 +693,24 @@ function getPopupBitmap(
     subW = mctx.measureText(subLabel).width;
   }
 
-  const padX = 16;
-  const w = Math.min(640, Math.ceil(Math.max(mainW, subW) + padX * 2));
-  const h = subLabel ? 58 : 38;
-  const anchorY = 26;
+  const padX = 12;
+  const w = Math.min(460, Math.ceil(Math.max(mainW, subW) + padX * 2));
+  const h = subLabel ? 48 : 30;
+  const anchorY = isNumericCallout ? 22 : 19;
+
+  const c = recycledCanvas ?? document.createElement('canvas');
   c.width = w;
   c.height = h;
 
   const g = c.getContext('2d');
   if (!g) return null;
+  g.clearRect(0, 0, w, h);
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
   g.lineJoin = 'round';
 
   g.font = mainFont;
-  g.lineWidth = 5.4;
+  g.lineWidth = isNumericCallout ? 4.4 : 3.6;
   g.strokeStyle = '#2a120b';
   g.strokeText(label, w * 0.5, anchorY);
   g.fillStyle = color;
@@ -688,11 +718,11 @@ function getPopupBitmap(
 
   if (subLabel) {
     g.font = subFont;
-    g.lineWidth = 3.6;
+    g.lineWidth = 3.0;
     g.strokeStyle = '#2a120b';
-    g.strokeText(subLabel, w * 0.5, anchorY + 19);
+    g.strokeText(subLabel, w * 0.5, anchorY + 16);
     g.fillStyle = '#fff8e7';
-    g.fillText(subLabel, w * 0.5, anchorY + 19);
+    g.fillText(subLabel, w * 0.5, anchorY + 16);
   }
 
   const entry: PopupBitmapEntry = { canvas: c, w, h, anchorY };
@@ -743,6 +773,10 @@ export function drawJuicyPopups(
     }
     ctx.restore();
   }
+}
+
+export function getPopupBitmapCacheSize(): number {
+  return popupBitmapCache.size;
 }
 
 /**

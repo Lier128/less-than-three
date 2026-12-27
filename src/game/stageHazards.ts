@@ -659,6 +659,7 @@ function lightStarLens(host: StageHazardHost, lens: StageHazardState['starLenses
       '> 把替她挡下的风雪，全部化作照向长夜的光。',
       'love'
     );
+    host.onSummitLensFocusCheer?.();
     for (const l of host.hazards.starLenses) l.lit = false;
   }
 }

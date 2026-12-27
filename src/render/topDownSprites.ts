@@ -6,6 +6,15 @@ import { drawMonsterPostLayer, drawMonsterPreLayer } from './monsterCraftRendere
 import { getPixelIconCanvas } from './pixelIcons';
 import { SpriteTintMode, drawGlowStamp, getTintedSprite } from './spriteCache';
 
+const DASH_NONE: number[] = [];
+const DASH_4_5: number[] = [4, 5];
+const DASH_5_4: number[] = [5, 4];
+const DASH_6_4: number[] = [6, 4];
+const DASH_6_5: number[] = [6, 5];
+const DASH_7_5: number[] = [7, 5];
+const DASH_8_6: number[] = [8, 6];
+const DASH_8_7: number[] = [8, 7];
+
 export interface CourierMotionOpts {
   bankAngle?: number;
   squash?: number;
@@ -30,6 +39,8 @@ export interface CourierMotionOpts {
   weaveSlideReady?: boolean;
   loopFlowActive?: boolean;
   comboCount?: number;
+  deathProgress?: number;
+  deathFallSide?: -1 | 1;
 }
 
 /**
@@ -63,6 +74,17 @@ interface WoodPillEntry {
 
 const woodPillCache = new Map<string, WoodPillEntry>();
 const MAX_WOOD_PILL_CACHE = 56;
+let woodPillMeasureCtx: CanvasRenderingContext2D | null = null;
+
+function getWoodPillMeasureCtx(): CanvasRenderingContext2D | null {
+  if (woodPillMeasureCtx) return woodPillMeasureCtx;
+  if (typeof document === 'undefined') return null;
+  const mc = document.createElement('canvas');
+  mc.width = 1;
+  mc.height = 1;
+  woodPillMeasureCtx = mc.getContext('2d');
+  return woodPillMeasureCtx;
+}
 
 export function drawWoodPillTag(
   ctx: CanvasRenderingContext2D,
@@ -77,22 +99,27 @@ export function drawWoodPillTag(
     const key = `${text}|${textColor}|${borderColor}|${font}`;
     let entry = woodPillCache.get(key);
     if (!entry) {
-      if (woodPillCache.size >= MAX_WOOD_PILL_CACHE) {
-        const oldest = woodPillCache.keys().next().value;
-        if (oldest !== undefined) woodPillCache.delete(oldest);
-      }
-      const c = document.createElement('canvas');
-      const g = c.getContext('2d');
-      if (g) {
-        g.font = font;
-        const tw = g.measureText(text).width;
+      const mctx = getWoodPillMeasureCtx();
+      if (mctx) {
+        let recycledCanvas: HTMLCanvasElement | null = null;
+        if (woodPillCache.size >= MAX_WOOD_PILL_CACHE) {
+          const oldest = woodPillCache.keys().next().value;
+          if (oldest !== undefined) {
+            recycledCanvas = woodPillCache.get(oldest)?.canvas ?? null;
+            woodPillCache.delete(oldest);
+          }
+        }
+        mctx.font = font;
+        const tw = mctx.measureText(text).width;
         const pillW = Math.max(46, Math.ceil(tw) + 18);
         const pillH = 20;
         const pad = 2;
+        const c = recycledCanvas ?? document.createElement('canvas');
         c.width = pillW + pad * 2;
         c.height = pillH + pad * 2;
         const g2 = c.getContext('2d');
         if (g2) {
+          g2.clearRect(0, 0, c.width, c.height);
           g2.font = font;
           g2.fillStyle = 'rgba(48, 25, 16, 0.88)';
           g2.beginPath();
@@ -255,10 +282,11 @@ function drawTautYarnCord(
 
   ctx.strokeStyle = isHot ? '#fff3b0' : '#ff9ebb';
   ctx.lineWidth = isHot ? 1.6 : 1.1;
-  ctx.setLineDash([4, 5]);
-  ctx.lineDashOffset = -timeSec * (tension > 0.2 ? 42 : 16);
+  ctx.setLineDash(DASH_4_5);
+  ctx.lineDashOffset = -((timeSec * (tension > 0.2 ? 42 : 16)) % 9);
   ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.setLineDash(DASH_NONE);
+  ctx.lineDashOffset = 0;
   ctx.restore();
 }
 
@@ -415,11 +443,11 @@ function drawShuttleNeedleWeaponLayer(
       ctx.save();
       ctx.strokeStyle = fullFlash > 0 ? 'rgba(0, 245, 212, 0.92)' : 'rgba(255, 209, 102, 0.65)';
       ctx.lineWidth = fullFlash > 0 ? 3.2 : 2.2;
-      ctx.setLineDash([8, 6]);
+      ctx.setLineDash(DASH_8_6);
       ctx.beginPath();
       ctx.arc(0, -2 - strideBob * 0.5, 26 * pulse, timeSec * 3.4, timeSec * 3.4 + Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
       ctx.restore();
     }
     return;
@@ -570,9 +598,12 @@ export function drawTopDownCourier(
   const angle = Math.atan2(dy, dx);
   const sheet = sprites.unit143Sheet;
   const activeWeapon: WeaponFormId = motion?.weapon ?? (isIronFistMode ? 'taut_fist' : 'loop_scarf');
+  const deathProgress = Math.max(0, Math.min(1, motion?.deathProgress ?? 0));
+  const isDying = deathProgress > 0;
+  const deathFallSide: -1 | 1 = motion?.deathFallSide ?? (dx < -0.15 ? -1 : 1);
 
   // 1. 冲刺/滑闪铜金像素轮廓残影（世界坐标层，位于本体下方）
-  if (motion?.afterimages && motion.afterimages.length > 0 && !isFrozenStatue) {
+  if (motion?.afterimages && motion.afterimages.length > 0 && !isFrozenStatue && !isDying) {
     for (const ai of motion.afterimages) {
       const t = Math.max(0, ai.life / Math.max(0.01, ai.maxLife));
       ctx.save();
@@ -601,8 +632,123 @@ export function drawTopDownCourier(
   const rx = motion?.recoilX ?? 0;
   const ry = motion?.recoilY ?? 0;
   ctx.translate(pos.x + rx, pos.y + ry);
-  if (invulnBlink) ctx.globalAlpha = 0.45;
-  const tintMode: SpriteTintMode = isFrozenStatue ? 'frozen' : 'none';
+  if (invulnBlink && !isDying) ctx.globalAlpha = 0.45;
+  const tintMode: SpriteTintMode = isDying
+    ? deathProgress < 0.14
+      ? 'flash'
+      : deathProgress >= 0.46
+      ? 'ash'
+      : 'none'
+    : isFrozenStatue
+    ? 'frozen'
+    : 'none';
+
+  // 人物心灯熄灭专属死亡动作（0..0.18 颤抖失衡 → 0.18..0.52 倾倒落雪 → 0.52..1.0 余搏熄灭 + 细烟升起）
+  if (isDying) {
+    const recoilT = Math.min(1, deathProgress / 0.18);
+    const fallRaw = Math.max(0, Math.min(1, (deathProgress - 0.16) / 0.36));
+    const fallEase = 1 - Math.pow(1 - fallRaw, 3);
+    const staggerWobble =
+      deathProgress < 0.22 ? Math.sin(deathProgress * 95) * 0.24 * (1 - recoilT * 0.65) : 0;
+    const collapseTilt = deathFallSide * fallEase * 1.16 + staggerWobble;
+    const dropY = fallEase * 11 - (deathProgress < 0.18 ? Math.sin(recoilT * Math.PI) * 5.5 : 0);
+    const bodySx = 1 + fallEase * 0.1;
+    const bodySy = 1 - fallEase * 0.16;
+
+    // 倒地压平的雪地阴影
+    ctx.fillStyle = 'rgba(12, 18, 34, 0.44)';
+    ctx.beginPath();
+    ctx.ellipse(deathFallSide * fallEase * 6, 14 + fallEase * 2, 19 + fallEase * 9, 9.5 + fallEase * 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 散落在身侧雪面上的那缕红围巾尾（即便发条停摆，红围巾仍在风雪里留着一点暖色）
+    if (fallEase > 0.18) {
+      const scarfAlpha = Math.min(0.92, fallEase * 1.1);
+      const flutter = Math.sin(timeSec * 3.8) * 2.4;
+      ctx.save();
+      ctx.globalAlpha = scarfAlpha;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#48121e';
+      ctx.lineWidth = 7.2;
+      ctx.beginPath();
+      ctx.moveTo(-deathFallSide * 4, 8 + fallEase * 4);
+      ctx.quadraticCurveTo(
+        -deathFallSide * (18 + fallEase * 10),
+        12 + flutter * 0.5,
+        -deathFallSide * (28 + fallEase * 14),
+        15 + flutter
+      );
+      ctx.stroke();
+      ctx.strokeStyle = '#e84855';
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 主体倾倒机壳（零 ctx.filter，按阶段平滑切至 flash → normal → ash）
+    if (sheet && sheet.complete && sheet.naturalWidth > 0) {
+      drawWalkSheetFrame(
+        ctx,
+        getTintedSprite(sheet, tintMode),
+        Math.PI / 2,
+        0,
+        60,
+        60,
+        dropY,
+        bodySx,
+        bodySy,
+        collapseTilt
+      );
+    } else if (sprites.unit143Robot) {
+      ctx.save();
+      ctx.translate(0, dropY);
+      ctx.rotate(collapseTilt);
+      ctx.scale(bodySx, bodySy);
+      ctx.drawImage(getTintedSprite(sprites.unit143Robot, tintMode), -28, -34, 56, 56);
+      ctx.restore();
+    }
+
+    // 胸口 <3 心灯最后两声微弱余搏（~0.35 & ~0.57），随后彻底熄灭化作青灰细烟
+    const beat1 = Math.max(0, 1 - Math.abs(deathProgress - 0.35) / 0.11);
+    const beat2 = Math.max(0, 1 - Math.abs(deathProgress - 0.57) / 0.11) * 0.62;
+    const emberLevel = Math.max(beat1, beat2, Math.max(0, 1 - deathProgress / 0.25) * 0.85);
+    const chestX = deathFallSide * (fallEase * 12);
+    const chestY = 3 + fallEase * 7;
+
+    if (emberLevel > 0.04) {
+      drawGlowStamp(
+        ctx,
+        chestX,
+        chestY,
+        14 + emberLevel * 18,
+        'rgba(255, 93, 143, 0.72)',
+        'rgba(255, 209, 102, 0.34)',
+        emberLevel
+      );
+      fillPixelCircle(ctx, chestX, chestY, 3.2 + emberLevel * 2.2, '#ff5d8f');
+      fillPixelCircle(ctx, chestX, chestY, 1.8 + emberLevel * 1.1, '#fff3b0');
+    } else {
+      fillPixelCircle(ctx, chestX, chestY, 4.2, 'rgba(54, 66, 86, 0.82)');
+    }
+
+    // 熄灯后从胸口缓缓升起的像素余烟（纯几何零渐变）
+    if (deathProgress > 0.42) {
+      const smokeT = (deathProgress - 0.42) / 0.58;
+      ctx.save();
+      for (let i = 0; i < 3; i++) {
+        const wispP = (smokeT * 1.4 + i * 0.31) % 1;
+        const wx = chestX + Math.sin(timeSec * 2.6 + i * 2.1) * (4 + wispP * 8);
+        const wy = chestY - 6 - wispP * 34;
+        const wr = 2.6 + wispP * 3.8;
+        ctx.globalAlpha = (1 - wispP) * 0.42 * (1 - smokeT * 0.45);
+        fillPixelCircle(ctx, wx, wy, wr, '#cbd8e8');
+      }
+      ctx.restore();
+    }
+
+    ctx.restore();
+    return;
+  }
 
   // 残心炽热 (<3 Overdrive)：当心灯 < 3 时，脚下泛起温暖的绯红心跳脉冲光环！
   if (isLowHeartOverdrive && !isFrozenStatue) {
@@ -752,7 +898,8 @@ export function drawTopDownEnemy(
   targetPos: Vec2,
   timeSec: number,
   hasColor: boolean,
-  allEnemies?: Enemy[]
+  allEnemies?: Enemy[],
+  enemyById?: Map<number, Enemy>
 ): void {
   ctx.save();
   ctx.translate(e.x + (e.hitRecoilX ?? 0), e.y + (e.hitRecoilY ?? 0));
@@ -761,10 +908,12 @@ export function drawTopDownEnemy(
   const phase = e.animPhase ?? timeSec * 6 + e.id;
   const hitSq = e.squashAmt ?? 0;
 
-  // v6.0 棱镜折光蛛卫：向连线队友拉出致伤寒晶激光束（世界偏移坐标）
-  if (e.kind === 'prism_weaver' && e.beamTargetId && allEnemies) {
-    const mate = allEnemies.find((o) => o.id === e.beamTargetId && o.hp > 0);
-    if (mate) {
+  // v6.0 棱镜折光蛛卫：向连线队友拉出致伤寒晶激光束（O(1) 哈希表查找替代 O(N²) 遍历）
+  if (e.kind === 'prism_weaver' && e.beamTargetId) {
+    const mate = enemyById
+      ? enemyById.get(e.beamTargetId)
+      : allEnemies?.find((o) => o.id === e.beamTargetId && o.hp > 0);
+    if (mate && mate.hp > 0) {
       const mx = mate.x - e.x;
       const my = mate.y - e.y;
       ctx.save();
@@ -782,10 +931,11 @@ export function drawTopDownEnemy(
 
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.4;
-      ctx.setLineDash([8, 6]);
-      ctx.lineDashOffset = -timeSec * 42;
+      ctx.setLineDash(DASH_8_6);
+      ctx.lineDashOffset = -((timeSec * 42) % 14);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
+      ctx.lineDashOffset = 0;
       ctx.restore();
     }
   }
@@ -812,10 +962,11 @@ export function drawTopDownEnemy(
 
       ctx.strokeStyle = '#e0fbfc';
       ctx.lineWidth = 2;
-      ctx.setLineDash([7, 5]);
-      ctx.lineDashOffset = -timeSec * 38;
+      ctx.setLineDash(DASH_7_5);
+      ctx.lineDashOffset = -((timeSec * 38) % 12);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
+      ctx.lineDashOffset = 0;
       ctx.restore();
     }
 
@@ -899,11 +1050,11 @@ export function drawTopDownEnemy(
     ctx.fill();
     ctx.strokeStyle = p > 0.7 ? '#ff4d6d' : '#ffd166';
     ctx.lineWidth = 2.8;
-    ctx.setLineDash([8, 6]);
+    ctx.setLineDash(DASH_8_6);
     ctx.beginPath();
     ctx.arc(0, 0, rad, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
     ctx.restore();
   }
 
@@ -925,7 +1076,7 @@ export function drawTopDownEnemy(
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(Math.cos(cAng) * 205, Math.sin(cAng) * 205);
-    ctx.setLineDash([8, 6]);
+    ctx.setLineDash(DASH_8_6);
     ctx.strokeStyle = hasColor ? '#ff3355' : '#ffffff';
     ctx.lineWidth = e.kind === 'tailor_spider' ? 4 : 3;
     ctx.stroke();
@@ -938,7 +1089,7 @@ export function drawTopDownEnemy(
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(Math.cos(cAng) * 185, Math.sin(cAng) * 185);
-    ctx.setLineDash([6, 5]);
+    ctx.setLineDash(DASH_6_5);
     ctx.strokeStyle =
       e.kind === 'mirror_husk'
         ? `rgba(0, 245, 212, ${0.45 + e.lungeTelegraph * 0.52})`
@@ -988,7 +1139,7 @@ export function drawTopDownEnemy(
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.lineTo(Math.cos(aimAng) * 265, Math.sin(aimAng) * 265);
-    ctx.setLineDash([6, 5]);
+    ctx.setLineDash(DASH_6_5);
     ctx.strokeStyle = `rgba(255, 77, 109, ${0.4 + e.aimTelegraph * 0.6})`;
     ctx.lineWidth = 2.4;
     ctx.stroke();
@@ -1321,9 +1472,9 @@ export function drawTopDownEnemy(
     ctx.arc(0, 0, (e.radius + 9) * pulse, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(255, 209, 102, 0.92)';
     ctx.lineWidth = 2.6;
-    ctx.setLineDash([6, 4]);
+    ctx.setLineDash(DASH_6_4);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
     const flCanvas = getPixelIconCanvas('flower', 2);
     ctx.drawImage(flCanvas, -10, -e.radius - 27 + Math.sin(timeSec * 5) * 2.5, 20, 20);
     ctx.restore();
@@ -1356,9 +1507,9 @@ export function drawTopDownEnemy(
     ctx.arc(0, 0, e.radius + 8, 0, Math.PI * 2);
     ctx.strokeStyle = '#48cae4';
     ctx.lineWidth = 2.2;
-    ctx.setLineDash([5, 4]);
+    ctx.setLineDash(DASH_5_4);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
   }
   if ((e.stunTimer ?? 0) > 0) {
     for (let st = 0; st < 3; st++) {
@@ -1405,11 +1556,11 @@ export function drawTopDownFrozenVillager(
   ctx.rotate(timeSec * 0.7);
   ctx.beginPath();
   ctx.arc(0, 0, ringR, 0, Math.PI * 2);
-  ctx.setLineDash([8, 7]);
+  ctx.setLineDash(DASH_8_7);
   ctx.strokeStyle = isEmbraced ? '#ff8fa3' : '#ffd166';
   ctx.lineWidth = isEmbraced ? 3 : 2.4;
   ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.setLineDash(DASH_NONE);
   ctx.restore();
 
   // 体温进度环
@@ -1426,11 +1577,24 @@ export function drawTopDownFrozenVillager(
   ctx.fill();
 
   const shiver = isEmbraced ? 0 : Math.sin(timeSec * 28) * 1.15;
+  const embraceHop = isEmbraced ? Math.abs(Math.sin(timeSec * 9 + v.id)) * 3.5 : 0;
   const charSprite = getCompanionSprite(v.companionId);
   if (charSprite && charSprite.complete && charSprite.naturalWidth > 0) {
-    ctx.drawImage(charSprite, -24 + shiver, -29, 48, 48);
+    ctx.drawImage(charSprite, -24 + shiver, -29 - embraceHop, 48, 48);
   } else {
     fillPixelCircle(ctx, shiver, 0, 10, '#e09f3e');
+  }
+
+  // 未被环抱时受困旅人定期吐出微小寒气白雾，强化雪夜冻僵实感
+  if (!isEmbraced) {
+    const breathCyc = (timeSec * 0.72 + v.id * 0.37) % 1;
+    if (breathCyc < 0.65) {
+      const bf = breathCyc / 0.65;
+      ctx.fillStyle = `rgba(225, 246, 255, ${(1 - bf) * 0.55})`;
+      ctx.beginPath();
+      ctx.arc(6 + bf * 10, -14 - bf * 13, 2.6 + bf * 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // 晶莹清透冰封六角棱柱罩（高透明让不同人物形象一眼清晰可见！）
@@ -1455,9 +1619,8 @@ export function drawTopDownFrozenVillager(
     ctx.drawImage(getPixelIconCanvas('heart', 2), -8, floatY, 16, 16);
   }
 
-  // 简洁暖木小名签（卸载钢笔时同样执行「忘字不忘爱」星符化！）
-  const rawLabel = isEmbraced ? `闭合拥抱 · ${companionName}` : companionName;
-  const shownLabel = maskTextWithLovePreserved(rawLabel, penSenseActive);
+  // 精简暖木短名签（仅展示旅人本名；环抱暖意交由传爱红金丝与融冰心光直觉传达，零字噪！）
+  const shownLabel = maskTextWithLovePreserved(companionName, penSenseActive);
   drawWoodPillTag(
     ctx,
     0,
@@ -1471,7 +1634,7 @@ export function drawTopDownFrozenVillager(
 }
 
 /**
- * 破冰救出瞬间的欢呼轻跳停留演出（0.95s）：展示旅人真实像素形象欢快起跳 + 绽放暖心与融雪花瓣
+ * 破冰传爱欢跃停留演出（1.15s）：展现旅人挣脱寒冰、绽放暖春涟漪与升空红心并奔赴暖炉的轻盈身影
  */
 export function drawRescuedCompanionCheer(
   ctx: CanvasRenderingContext2D,
@@ -1479,20 +1642,30 @@ export function drawRescuedCompanionCheer(
   timeSec: number
 ): void {
   if (!v.saved || v.saveAnim <= 0.01) return;
-  const alpha = Math.min(1, v.saveAnim * 1.45);
-  const hop = Math.abs(Math.sin(timeSec * 15 + v.id)) * 10 * v.saveAnim;
+  const p = 1 - v.saveAnim; // 0 -> 1
+  const alpha = p < 0.68 ? 1 : Math.max(0, (1 - p) / 0.32);
+  const hop = Math.abs(Math.sin(timeSec * 14 + v.id)) * 10 * v.saveAnim;
+  // 后半程轻盈向北方暖意处漂升隐去（前往篝火候你，而非死跟着你打架）
+  const driftY = p > 0.45 ? -(p - 0.45) * 44 : 0;
   ctx.save();
-  ctx.translate(v.x, v.y);
+  ctx.translate(v.x, v.y + driftY);
   ctx.globalAlpha = alpha;
 
-  drawGlowStamp(ctx, 0, -4, 42, 'rgba(255, 224, 130, 0.65)', 'rgba(255, 117, 143, 0.25)');
+  drawGlowStamp(ctx, 0, -4, 46, 'rgba(255, 224, 130, 0.65)', 'rgba(255, 117, 143, 0.28)');
 
   const charSprite = getCompanionSprite(v.companionId);
   if (charSprite && charSprite.complete && charSprite.naturalWidth > 0) {
     ctx.drawImage(charSprite, -25, -31 - hop, 50, 50);
   }
-  const rise = (1 - v.saveAnim) * 26;
+  const rise = p * 38;
   ctx.drawImage(getPixelIconCanvas('heart', 2), -9, -46 - rise, 18, 18);
+  for (let k = 0; k < 4; k++) {
+    const a = timeSec * 4.5 + (k * Math.PI) / 2;
+    const px = Math.cos(a) * (18 + p * 26);
+    const py = -12 + Math.sin(a) * 12 - rise * 0.55;
+    ctx.fillStyle = k % 2 === 0 ? '#ff8fa3' : '#ffd166';
+    ctx.fillRect(px - 2, py - 2, 4, 4);
+  }
   ctx.restore();
 }
 
@@ -1526,11 +1699,9 @@ export function drawTopDownCampfire(
     ctx.lineTo(nearTrailPoint.x - x, nearTrailPoint.y - y);
     ctx.strokeStyle = 'rgba(255, 159, 28, 0.85)';
     ctx.lineWidth = 2.8;
-    ctx.setLineDash([6, 4]);
+    ctx.setLineDash(DASH_6_4);
     ctx.stroke();
     ctx.restore();
-
-    drawWoodPillTag(ctx, 0, -40, `借火融甲 (${usesLeft}/${maxUses})`, '#ffd166', '#ff9f1c');
   }
 
   // 地面暖光晕 / 冷却进度弧
@@ -1575,15 +1746,8 @@ export function drawTopDownCampfire(
       ctx.arc(sx, sy, 3.2 + p * 4.2, 0, Math.PI * 2);
       ctx.fill();
     }
-    drawWoodPillTag(
-      ctx,
-      0,
-      28,
-      extinguished ? `燃尽 ${Math.ceil(respawnTimer)}s移` : `复燃 ${cooldown.toFixed(1)}s`,
-      '#e5ca96',
-      '#8d6542',
-      'bold 10px "Microsoft YaHei", sans-serif'
-    );
+    // 熄灭/复燃状态由上方圆形进度弧与升腾余烟直观表达，取消每 0.1s 变动文字木牌防缓存抖动与字噪！
+    void respawnTimer;
   } else {
     // 精致圆角暖木柴薪计数条（3 颗琥珀火珠）
     for (let i = 0; i < maxUses; i++) {

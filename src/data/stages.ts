@@ -171,6 +171,70 @@ export const STAGE_DEFS: Record<StageId, StageDef> = {
   },
 };
 
+export interface TestStageOption {
+  stageId: StageId;
+  wave: number;
+  nightLabel: string;
+  name: string;
+  bossNote: string;
+  stars: number;
+}
+
+export const TEST_STAGE_OPTIONS: ReadonlyArray<TestStageOption> = [
+  {
+    stageId: 'village',
+    wave: 1,
+    nightLabel: '第 1 夜',
+    name: STAGE_DEFS.village.name,
+    bossNote: '守关 · 霜灯钟守',
+    stars: 1,
+  },
+  {
+    stageId: 'pine_forest',
+    wave: 2,
+    nightLabel: '第 2 夜',
+    name: STAGE_DEFS.pine_forest.name,
+    bossNote: '守关 · 吞火霜兽',
+    stars: 2,
+  },
+  {
+    stageId: 'frozen_lake',
+    wave: 3,
+    nightLabel: '第 3 夜',
+    name: STAGE_DEFS.frozen_lake.name,
+    bossNote: '守关 · 裂湖寒螭',
+    stars: 3,
+  },
+  {
+    stageId: 'clocktower_bridge',
+    wave: 4,
+    nightLabel: '第 4 夜',
+    name: STAGE_DEFS.clocktower_bridge.name,
+    bossNote: '双王 · 蛛王 / 镜影',
+    stars: 4,
+  },
+  {
+    stageId: 'blizzard_ridge',
+    wave: 5,
+    nightLabel: '第 5 夜',
+    name: STAGE_DEFS.blizzard_ridge.name,
+    bossNote: '双王 · 巨像 / 霜镰',
+    stars: 5,
+  },
+  {
+    stageId: 'observatory',
+    wave: 6,
+    nightLabel: '终夜 Boss',
+    name: STAGE_DEFS.observatory.name,
+    bossNote: '三阶 · 永冬时钟圣像',
+    stars: 5,
+  },
+];
+
+export function getWaveForTestStage(stageId: StageId): number {
+  return TEST_STAGE_OPTIONS.find((opt) => opt.stageId === stageId)?.wave ?? 1;
+}
+
 export function getStageForWave(wave: number, maxWaves: number, quickMode: boolean): StageDef {
   if (wave > maxWaves) return STAGE_DEFS.observatory;
   if (quickMode) {

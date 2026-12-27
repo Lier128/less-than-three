@@ -23,6 +23,11 @@ import { GameWorld } from '../game/gameWorld';
 import { getPixelIconUrl } from '../render/pixelIcons';
 import { KeepsakeId } from '../types';
 import {
+  DefeatScreenState,
+  buildDefeatScreenHtml,
+  createInitialDefeatState,
+} from './defeatScreen';
+import {
   TitleScreenState,
   buildTitleScreenHtml,
   createInitialTitleState,
@@ -219,7 +224,8 @@ export function buildModalHtml(
   world: GameWorld,
   draftTab: DraftTabId,
   hoveredKeepsake: KeepsakeId | null,
-  titleState: TitleScreenState = createInitialTitleState()
+  titleState: TitleScreenState = createInitialTitleState(),
+  defeatState: DefeatScreenState = createInitialDefeatState()
 ): string {
   // 1. 全屏冬夜开局标题页（独立模块 src/ui/titleScreen.ts）
   if (world.phase === 'title') {
@@ -231,7 +237,7 @@ export function buildModalHtml(
     return buildHexAugmentCeremonyHtml(world);
   }
 
-  // 2C. 割爱剥离 1.75s 沉浸剧场底部条（露出中央画布亲眼见证雪地变暗/褪色/霜雾！）
+  // 2C. 割爱剥离 1.95s 沉浸剧场底部条（露出中央画布亲眼见证围炉递礼与雪地变暗/褪色/霜雾！）
   if (world.phase === 'draft' && world.draftStep === 'gift_ceremony' && world.giftCeremony) {
     const cer = world.giftCeremony;
     const comp = COMPANION_MAP[cer.companionId];
@@ -246,6 +252,7 @@ export function buildModalHtml(
               ${cer.matched ? `♥ 知音专精 ${mask(world, bond.bondTitle)} · ` : `✦ 跨界染色 ${mask(world, bond.bondTitle)} · `}已将【${mask(world, ks.name)}】留给 ${mask(world, comp.name)}
             </div>
             <div class="ceremony-quote">${mask(world, cer.thankLine)}</div>
+            ${ks.memoryNote ? `<div class="ceremony-memory-note">她留下的便签：${mask(world, ks.memoryNote)}</div>` : ''}
           </div>
           <span class="ceremony-skip-hint">点击继续 ▸</span>
         </div>
@@ -465,19 +472,39 @@ export function buildModalHtml(
   }
 
   // 3. 终局第 2/3 幕轻盈底部引导条
+  if (world.phase === 'finale_p2_knot' && world.finaleP2Sub === 'shrinking') {
+    return `
+      <div class="oak-panel finale-whisper-bar">
+        <div class="finale-whisper-title">永冬圣像碎裂 · 最后的 275px 红围巾只够圈住她一个人</div>
+        <div class="finale-whisper-sub">沿着她身旁的红金虚线滑完这最后一圈，把她护进暖环里……</div>
+      </div>`;
+  }
+
   if (world.phase === 'finale_p2_knot' && world.finaleP2Sub === 'await_uninstall_hold') {
     return `
       <div class="oak-panel finale-whisper-bar">
-        <div class="finale-whisper-title warn">红线长度不足以打结 · 唯一可用锚点：胸口核心 &lt;3</div>
+        <div class="finale-whisper-title warn">红线差 12px 够不到打结 · 唯一可用锚点：胸口核心 &lt;3</div>
         <div class="finale-whisper-sub"><b>长按 [空格] 或 [鼠标左键] 1.5 秒</b>，亲手摘下心灯扣上最后的守护死结……</div>
       </div>`;
   }
 
   if (world.phase === 'finale_p2_knot' && world.finaleP2Sub === 'silence_shutdown') {
+    const title =
+      world.finaleSilenceStage >= 2
+        ? '她跨出暖环牵住了红线 · 向漫天风雪呼唤大家借光'
+        : world.finaleSilenceStage === 1
+        ? '暖环里的她睁开了双眼，望见了圈外化作冰雕的你'
+        : '[UNIT-143 已停机] 核心读数：0（ERROR: &lt; 3）· 自保协议失效';
+    const sub =
+      world.finaleSilenceStage >= 2
+        ? '“大家——他一路分给你们的光，能借给我一下吗？”（点击可立刻唤醒）'
+        : world.finaleSilenceStage === 1
+        ? '“……143？……你把围巾和心灯全都留给我了……笨蛋……”'
+        : '“……可我好像，终于读懂「我爱你」是什么意思了。”';
     return `
       <div class="oak-panel finale-whisper-bar" id="btn-finale-awaken">
-        <div class="finale-whisper-title">[UNIT-143 关机] 核心读数：0（&lt; 3）· 自保协议失效</div>
-        <div class="finale-whisper-sub">“……可我好像，读懂 &lt;3 是什么意思了。”</div>
+        <div class="finale-whisper-title">${title}</div>
+        <div class="finale-whisper-sub">${sub}</div>
       </div>`;
   }
 
@@ -486,81 +513,92 @@ export function buildModalHtml(
     world.finaleReturnSpeaker &&
     world.finaleP3Sub !== 'heart_decode'
   ) {
+    const tipSuffix =
+      world.finaleP3Sub === 'returning_senses' ? ' <span class="finale-tap-tip">（点击可加快 ▸）</span>' : '';
     return `
       <div class="oak-panel finale-whisper-bar">
-        <div class="finale-whisper-title">${world.finaleReturnSpeaker.name}</div>
+        <div class="finale-whisper-title">${world.finaleReturnSpeaker.name}${tipSuffix}</div>
         <div class="finale-whisper-sub">${world.finaleReturnSpeaker.line}</div>
       </div>`;
   }
 
-  // 4. 破晓凯旋 / 战败熄灯结算框
-  if (world.phase === 'victory' || world.phase === 'gameover') {
-    const win = world.phase === 'victory';
+  // 4A. 通关全屏电影落幕：游戏标题浮现全屏 → 缓缓逐渐消失 → 静谧呈现「游戏结束」（告别单卡片弹窗）
+  if (world.phase === 'victory') {
     const bondCount = world.knots.length;
-    const headline = win
-      ? bondCount >= 2
-        ? '黎明归还 · 我 爱 你 &lt;3'
-        : '微光破晓 · 我 _ 你 &lt;3'
-      : '长夜微寒 · 心灯暂熄';
-    const subline = `第 ${world.wave} 夜（${world.stage.name}）的风雪吹凉了发条，可冰面还留着你的暖痕`;
+    const stageCls = `stage-${world.victoryCurtainStage}`;
+    const witnessesHtml =
+      world.knots.length > 0
+        ? `<div class="vc-witness-strip">
+             <span class="vc-witness-label">山顶见证者</span>
+             ${world.knots
+               .map((k) => {
+                 const c = COMPANION_MAP[k.companionId];
+                 return `<span class="vc-witness-chip"><img src="${c.spriteUrl}" width="20" height="20" alt="${c.name}" />${c.name}</span>`;
+               })
+               .join('')}
+           </div>`
+        : '';
 
     return `
-      <div class="modal-backdrop">
-        <div class="banana-modal ${win ? 'banana-victory-modal' : 'banana-defeat-modal'}" style="background-image:url('./assets/ui/${win ? 'modal_victory_frame.png' : 'modal_defeat_frame.png'}');">
-          <div>
-            ${
-              win
-                ? `<div class="decode-143">
-                     <span class="decode-code">UNIT - 1 · 4 · 3</span>
-                     <span class="decode-arrow">⟶</span>
-                     <span class="decode-love">I · LOVE · YOU</span>
-                   </div>`
-                : ''
-            }
-            <h2 class="settlement-heading ${win ? 'win' : 'loss'}">${headline}</h2>
-            ${win ? '' : `<div class="settlement-sub">${subline}</div>`}
+      <div class="victory-curtain-screen ${stageCls}" id="victory-curtain-screen">
+        <div class="vc-title-layer" aria-label="游戏标题落幕">
+          <img
+            class="vc-title-logo"
+            src="./assets/ui/title_logo.png"
+            alt="Less Than Three <3"
+            onerror="this.style.display='none'; this.nextElementSibling.style.display='block';"
+          />
+          <h1 class="vc-title-fallback" style="display:none;">
+            Less Than Three <span class="vc-heart-accent">&lt;3</span>
+          </h1>
+          <div class="vc-cn-lockup">
+            <span class="vc-gold-rule"></span>
+            ${pxImg('heart', 16)}
+            <span class="vc-cn-title">小 于 三</span>
+            ${pxImg('heart', 16)}
+            <span class="vc-gold-rule"></span>
+          </div>
+          <div class="vc-code-epigraph">UNIT - 1 (I) · 4 (LOVE) · 3 (YOU)</div>
+        </div>
+
+        <div class="vc-end-layer" aria-label="游戏结束">
+          <div class="vc-end-kicker">
+            <span class="vc-gold-rule short"></span>
+            <span>T H E &nbsp; E N D</span>
+            <span class="vc-gold-rule short"></span>
+          </div>
+          <h2 class="vc-end-heading">游 戏 结 束</h2>
+          <p class="vc-end-subtitle">山顶已是春天。谢谢你把「我爱你」从漫长雪夜带回给她。</p>
+
+          <div class="vc-ledger-line">
+            <span>驱散寒影 <b>${world.totalKills}</b></span>
+            <span class="vc-sep">·</span>
+            <span>倾心赠出 <b>${world.giftedHistory.length}</b> 件</span>
+            <span class="vc-sep">·</span>
+            <span>同行旅人 <b>${bondCount} / 5</b></span>
+            <span class="vc-sep">·</span>
+            <span>最炽暖光 <b>${world.maxSingleLoopDamage.toLocaleString()}</b></span>
           </div>
 
-          <div class="stat-ledger-grid">
-            <div class="stat-tile">
-              <div class="stat-tile-val">${world.totalKills}</div>
-              <div class="stat-tile-lbl">驱散寒影</div>
-            </div>
-            <div class="stat-tile">
-              <div class="stat-tile-val">${win ? `${world.giftedHistory.length} 件` : `${world.relics.size} 枚`}</div>
-              <div class="stat-tile-lbl">${win ? '倾心赠出' : '红线织法'}</div>
-            </div>
-            <div class="stat-tile">
-              <div class="stat-tile-val">${world.maxSingleLoopDamage.toLocaleString()}</div>
-              <div class="stat-tile-lbl">最炽暖光</div>
-            </div>
-            <div class="stat-tile">
-              <div class="stat-tile-val">${bondCount} / 5</div>
-              <div class="stat-tile-lbl">同行旅人</div>
-            </div>
-          </div>
+          <p class="vc-memory-line">${buildPersonalMemorySentence(world)}</p>
+          ${witnessesHtml}
 
-          <div class="controls-ribbon settlement-note">
-            ${
-              win
-                ? `<b>破晓手记：</b>${buildPersonalMemorySentence(world)}`
-                : `<b>熄灯残语：</b>[UNIT-143 低电量休眠] 第 ${world.wave} 夜的风雪真冷啊，不过红围巾还好好捂在怀里。<br/><span style="opacity:0.86;">小贴士：右键可触发闪电收招破阵；绕柱、顺风或借火命中敌人会撑起显眼的红金【织绒护盾】，能稳稳挡下一次失误。</span>`
-            }
-          </div>
-
-          <div class="title-cta-row">
-            ${
-              !win && world.isFinale
-                ? `<button class="oak-btn secondary" id="btn-retry-finale">回到山顶重守</button>`
-                : ''
-            }
-            <button class="oak-btn primary" id="btn-retry-same">
-              ${win ? '再织一程雪夜' : '重新点亮心灯'}
+          <div class="vc-end-actions">
+            <button type="button" class="vc-action-btn primary" id="btn-retry-same">
+              ${pxImg('heart', 15)}
+              <span>${world.testMode ? '重新开始本次测试' : '再织一程雪夜'}</span>
             </button>
-            <button class="oak-btn" id="btn-back-title">切换红毛线武器</button>
+            <button type="button" class="vc-action-btn" id="btn-back-title">返回主画面</button>
           </div>
         </div>
+
+        <div class="vc-skip-hint">点击屏幕或按 [空格] 跳过片尾 ▸</div>
       </div>`;
+  }
+
+  // 4B. 全屏冬夜熄灯战败界面（独立模块 src/ui/defeatScreen.ts，告别木框弹窗与四宫格卡片）
+  if (world.phase === 'gameover') {
+    return buildDefeatScreenHtml(world, defeatState);
   }
 
   return '';

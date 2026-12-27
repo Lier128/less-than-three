@@ -9,6 +9,14 @@ import {
   drawFinaleBossBar,
   drawFinaleColossusBoss,
 } from './bossRenderer';
+import {
+  drawFieldCompanions,
+  drawFinaleGatheredWitnesses,
+  drawFinaleLoveWordWeaveMarkers,
+  drawObservatoryStoryDetails,
+  drawPassingLoveLayer,
+  drawWorldSpeechBubbles,
+} from './npcAndLoveRenderer';
 import { getPixelIconCanvas } from './pixelIcons';
 import { ScarfRenderer } from './scarfRenderer';
 import {
@@ -34,6 +42,7 @@ import {
   drawWoodPillTag,
   getPlayerSpoolAnchor,
 } from './topDownSprites';
+import { DefeatSceneRenderer } from './defeatSceneRenderer';
 import { TitleSceneRenderer } from './titleSceneRenderer';
 import {
   drawEnhancedProjectilesAndParticles,
@@ -43,10 +52,15 @@ import {
   drawJuicyPopups,
 } from './vfxRenderer';
 
+const DASH_GUIDE_RING: number[] = [9, 7];
+const DASH_CEREMONY_ARC: number[] = [8, 6];
+const DASH_NONE: number[] = [];
+
 export class CanvasRenderer {
   private ctx: CanvasRenderingContext2D;
   private scarfRenderer = new ScarfRenderer();
   private titleScene = new TitleSceneRenderer();
+  private defeatScene = new DefeatSceneRenderer();
   private nightCanvas: HTMLCanvasElement;
   private nightCtx: CanvasRenderingContext2D;
   private width = 1280;
@@ -77,16 +91,47 @@ export class CanvasRenderer {
       return;
     }
 
+    if (world.phase === 'gameover') {
+      this.defeatScene.render(ctx, world, timeSec);
+      ctx.restore();
+      return;
+    }
+
     const allowShake =
       world.phase === 'playing' ||
+      world.phase === 'dying' ||
       world.phase === 'finale_p1' ||
       world.phase === 'finale_p2_knot' ||
       world.phase === 'finale_p3_heart';
-    if (allowShake && world.shakeMag > 0.4) {
-      ctx.translate(
-        (Math.random() - 0.5) * world.shakeMag * 1.5,
-        (Math.random() - 0.5) * world.shakeMag * 1.5
-      );
+    if (allowShake) {
+      const dyingProgress =
+        world.phase === 'dying'
+          ? Math.max(0, Math.min(1, world.deathAnimTimer / Math.max(0.1, world.deathAnimDuration)))
+          : 0;
+      const dyingZoom = dyingProgress > 0 ? (1 - Math.pow(1 - dyingProgress, 2.2)) * 0.08 : 0;
+      const totalZoom = world.camZoomPunch + dyingZoom;
+      const hasZoom = totalZoom > 0.0005;
+      const sx =
+        (world.shakeMag > 0.4 ? (Math.random() - 0.5) * world.shakeMag * 1.4 : 0) + world.camKickX;
+      const sy =
+        (world.shakeMag > 0.4 ? (Math.random() - 0.5) * world.shakeMag * 1.4 : 0) + world.camKickY;
+      if (hasZoom) {
+        const z = 1 + totalZoom;
+        // 死亡演出时焦点温柔向主角略微推近，聚焦发条停摆倒地一幕
+        const focusX =
+          dyingProgress > 0
+            ? this.width * 0.5 + (world.player.x - this.width * 0.5) * 0.28 * dyingProgress
+            : this.width * 0.5;
+        const focusY =
+          dyingProgress > 0
+            ? this.height * 0.5 + (world.player.y - this.height * 0.5) * 0.28 * dyingProgress
+            : this.height * 0.5;
+        ctx.translate(focusX + sx, focusY + sy);
+        ctx.scale(z, z);
+        ctx.translate(-focusX, -focusY);
+      } else if (Math.abs(sx) > 0.1 || Math.abs(sy) > 0.1) {
+        ctx.translate(sx, sy);
+      }
     }
 
     const hasColor = world.hasSenseActive('palette');
@@ -122,27 +167,49 @@ export class CanvasRenderer {
     }
 
     this.drawCampfiresAndVillagers(world, timeSec);
+    drawPassingLoveLayer(ctx, world, timeSec);
+    drawFieldCompanions(ctx, world, timeSec);
     drawStagePortal(ctx, world, timeSec);
     this.drawBraidedWoolScarfAndPlaques(world, timeSec, !hasLight || world.relics.has('ember_thread'));
 
     const foeTarget = world.isFinale ? world.herPos : world.player;
+    let enemyById: Map<number, (typeof world.enemies)[number]> | undefined;
+    for (let i = 0; i < world.enemies.length; i++) {
+      if (world.enemies[i].kind === 'prism_weaver' && world.enemies[i].beamTargetId) {
+        enemyById = new Map();
+        for (let j = 0; j < world.enemies.length; j++) {
+          enemyById.set(world.enemies[j].id, world.enemies[j]);
+        }
+        break;
+      }
+    }
     for (const e of world.enemies) {
-      drawTopDownEnemy(ctx, e, foeTarget, timeSec, hasColor, world.enemies);
+      drawTopDownEnemy(ctx, e, foeTarget, timeSec, hasColor, world.enemies, enemyById);
     }
 
-    drawCombatVfxLayer(ctx, world, timeSec);
+    if (world.phase !== 'victory') {
+      drawCombatVfxLayer(ctx, world, timeSec);
+    }
     this.drawChargeVfxAndCourier(world, timeSec);
     this.drawFlyingThreads(world);
     this.drawFlyingFlowers(world, timeSec);
     drawEnhancedProjectilesAndParticles(ctx, world);
     drawImpactLinesLayer(ctx, world);
     if (world.isFinale) {
+      drawObservatoryStoryDetails(ctx, world, timeSec);
+      drawFinaleGatheredWitnesses(ctx, world, timeSec);
       drawFinaleBossAttacksLayer(ctx, world, timeSec);
       drawFinaleInteractiveLayer(ctx, world, timeSec);
+      drawFinaleLoveWordWeaveMarkers(ctx, world, timeSec);
     }
-    drawMiniBossBar(ctx, world);
-    drawFinaleBossBar(ctx, world, timeSec);
-    drawJuicyPopups(ctx, world, timeSec);
+    if (world.phase !== 'dying') {
+      drawMiniBossBar(ctx, world);
+      drawFinaleBossBar(ctx, world, timeSec);
+    }
+    if (world.phase !== 'victory') {
+      drawWorldSpeechBubbles(ctx, world);
+      drawJuicyPopups(ctx, world, timeSec);
+    }
     drawImpactScreenFlash(ctx, world);
 
     // [4] 占星水晶镜失明感官：外围凝起冰霜星雾隧道暗边！
@@ -158,6 +225,16 @@ export class CanvasRenderer {
     // 篝火割爱 1.75s 沉浸剥离演出：直接在当前雪地舞台展示把信物递给旅人的一幕！
     if (world.phase === 'draft' && world.draftStep === 'gift_ceremony' && world.giftCeremony) {
       this.drawGiftCeremonyOverlay(world, timeSec);
+    }
+
+    // 人物心灯熄灭死亡幕布：倒地后夜幕柔和收拢为深靛，无缝衔接到「心灯暂熄」战败画卷
+    if (world.phase === 'dying') {
+      this.drawDeathCurtainOverlay(world);
+    }
+
+    // 终局通关全屏电影级星穹幕布（为全屏游戏标题浮现 → 逐渐消失 → 游戏结束铺陈静谧破晓画卷）
+    if (world.phase === 'victory') {
+      this.drawVictoryCurtainBackdrop(world, timeSec);
     }
     ctx.restore();
   }
@@ -347,7 +424,6 @@ export class CanvasRenderer {
   private drawSpawnTelegraphs(world: GameWorld, timeSec: number): void {
     const ctx = this.ctx;
     const hasMapRadar = world.hasSenseActive('map');
-    const penActive = world.hasSenseActive('pen');
     for (const tg of world.spawnTelegraphs) {
       const progress = 1 - tg.timer / tg.maxTimer;
       const isElite =
@@ -366,40 +442,27 @@ export class CanvasRenderer {
       ctx.translate(tg.x, tg.y);
       ctx.fillStyle = isElite ? 'rgba(255, 51, 85, 0.20)' : 'rgba(0, 180, 216, 0.18)';
       ctx.beginPath();
-      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.arc(0, 0, isElite ? 24 : 20, 0, Math.PI * 2);
       ctx.fill();
 
-      const outerR = 22 + (1 - progress) * 34;
+      const outerR = 22 + (1 - progress) * 32;
       ctx.strokeStyle = col;
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = isElite ? 3.0 : 2.4;
       ctx.beginPath();
       ctx.arc(0, 0, outerR, timeSec * 4, timeSec * 4 + Math.PI * 1.7);
       ctx.stroke();
 
-      const tagMap: Partial<Record<typeof tg.kind, string>> = {
-        scissor_crab: '!剪蟹',
-        frost_rhino: '!重犀',
-        frost_priest: '!歌者',
-        icicle_caster: '!冰弓',
-        split_snowball: '!雪团',
-        snow_roller: '!滚球',
-        pine_burrower: '!雪貂',
-        lantern_moth: '!寒蛾',
-        ice_skater_wraith: '!冰刃',
-        glacier_turtle: '!冰龟',
-        clockwork_hound: '!双犬',
-        pendulum_golem: '!铜傀',
-        storm_herald: '!唤潮',
-        mirror_husk: '!089',
-        frost_bomber: '!甲虫',
-        prism_weaver: '!折光',
-      };
-      const tag = maskTextWithLovePreserved(tagMap[tg.kind] ?? '!', penActive);
+      // 纯视觉危险菱核与感叹符号（Spec 022：彻底去掉每圈汉字标签，画面更干净且零字噪）
       ctx.fillStyle = isElite ? '#ffccd5' : '#caf0f8';
-      ctx.font = '900 12px monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(tag, 0, 0);
+      if (isElite) {
+        ctx.fillRect(-4, -7, 2.6, 8);
+        ctx.fillRect(1.4, -7, 2.6, 8);
+        ctx.fillRect(-4, 3.5, 2.6, 2.6);
+        ctx.fillRect(1.4, 3.5, 2.6, 2.6);
+      } else {
+        ctx.fillRect(-1.4, -7, 2.8, 8);
+        ctx.fillRect(-1.4, 3.5, 2.8, 2.8);
+      }
       ctx.restore();
     }
   }
@@ -410,7 +473,7 @@ export class CanvasRenderer {
     let targetX = 640;
     let targetY = 215;
     let r = 64;
-    let msg = '绕怪画圈收网 · 左键织步滑闪 · 右键闪电封口';
+    let msg = '绕怪画圈 · 左键滑闪 · 右键封口';
     let col = '#ffd166';
     let pillLabel = '绕一圈';
     let showOrbitArrows = world.weapon === 'loop_scarf';
@@ -419,15 +482,15 @@ export class CanvasRenderer {
       targetX = world.enemies[0].x;
       targetY = world.enemies[0].y;
       if (world.weapon === 'taut_fist') {
-        msg = '按住左键蓄力松手出重拳 · 右键闪现雷拳破防';
+        msg = '按住左键蓄力重拳 · 右键雷拳';
         pillLabel = '蓄力重拳';
         showOrbitArrows = false;
       } else if (world.weapon === 'shuttle_needle') {
-        msg = 'WASD 移动 · 左键瞄准射针 · 右键随时扯线收割';
+        msg = 'WASD 移动 · 左键射针 · 右键收线';
         pillLabel = '射针收线';
         showOrbitArrows = false;
       } else {
-        msg = '绕怪画圈收网 · 左键织步滑闪 · 右键闪电封口';
+        msg = '绕怪画圈 · 左键滑闪 · 右键封口';
         pillLabel = '绕一圈';
       }
     } else if (world.tutorialStep === 1) {
@@ -439,32 +502,26 @@ export class CanvasRenderer {
       targetX = v.x;
       targetY = v.y;
       r = 54;
-      col = '#ffd166';
-      pillLabel =
-        world.weapon === 'taut_fist'
-          ? '重拳破冰'
-          : world.weapon === 'shuttle_needle'
-          ? '钉针救人'
-          : '绕圈救人';
+      col = '#ff8fa3';
+      pillLabel = '传递暖意';
       msg =
         world.weapon === 'taut_fist'
-          ? '对准冰晶蓄力出拳，把旅人救出来'
+          ? '击碎寒冰，把胸口的暖意传给旅人'
           : world.weapon === 'shuttle_needle'
-          ? '朝冰晶射针再右键扯线，把旅人救出来'
-          : '绕着冰晶画一圈，旅人就会系上红线跟你走';
+          ? '射针扯线破冰，把暖意传给旅人'
+          : '绕冰晶画圈，把胸口的暖意传给旅人';
     } else if (world.tutorialStep === 2 && world.campfires.length > 0) {
       targetX = world.campfires[0].x;
       targetY = world.campfires[0].y;
       r = 56;
       col = '#ff9f1c';
       pillLabel = '借火破甲';
-      msg = '借篝火命中敌人可灼烧破甲，还能拿到一层织绒护盾';
+      msg = '借篝火命中寒影，灼烧破甲并获护盾';
     } else {
       ctx.restore();
       return;
     }
 
-    // 暖金旋转虚线引导环 + 顺时针绕圈小箭头（避免红圈被误判为怪物爆炸预警！）
     const ringR = r + Math.sin(timeSec * 4.5) * 3.5;
     ctx.save();
     ctx.translate(targetX, targetY);
@@ -473,9 +530,9 @@ export class CanvasRenderer {
     ctx.arc(0, 0, ringR, 0, Math.PI * 2);
     ctx.strokeStyle = col;
     ctx.lineWidth = 2.4;
-    ctx.setLineDash([9, 7]);
+    ctx.setLineDash(DASH_GUIDE_RING);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
 
     if (showOrbitArrows) {
       ctx.fillStyle = col;
@@ -505,32 +562,16 @@ export class CanvasRenderer {
       'bold 11px "Microsoft YaHei", sans-serif'
     );
 
-    // 精致暖羊皮纸橡木卷轴引导飘带（彻底替换丑陋的霓虹粉黑框！）
-    ctx.font = 'bold 12.5px "Microsoft YaHei", sans-serif';
-    const textW = ctx.measureText(msg).width;
-    const boxW = Math.min(540, Math.ceil(textW) + 34);
-    const boxH = 28;
-    const bx = 640 - boxW / 2;
-    const by = 68;
-
-    ctx.fillStyle = 'rgba(246, 227, 186, 0.94)';
-    ctx.beginPath();
-    ctx.roundRect(bx, by, boxW, boxH, 8);
-    ctx.fill();
-    ctx.lineWidth = 2.4;
-    ctx.strokeStyle = '#4a2315';
-    ctx.stroke();
-
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = '#c67d3b';
-    ctx.beginPath();
-    ctx.roundRect(bx + 2.5, by + 2.5, boxW - 5, boxH - 5, 6);
-    ctx.stroke();
-
-    ctx.fillStyle = '#3e1f14';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(msg, 640, by + boxH / 2 + 0.5);
+    // 改用离屏缓存的紧凑暖木飘带（零每帧 measureText / fillText！）
+    drawWoodPillTag(
+      ctx,
+      640,
+      74,
+      msg,
+      '#fff5dc',
+      col,
+      'bold 12px "Microsoft YaHei", sans-serif'
+    );
     ctx.restore();
   }
 
@@ -626,7 +667,7 @@ export class CanvasRenderer {
         ctx.lineWidth = 2.5;
         ctx.strokeStyle = '#ffd166';
         ctx.stroke();
-        ctx.drawImage(getPixelIconCanvas(c.keepsakeId, 2), c.x - 11, c.y - 11, 22, 22);
+        ctx.drawImage(getPixelIconCanvas(c.keepsakeId ?? 'heart', 2), c.x - 11, c.y - 11, 22, 22);
         ctx.restore();
       }
 
@@ -709,19 +750,24 @@ export class CanvasRenderer {
         ? Math.min(1, world.fistPunchAnimTimer / world.fistPunchDuration)
         : 0;
 
+    const isDying = world.phase === 'dying';
+    const deathProgress = isDying
+      ? Math.max(0.01, Math.min(1, world.deathAnimTimer / Math.max(0.1, world.deathAnimDuration)))
+      : 0;
+
     drawTopDownCourier(
       ctx,
       world.player,
       world.playerVel,
       timeSec,
-      world.dashTimer > 0 || isChargeRushing || world.weaveSlideDashTimer > 0,
+      !isDying && (world.dashTimer > 0 || isChargeRushing || world.weaveSlideDashTimer > 0),
       world.playerFrozenStatue,
-      world.invulnTimer > 0 && !isChargeRushing && Math.floor(timeSec * 16) % 2 === 0,
+      !isDying && world.invulnTimer > 0 && !isChargeRushing && Math.floor(timeSec * 16) % 2 === 0,
       world.weapon === 'taut_fist',
       8 - world.bodyKeepsakes.size,
       world.playerAnimPhase,
-      world.hearts > 0 && world.hearts < 3 && world.phase === 'playing',
-      world.playerIsMoving,
+      !isDying && world.hearts > 0 && world.hearts < 3 && world.phase === 'playing',
+      !isDying && world.playerIsMoving,
       {
         bankAngle: world.playerBankAngle,
         squash: world.playerSquash,
@@ -731,9 +777,9 @@ export class CanvasRenderer {
         scarfTip: world.playerScarfTip,
         afterimages: world.playerAfterimages,
         fistChargeRatio: world.fistChargeRatio,
-        isChargingFist: world.isChargingFist,
+        isChargingFist: !isDying && world.isChargingFist,
         fistAimAngle: world.fistAimAngle,
-        fistPunchAnimRatio,
+        fistPunchAnimRatio: isDying ? 0 : fistPunchAnimRatio,
         fistPunchSide: world.fistPunchSide,
         fistPunchHeavy: world.fistPunchHeavy,
         fistPunchAngle: world.fistPunchAngle,
@@ -746,6 +792,8 @@ export class CanvasRenderer {
         weaveSlideReady: world.weaveSlideCd <= 0,
         loopFlowActive: world.loopFlowTimer > 0,
         comboCount: world.comboCount,
+        deathProgress,
+        deathFallSide: world.deathFallSide,
       }
     );
 
@@ -823,42 +871,55 @@ export class CanvasRenderer {
 
     drawFinaleColossusBoss(ctx, world, timeSec, hasColor);
 
-    // 终局 P2 冰封瞬间：圈内的她苏醒，向圈外化作冰雕的你牵出一道双层流光金红丝线（零 shadowBlur）
+    // 终局 P2 冰封瞬间：阶段 1 起圈内的她苏醒，阶段 2 跨出暖环半步，向圈外化作冰雕的你牵出一道流光金红丝线！
+    const awakenedInP2 =
+      world.phase === 'finale_p2_knot' &&
+      world.playerFrozenStatue &&
+      world.finaleSilenceStage >= 1;
+    const herSteppedPos = awakenedInP2
+      ? {
+          x: world.herPos.x + (world.player.x - world.herPos.x) * 0.28 * world.herAwakenStep,
+          y: world.herPos.y + (world.player.y - world.herPos.y) * 0.28 * world.herAwakenStep,
+        }
+      : world.herPos;
+
     if (world.phase === 'finale_p2_knot' && world.playerFrozenStatue) {
       ctx.save();
-      const mx = (world.herPos.x + world.player.x) / 2;
-      const my = (world.herPos.y + world.player.y) / 2 - 28;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(world.herPos.x, world.herPos.y);
-      ctx.quadraticCurveTo(mx, my, world.player.x, world.player.y);
-      ctx.globalAlpha = 0.34;
-      ctx.strokeStyle = '#ff5d8f';
-      ctx.lineWidth = 11;
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#ffd166';
-      ctx.lineWidth = 3.5;
-      ctx.stroke();
-
-      for (let k = 0; k < 3; k++) {
-        const u = (timeSec * 0.55 + k / 3) % 1;
-        const bx =
-          (1 - u) * (1 - u) * world.herPos.x +
-          2 * (1 - u) * u * mx +
-          u * u * world.player.x;
-        const by =
-          (1 - u) * (1 - u) * world.herPos.y +
-          2 * (1 - u) * u * my +
-          u * u * world.player.y;
-        ctx.fillStyle = '#fff8e7';
+      if (awakenedInP2) {
+        const mx = (herSteppedPos.x + world.player.x) / 2;
+        const my = (herSteppedPos.y + world.player.y) / 2 - 28;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(bx, by, 4, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(herSteppedPos.x, herSteppedPos.y);
+        ctx.quadraticCurveTo(mx, my, world.player.x, world.player.y);
+        ctx.globalAlpha = 0.34;
+        ctx.strokeStyle = '#ff5d8f';
+        ctx.lineWidth = 11;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+
+        for (let k = 0; k < 3; k++) {
+          const u = (timeSec * 0.55 + k / 3) % 1;
+          const bx =
+            (1 - u) * (1 - u) * herSteppedPos.x +
+            2 * (1 - u) * u * mx +
+            u * u * world.player.x;
+          const by =
+            (1 - u) * (1 - u) * herSteppedPos.y +
+            2 * (1 - u) * u * my +
+            u * u * world.player.y;
+          ctx.fillStyle = '#fff8e7';
+          ctx.beginPath();
+          ctx.arc(bx, by, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       // 圈外小木偶胸口余温渐熄的微弱琥珀红点
-      const ember = Math.max(0, 1 - world.finaleHeartDimTimer / 1.2);
+      const ember = Math.max(0, 1 - world.finaleHeartDimTimer / 1.45);
       if (ember > 0.02) {
         ctx.globalAlpha = ember * 0.36;
         ctx.fillStyle = '#ffd166';
@@ -874,8 +935,11 @@ export class CanvasRenderer {
       ctx.restore();
     }
 
-    // 终局 P3 结余干花春绽：一路舍不得花掉的冬日干花，在山顶全部开成真实春花！
-    if (world.phase === 'finale_p3_heart' && world.finaleSpringFlowers.length > 0) {
+    // 终局 P3 / 通关落幕 结余干花春绽：一路舍不得花掉的冬日干花，在山顶全部开成真实春花！
+    if (
+      (world.phase === 'finale_p3_heart' || world.phase === 'victory') &&
+      world.finaleSpringFlowers.length > 0
+    ) {
       ctx.save();
       for (const fl of world.finaleSpringFlowers) {
         const bloom = Math.min(1, Math.max(0, (world.heartSupernovaAnim + world.finaleHeartWeaveProgress + 0.35 - fl.delay * 0.35)));
@@ -926,14 +990,22 @@ export class CanvasRenderer {
     }
 
     const drawHerAt =
-      world.phase === 'finale_p3_heart' && world.finaleP3Sub === 'player_weave_heart'
+      world.phase === 'victory' ||
+      (world.phase === 'finale_p3_heart' &&
+        (world.finaleP3Sub === 'player_weave_heart' || world.finaleP3Sub === 'heart_decode'))
         ? world.herWeavePos
-        : world.herPos;
+        : herSteppedPos;
 
     ctx.save();
-    ctx.translate(drawHerAt.x, drawHerAt.y);
+    const coldShiverX =
+      world.phase === 'finale_p1' && world.herWarmth < 55
+        ? Math.sin(timeSec * 28) * 1.4
+        : 0;
+    ctx.translate(drawHerAt.x + coldShiverX, drawHerAt.y);
 
-    if (world.playerFrozenStatue || world.phase === 'finale_p3_heart') {
+    const herAwakeVisual =
+      awakenedInP2 || world.phase === 'finale_p3_heart' || world.phase === 'victory';
+    if (herAwakeVisual) {
       drawGlowStamp(
         ctx,
         0,
@@ -945,7 +1017,7 @@ export class CanvasRenderer {
     }
 
     const herSprite =
-      (world.playerFrozenStatue || world.phase === 'finale_p3_heart') && sprites.awakenedGirl
+      herAwakeVisual && sprites.awakenedGirl
         ? sprites.awakenedGirl
         : sprites.sleepingGirl;
     if (herSprite) ctx.drawImage(herSprite, -32, -34, 64, 64);
@@ -963,17 +1035,16 @@ export class CanvasRenderer {
       ctx.stroke();
 
       const shrinking = world.finaleShrinkElapsed < world.finaleShrinkDuration;
-      const curLen = world.getMaxScarfLength();
       drawWoodPillTag(
         ctx,
         0,
         -76,
         shrinking
-          ? `寒霜冻短围巾 (${curLen}px) · 仅够绕她织完最后一圈`
+          ? '寒霜冻短围巾 · 仅够绕她织完最后一圈'
           : '仅剩 275px · 绕着她闭合最后的守护红环',
         '#fff3b0',
         '#ffd166',
-        'bold 12.5px "Microsoft YaHei", sans-serif'
+        'bold 12px "Microsoft YaHei", sans-serif'
       );
     }
     ctx.restore();
@@ -1022,6 +1093,25 @@ export class CanvasRenderer {
       ctx.drawImage(vigOv, 0, 0, this.width, this.height);
     }
 
+    // 中央暖石篝火与围坐观礼的其他已获救同行旅人，营造围炉割爱温度！
+    drawTopDownCampfire(ctx, 640, 392, 0.65, 0, 3.2, null, timeSec, 3, 3, false, 0);
+    const watchers = world.knots
+      .map((k) => k.companionId)
+      .filter((cid) => cid !== cer.companionId)
+      .slice(0, 4);
+    for (let wi = 0; wi < watchers.length; wi++) {
+      const wsp = getCompanionSprite(watchers[wi]);
+      if (!wsp || !wsp.complete || wsp.naturalWidth <= 0) continue;
+      const wx = 530 + wi * 74;
+      const wy = 264 + (wi % 2) * 10;
+      const bounce = flyP >= 0.9 ? Math.abs(Math.sin(timeSec * 8 + wi)) * 4 : 0;
+      drawGlowStamp(ctx, wx, wy, 28, 'rgba(255, 214, 130, 0.35)');
+      ctx.drawImage(wsp, wx - 20, wy - 24 - bounce, 40, 40);
+      if (flyP >= 0.92) {
+        ctx.drawImage(getPixelIconCanvas('heart', 1), wx - 6, wy - 36 - bounce, 12, 12);
+      }
+    }
+
     // 左侧 UNIT-143 俯身递出信物
     drawTopDownCourier(ctx, robotPos, { x: 1, y: 0 }, timeSec, false, false, false, false, 8 - world.bodyKeepsakes.size, 0, false, false);
 
@@ -1041,6 +1131,9 @@ export class CanvasRenderer {
     if (sp && sp.complete && sp.naturalWidth > 0) {
       const hop = flyP >= 0.9 ? Math.abs(Math.sin(timeSec * 12)) * 6 : 0;
       ctx.drawImage(sp, compPos.x - 32, compPos.y - 36 - hop, 64, 64);
+      if (flyP >= 0.88) {
+        ctx.drawImage(getPixelIconCanvas('heart', 2), compPos.x - 8, compPos.y - 54 - hop, 16, 16);
+      }
     }
 
     // 从胸口飞向旅人的流光信物轨迹
@@ -1049,9 +1142,9 @@ export class CanvasRenderer {
     ctx.quadraticCurveTo(640, 275, compPos.x, compPos.y - 6);
     ctx.strokeStyle = 'rgba(255, 209, 102, 0.45)';
     ctx.lineWidth = 4;
-    ctx.setLineDash([8, 6]);
+    ctx.setLineDash(DASH_CEREMONY_ARC);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
 
     ctx.fillStyle = '#2b160e';
     ctx.beginPath();
@@ -1061,6 +1154,89 @@ export class CanvasRenderer {
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.drawImage(getPixelIconCanvas(cer.keepsakeId, 2), orbX - 12, orbY - 12, 24, 24);
+    ctx.restore();
+  }
+
+  private drawDeathCurtainOverlay(world: GameWorld): void {
+    const ctx = this.ctx;
+    const t = Math.max(0, world.deathAnimTimer);
+    const dur = Math.max(0.2, world.deathAnimDuration);
+    const p = Math.min(1, t / dur);
+
+    ctx.save();
+    // 1. 0.18..1.0 期间使用预渲染暗角柔化四周，聚光主角倒地位置（零每帧渐变分配）
+    if (p > 0.14) {
+      const vigOv = getScreenOverlayCanvas('ceremony_vig');
+      if (vigOv) {
+        ctx.globalAlpha = Math.min(0.82, (p - 0.14) * 1.15);
+        ctx.drawImage(vigOv, 0, 0, this.width, this.height);
+      }
+    }
+
+    // 2. 0.96s..1.65s 柔和深靛合幕，与 DefeatSceneRenderer 的 #090d1c 淡入无缝衔接
+    const fadeStart = dur * 0.58;
+    if (t > fadeStart) {
+      const fadeT = Math.min(1, (t - fadeStart) / Math.max(0.1, dur - fadeStart));
+      const eased = fadeT * fadeT * (3 - 2 * fadeT);
+      ctx.globalAlpha = eased;
+      ctx.fillStyle = '#090d1c';
+      ctx.fillRect(0, 0, this.width, this.height);
+
+      // 幕布将合之际在主角位置留下一丝极轻的暖红心灯余光渐隐
+      const emberAlpha = Math.max(0, (1 - fadeT) * 0.65);
+      if (emberAlpha > 0.02) {
+        drawGlowStamp(
+          ctx,
+          world.player.x,
+          world.player.y + 4,
+          44,
+          'rgba(255, 93, 143, 0.55)',
+          'rgba(255, 209, 102, 0.22)',
+          emberAlpha
+        );
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawVictoryCurtainBackdrop(world: GameWorld, timeSec: number): void {
+    const ctx = this.ctx;
+    const t = Math.max(0, world.victoryCurtainTimer);
+    // 幕布由破晓微暗柔和渐深至沉静星穹（保留山顶春花与相拥剪影的淡淡温度）
+    const veilAlpha = Math.min(0.82, 0.42 + Math.min(1, t / 2.2) * 0.4);
+
+    ctx.save();
+    ctx.fillStyle = `rgba(11, 13, 27, ${veilAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    // 柔和中心暖金破晓光晕（随标题淡出而收束成静谧星辉）
+    const titleGlowWeight =
+      world.victoryCurtainStage === 'title_in'
+        ? Math.min(1, t / 1.4)
+        : world.victoryCurtainStage === 'title_out'
+        ? Math.max(0.28, 1 - (t - 3.4) / 2.4)
+        : 0.42;
+    const breath = 1 + Math.sin(timeSec * 1.6) * 0.05;
+    drawGlowStamp(
+      ctx,
+      640,
+      344,
+      360 * breath,
+      'rgba(255, 214, 128, 0.24)',
+      'rgba(255, 108, 138, 0.12)',
+      titleGlowWeight
+    );
+
+    // 极轻盈的星穹闪烁星点（零重绘压力，营造冬去春来的片尾夜空氛围）
+    for (let i = 0; i < 28; i++) {
+      const sx = ((i * 197 + 83) % 1200) + 40;
+      const sy = ((i * 131 + 47) % 620) + 40;
+      const tw = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(timeSec * (1.2 + (i % 4) * 0.45) + i * 1.7));
+      ctx.globalAlpha = tw * 0.55;
+      ctx.fillStyle = i % 3 === 0 ? '#ffd884' : i % 3 === 1 ? '#ffd0dc' : '#e4f2ff';
+      const sz = i % 5 === 0 ? 3 : 2;
+      ctx.fillRect(sx, sy, sz, sz);
+    }
     ctx.restore();
   }
 

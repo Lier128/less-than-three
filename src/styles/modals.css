@@ -1004,6 +1004,50 @@
   margin-top: 2px;
 }
 
+.finale-tap-tip {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #9e5324;
+  margin-left: 4px;
+}
+
+.ceremony-memory-note {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #8c4a22;
+  margin-top: 2px;
+}
+
+.victory-companions-inline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+  padding: 4px 44px 0;
+  border-top: 1px dashed rgba(140, 75, 32, 0.35);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #6b3b1c;
+}
+
+.vc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px 1px 3px;
+  border-radius: 999px;
+  background: rgba(255, 250, 236, 0.72);
+  border: 1px solid rgba(140, 75, 32, 0.45);
+  color: #3a1c11;
+}
+
+.vc-chip img {
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
 /* ===== v5.4 红线织法三阶全屏仪式（Nano Banana 定制卡框 + 16 枚像素图标 + 单卡独立重随） ===== */
 @keyframes hexCardDealIn {
   0% {
@@ -1796,5 +1840,313 @@
   align-items: center;
   gap: 10px;
   text-align: left;
+}
+
+/* ===== Spec 021: 全屏电影级破晓落幕（游戏标题全屏浮现 → 缓缓逐渐消失 → 游戏结束） ===== */
+.victory-curtain-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: #f9edd4;
+}
+
+.vc-title-layer,
+.vc-end-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 40px 80px;
+}
+
+.vc-title-layer {
+  gap: 14px;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
+.victory-curtain-screen.stage-title_in .vc-title-layer {
+  animation: vc-title-appear 1.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.victory-curtain-screen.stage-title_out .vc-title-layer {
+  animation: vc-title-dissolve 2.05s cubic-bezier(0.32, 0, 0.25, 1) forwards;
+}
+
+.victory-curtain-screen.stage-ended .vc-title-layer {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.vc-title-logo {
+  width: 452px;
+  max-width: 62%;
+  max-height: 48%;
+  height: auto;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.vc-title-fallback {
+  margin: 0;
+  font-size: 64px;
+  font-weight: 900;
+  color: #ffd985;
+  letter-spacing: -0.02em;
+  text-shadow: 0 5px 0 #3a1a0d, 0 14px 36px rgba(6, 8, 20, 0.9);
+}
+
+.vc-heart-accent {
+  color: #ff5568;
+}
+
+.vc-cn-lockup {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.vc-gold-rule {
+  height: 1.5px;
+  width: 92px;
+  background: linear-gradient(90deg, rgba(255, 214, 128, 0), rgba(255, 214, 128, 0.88), rgba(255, 214, 128, 0));
+}
+
+.vc-gold-rule.short {
+  width: 58px;
+}
+
+.vc-cn-title {
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 0.48em;
+  padding-left: 0.48em;
+  color: #fff2d6;
+  text-shadow: 0 3px 16px rgba(6, 8, 22, 0.92);
+}
+
+.vc-code-epigraph {
+  margin-top: 6px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  padding-left: 0.28em;
+  color: #ffd884;
+  opacity: 0.9;
+  text-shadow: 0 2px 12px rgba(6, 8, 22, 0.9);
+}
+
+/* 阶段 3：标题彻底消失后，温柔渐显的纯净全屏「游戏结束」谢幕页（无厚木框弹窗！） */
+.vc-end-layer {
+  gap: 11px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  will-change: opacity, transform;
+}
+
+.victory-curtain-screen.stage-ended .vc-end-layer {
+  visibility: visible;
+  pointer-events: auto;
+  animation: vc-end-appear 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vc-end-kicker {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #f4c878;
+  opacity: 0.88;
+}
+
+.vc-end-heading {
+  margin: 2px 0 0;
+  font-size: 46px;
+  font-weight: 900;
+  letter-spacing: 0.34em;
+  padding-left: 0.34em;
+  color: #fff6e0;
+  text-shadow: 0 4px 24px rgba(255, 198, 108, 0.28), 0 4px 14px rgba(6, 8, 20, 0.95);
+}
+
+.vc-end-subtitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #e8d8bc;
+  letter-spacing: 0.06em;
+  text-shadow: 0 2px 10px rgba(6, 8, 20, 0.9);
+}
+
+.vc-ledger-line {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 9px 24px;
+  border-top: 1px solid rgba(255, 214, 128, 0.28);
+  border-bottom: 1px solid rgba(255, 214, 128, 0.28);
+  font-size: 13px;
+  font-weight: 700;
+  color: #dccbb0;
+}
+
+.vc-ledger-line b {
+  color: #ffe094;
+  font-weight: 900;
+}
+
+.vc-sep {
+  color: rgba(255, 214, 128, 0.45);
+}
+
+.vc-memory-line {
+  margin: 4px 0 0;
+  max-width: 720px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: #d6c7ae;
+}
+
+.vc-witness-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.vc-witness-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: #cbb899;
+  margin-right: 4px;
+}
+
+.vc-witness-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px 3px 6px;
+  border-radius: 999px;
+  background: rgba(255, 244, 218, 0.08);
+  border: 1px solid rgba(255, 214, 128, 0.34);
+  font-size: 12px;
+  font-weight: 800;
+  color: #f7e6c4;
+}
+
+.vc-witness-chip img {
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.vc-end-actions {
+  margin-top: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.vc-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 24px;
+  border-radius: 8px;
+  background: rgba(255, 245, 224, 0.08);
+  border: 1.5px solid rgba(244, 190, 106, 0.48);
+  color: #f3e4c8;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: transform 160ms ease, background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.vc-action-btn:hover {
+  transform: translateY(-2px);
+  background: rgba(244, 190, 106, 0.18);
+  border-color: #ffd884;
+  color: #fffaf0;
+}
+
+.vc-action-btn.primary {
+  background: linear-gradient(180deg, rgba(212, 62, 78, 0.88) 0%, rgba(154, 34, 48, 0.92) 100%);
+  border-color: #ffd479;
+  color: #fffaf0;
+  box-shadow: 0 8px 24px rgba(176, 36, 52, 0.42);
+}
+
+.vc-action-btn.primary:hover {
+  background: linear-gradient(180deg, rgba(228, 76, 92, 0.94) 0%, rgba(172, 40, 56, 0.96) 100%);
+}
+
+.vc-skip-hint {
+  position: absolute;
+  right: 28px;
+  bottom: 20px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(245, 231, 202, 0.56);
+  pointer-events: none;
+  transition: opacity 400ms ease;
+}
+
+.victory-curtain-screen.stage-ended .vc-skip-hint {
+  opacity: 0;
+}
+
+@keyframes vc-title-appear {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vc-title-dissolve {
+  0% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-16px) scale(1.04);
+  }
+}
+
+@keyframes vc-end-appear {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 

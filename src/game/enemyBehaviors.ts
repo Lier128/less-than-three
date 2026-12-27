@@ -284,6 +284,7 @@ export function spawnMiniBoss(
     life: 0.55,
     maxLife: 0.55,
   });
+  sound.playBossIntro();
   sound.playFireBurst();
   host.shakeMag = Math.max(host.shakeMag, 8.5);
 
@@ -327,6 +328,9 @@ export function spawnMiniBoss(
 
   addPopup(host, pos.x, pos.y - 44, meta[kind].title, '#ffd166', 1.35, meta[kind].sub);
   host.pushSystemLog(`[强敌现身] ${boss.bossName}`, meta[kind].tip, 'warn');
+  if (kind === 'mirror_self') {
+    host.onMirrorSelfEvent?.(boss, 'spawn');
+  }
 }
 
 export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void {
@@ -699,7 +703,7 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
           e.duelStanceTimer = 2.2;
           e.duelFacingLock = Math.atan2(dy, dx);
           sound.playFrostShrinkTick();
-          addPopup(host, e.x, e.y - 42, '霜兽吸火架势 · 绕背破炉！', '#ff758f', 1.18);
+          addPopup(host, e.x, e.y - 42, '吸火架势 · 绕背!', '#ff758f', 1.06);
         } else {
           const ba = Math.atan2(dy, dx);
           if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
@@ -719,7 +723,7 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
               visualKind: 'orb',
             });
             sound.playFireBurst();
-            addPopup(host, e.x, e.y - 42, '熔霜巨球 · 击回破甲！', '#ffd166', 1.18);
+            addPopup(host, e.x, e.y - 42, '熔霜球 · 弹反!', '#ffd166', 1.06);
           }
         }
       }
@@ -776,7 +780,7 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
             fromBoss: true,
           });
         }
-        addPopup(host, e.x, e.y - 42, '吞火过热吐息 · 绕背双倍伤害！', '#ff9f1c', 1.28);
+        addPopup(host, e.x, e.y - 42, '过热吐息 · 绕背!', '#ff9f1c', 1.1);
       }
 
       // 过热扫射冰焰吐息（修复漏判：站入 128px 火焰扇形内直接持续灼伤扣心！）
@@ -851,7 +855,7 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
           e.duelStanceTimer = 2.3;
           e.duelFacingLock = Math.atan2(dy, dx);
           sound.playFrostShrinkTick();
-          addPopup(host, e.x, e.y - 42, '蛛王双剪架招 · 绕背断轴！', '#ff758f', 1.2);
+          addPopup(host, e.x, e.y - 42, '双剪架招 · 绕背!', '#ff758f', 1.06);
         } else if (host.enemyProjectiles.length < CAPS.ENEMY_PROJECTILES) {
           const sa = Math.atan2(dy, dx);
           host.enemyProjectiles.push({
@@ -870,7 +874,7 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
             visualKind: 'orb',
           });
           sound.playDash();
-          addPopup(host, e.x, e.y - 42, '寒丝锚球 · 击回反缠蛛王！', '#ffd166', 1.18);
+          addPopup(host, e.x, e.y - 42, '寒丝球 · 弹反!', '#ffd166', 1.06);
         }
       }
 
@@ -896,7 +900,7 @@ export function updateEnemiesAndHazards(host: EnemyUpdateHost, dt: number): void
           if (e.hp < e.maxHp * 0.6 && host.stage.pillars.length > 0 && Math.random() < 0.45) {
             const pier = host.stage.pillars[Math.floor(Math.random() * host.stage.pillars.length)];
             e.hookTarget = { x: pier.x + (e.x < pier.x ? 95 : -95), y: pier.y };
-            addPopup(host, e.x, e.y - 34, '蛛王钩墩跃迁 · 摆锤可断丝！', '#90e0ef', 1.12);
+            addPopup(host, e.x, e.y - 34, '钩墩跃迁!', '#90e0ef', 1.02);
           } else if (host.stage.id === 'clocktower_bridge' && Math.random() < 0.55) {
             triggerSpiderCrossBridgeWeb(host, e, baseTarget);
           } else {

@@ -7,10 +7,12 @@ import { buildModalHtml } from '../ui/hudModals';
 import { createEnemyFromSpec, spawnMiniBoss } from './enemyBehaviors';
 import { enterFinaleUninstallRitual, updateFinalePhase1Boss } from './finaleDirector';
 import { GameWorld } from './gameWorld';
-import { applyDamageToEnemy, resolveClosedLoop } from './loopResolver';
+import { CAPS, applyDamageToEnemy, rescueVillager, resolveClosedLoop } from './loopResolver';
 import { castLightningSpecial } from './playerSkills';
 import {
   fireShuttleNeedle,
+  getShuttleMaxCastDist,
+  getShuttleMaxTetherLength,
   recallShuttleNeedles,
   resolveTautFistHeavySlam,
   resolveTautFistJab,
@@ -96,7 +98,7 @@ describe('v4.0 Multi-stage arenas, limited tactical campfire, and balanced Wave 
     expect(fire.respawnTimer).toBeGreaterThan(7.0);
   });
 
-  it('keeps forgiving Wave 1 start and clears screen shake on gameover', () => {
+  it('keeps forgiving Wave 1 start, plays dying sequence before gameover, and clears screen shake on gameover', () => {
     const world = new GameWorld();
     world.startNewRun(false);
     expect(world.isChargeDashUnlocked).toBe(false);
@@ -106,8 +108,14 @@ describe('v4.0 Multi-stage arenas, limited tactical campfire, and balanced Wave 
     world.enemies = [createEnemyFromSpec(888, 'slime', world.player.x, world.player.y, 1, 1)];
     world.invulnTimer = 0;
     world.update(0.016);
+    expect(world.phase).toBe('dying');
+    expect(world.hearts).toBe(0);
+
+    // 完整推进 1.65s 死亡演出后平滑转入 gameover 且彻底清零震屏
+    for (let i = 0; i < 60 && world.phase === 'dying'; i++) world.update(0.045);
     expect(world.phase).toBe('gameover');
     expect(world.shakeMag).toBe(0);
+    expect(world.defeatInputLockTimer).toBeCloseTo(0.45, 2);
   });
 });
 
@@ -522,29 +530,30 @@ describe('v4.0 Robot Identity, Pen Easter Egg & 3-Act Interactive Finale', () =>
     expect(world.hearts).toBe(0);
     expect(world.playerFrozenStatue).toBe(true);
 
-    // 推进 2.3s 静默 -> 自动开启 P3 旅人归还感官
-    for (let i = 0; i < 48; i++) world.update(0.05);
+    // 推进 4.5s 三段关机与她苏醒跨出暖环 -> 自动开启 P3 旅人归还感官
+    for (let i = 0; i < 92; i++) world.update(0.05);
     expect(world.phase).toBe('finale_p3_heart');
 
     // 推进至全部感官归位 -> 交还控制权给玩家亲手画爱心 (player_weave_heart)
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 160; i++) {
       if (world.finaleP3Sub === 'player_weave_heart') break;
       world.update(0.05);
     }
     expect(world.finaleP3Sub).toBe('player_weave_heart');
     expect(world.bodyKeepsakes.size).toBe(8);
     expect(world.playerFrozenStatue).toBe(false);
-    expect(world.finaleHeartNodes.length).toBeGreaterThanOrEqual(8);
+    expect(world.finaleHeartNodes.length).toBe(12);
 
-    // 玩家亲手滑过星光爱心节点完成织心 -> 进入 heart_decode -> victory！
+    // 玩家亲手滑过星光爱心节点完成织心 -> 逐字点亮「我·爱·你」并进入 heart_decode -> victory！
     for (const node of world.finaleHeartNodes) {
       world.player.x = node.x;
       world.player.y = node.y;
       world.update(0.05);
     }
     expect(world.finaleP3Sub).toBe('heart_decode');
+    expect(world.finaleLoveWordStage).toBe(3);
 
-    for (let i = 0; i < 75; i++) {
+    for (let i = 0; i < 130; i++) {
       if (world.phase === 'victory') break;
       world.update(0.05);
     }
@@ -874,11 +883,14 @@ describe('v5.1 Love Theme Depth, Soulmate Gifting Ceremony, Sensory Signatures &
     expect(world.finaleFlowersBrought).toBe(5);
     expect(world.finaleSpringFlowers.length).toBe(9); // 基础 4 朵 + 结余 5 朵
 
-    for (let i = 0; i < 40; i++) {
+    // 即使 0 赠礼也保底安排至少 2 位风雪旅人依次现身送光，待全部抵达后进入双向画心！
+    expect(world.finaleReturnTotal).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < 140; i++) {
       if (world.finaleP3Sub === 'player_weave_heart') break;
       world.update(0.05);
     }
     expect(world.finaleP3Sub).toBe('player_weave_heart');
+    expect(world.finaleGatheredWitnesses.length).toBeGreaterThanOrEqual(2);
 
     // 玩家滑向左侧 (420, 360) -> 苏醒的她镜像滑向右侧 (~860, 360) 并拉出右半颗心丝带！
     world.player = { x: 420, y: 360 };
@@ -1562,6 +1574,8 @@ describe('v5.8 All-Weapon Counterplay (Loop Scarf / Shuttle Needle / Taut Fist) 
     const world = new GameWorld();
     world.startNewRun(false, 'shuttle_needle');
     world.beginWave(4);
+    world.campfires = [];
+    world.villagers = [];
     spawnMiniBoss(world, 'tailor_spider');
     const spider = world.enemies.find((e) => e.kind === 'tailor_spider')!;
     spider.x = 640;
@@ -2050,5 +2064,508 @@ describe('v6.0 Combat Overhaul, Mirror Self Boss, Silent-Damage Fixes, RMB Light
     expect(world.finaleBoss.action).toBe('beam_charge');
     expect(world.finaleBoss.beam).not.toBeNull();
     expect(world.finaleBoss.secondaryBeam).not.toBeNull();
+  });
+});
+
+describe('v6.1 Love Theme Three-Word Expression, Living NPC Actions/Dialogues & Finale Climax Overhaul (Spec 020)', () => {
+  it('progressively unlocks 「我 · 爱 · 你」 love seals across rescue, keepsake gifting/mirror duel, and summit shielding', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    expect(world.loveSeals).toEqual({ wo: false, ai: false, ni: false });
+    expect(world.speechBubbles.some((b) => b.anchorKind === 'player')).toBe(true);
+
+    // 1. 破冰救出第一位旅人 -> 点亮【我】心印，生成活态随行 NPC 并弹出感谢气泡！
+    const v = world.villagers[0];
+    expect(v).toBeTruthy();
+    resolveClosedLoop(
+      world,
+      {
+        polygon: [
+          { x: v.x - 50, y: v.y - 50 },
+          { x: v.x + 50, y: v.y - 50 },
+          { x: v.x + 50, y: v.y + 50 },
+          { x: v.x - 50, y: v.y + 50 },
+        ],
+        intersection: { x: v.x - 50, y: v.y - 50 },
+        cutIndex: 0,
+        area: 10000,
+        perimeter: 400,
+        centroid: { x: v.x, y: v.y },
+      },
+      false
+    );
+    expect(world.loveSeals.wo).toBe(true);
+    expect(world.loveSeals.ai).toBe(false);
+    expect(world.fieldCompanions.some((a) => a.companionId === v.companionId)).toBe(true);
+    expect(world.speechBubbles.some((b) => b.anchorKind === 'companion')).toBe(true);
+
+    // 2. 篝火赠出信物 -> 点亮【爱】心印！
+    expect(world.giftKeepsakeToCompanion(v.companionId, 'lantern')).toBe(true);
+    expect(world.loveSeals.ai).toBe(true);
+    expect(world.loveSeals.ni).toBe(false);
+
+    // 3. 登上山顶替她迎风挡下寒潮 -> 点亮【你】心印并触发沉睡的她的温暖梦语！
+    world.beginWave(world.maxWaves + 1);
+    expect(world.finaleIntroTimer).toBeGreaterThan(2.0);
+    expect(world.speechBubbles.some((b) => b.anchorKind === 'her')).toBe(true);
+
+    world.finaleHerDreamCd = 0;
+    world.bossFrostWaves = [
+      {
+        x: 640,
+        y: 194,
+        angle: Math.PI / 2,
+        spread: 0.6,
+        radius: 105,
+        maxRadius: 310,
+        life: 1.0,
+        maxLife: 1.5,
+        blockedByPlayer: false,
+      },
+    ];
+    world.player = { x: 640, y: 310 };
+    updateFinalePhase1Boss(world, 0.05);
+    expect(world.loveSeals.ni).toBe(true);
+    expect(world.speechBubbles.some((b) => b.anchorKind === 'her' && b.text.includes('红围巾'))).toBe(true);
+  });
+
+  it('animates living field companions (frozen cries, embraced warmth, portal farewell) and Mirror Self thematic dialogue', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+
+    // 1. 靠近未获救旅人触发环抱惊喜气泡
+    const v = world.villagers[0];
+    world.player = { x: v.x - 45, y: v.y };
+    world.mousePos = { x: v.x - 45, y: v.y };
+    world.update(0.04);
+    expect(v.wasEmbraced).toBe(true);
+    expect(world.speechBubbles.some((b) => b.anchorKind === 'villager' && b.anchorId === v.id)).toBe(true);
+
+    // 2. 破晓传送门开启时同行旅人切入 portal 欢送态并弹出欢送气泡
+    world.giftKeepsakeToCompanion('match_girl', 'lantern');
+    world.openStagePortal();
+    expect(world.fieldCompanions.length).toBeGreaterThan(0);
+    expect(world.fieldCompanions.every((a) => a.mood === 'portal')).toBe(true);
+
+    // 3. 第 4 夜镜影 UNIT-143Ω：登场/狂暴/落败全程弹出「我爱你」主题叩问对白，落败亦点亮【爱】心印！
+    const wMirror = new GameWorld();
+    wMirror.startNewRun(false, 'taut_fist');
+    wMirror.beginWave(4);
+    wMirror.loveSeals.ai = false;
+    spawnMiniBoss(wMirror, 'mirror_self');
+    const mirror = wMirror.enemies.find((e) => e.kind === 'mirror_self')!;
+    expect(wMirror.speechBubbles.some((b) => b.speaker?.includes('UNIT-143Ω'))).toBe(true);
+
+    wMirror.speechBubbles = [];
+    mirror.armorShells = 0;
+    applyDamageToEnemy(wMirror, mirror, 99999, { bypassArmor: true });
+    expect(wMirror.loveSeals.ai).toBe(true);
+    expect(wMirror.speechBubbles.some((b) => b.text.includes('红围巾真的会变长'))).toBe(true);
+  });
+
+  it('executes Finale Boss collapse shards, staged 4.4s silence awakening, 12-node 「我·爱·你」 weave milestones, and interactive 6.2s decode showcase', () => {
+    const world = new GameWorld();
+    world.startNewRun(true, 'taut_fist');
+    world.giftKeepsakeToCompanion('painter', 'palette');
+    world.beginWave(world.maxWaves + 1);
+
+    // P1 -> P2：生成永冬圣像崩解碎片并启动崩解倒计时，解开红拳上的最后红线
+    world.enterFinalePhase2();
+    expect(world.finaleBossCollapseTimer).toBeGreaterThan(1.5);
+    expect(world.finaleBossShards.length).toBeGreaterThan(15);
+
+    for (let i = 0; i < 42; i++) world.update(0.05);
+    expect(world.finaleBossCollapseTimer).toBe(0);
+
+    // 进入卸载仪式并长按 1.55s -> 分 3 段内心独白后进入 4.4s 静默苏醒三拍
+    enterFinaleUninstallRitual(world, {
+      polygon: [
+        { x: 600, y: 340 },
+        { x: 680, y: 340 },
+        { x: 680, y: 410 },
+        { x: 600, y: 410 },
+      ],
+      centroid: { x: 640, y: 375 },
+    });
+    world.isConfirmHeld = true;
+    for (let i = 0; i < 34; i++) world.update(0.05);
+    world.isConfirmHeld = false;
+    expect(world.finaleP2Sub).toBe('silence_shutdown');
+    expect(world.finaleSilenceStage).toBe(0);
+
+    // 推进至 2.0s：她睁眼苏醒（stage 1），但不应草率提前切出 P2！
+    for (let i = 0; i < 40; i++) world.update(0.05);
+    expect(world.phase).toBe('finale_p2_knot');
+    expect(world.finaleSilenceStage).toBe(1);
+
+    // 推进至 3.4s：她跨出暖环向旅人们借光（stage 2, herAwakenStep > 0）
+    for (let i = 0; i < 28; i++) world.update(0.05);
+    expect(world.finaleSilenceStage).toBe(2);
+    expect(world.herAwakenStep).toBeGreaterThan(0);
+
+    // 继续推进进入 P3 -> 见证旅人留场 + 12 节点防误触织心（触碰 6 个节点不足以提前结束！）
+    for (let i = 0; i < 160; i++) {
+      if (world.finaleP3Sub === 'player_weave_heart') break;
+      world.update(0.05);
+    }
+    expect(world.finaleP3Sub).toBe('player_weave_heart');
+    expect(world.finaleGatheredWitnesses.length).toBeGreaterThanOrEqual(1);
+    expect(world.finaleHeartNodes.length).toBe(12);
+
+    // 只点亮 4 个节点：点亮「我」但不提前结束！
+    for (let i = 0; i < 4; i++) world.finaleHeartNodes[i].visited = true;
+    world.update(0.05);
+    expect(world.finaleLoveWordStage).toBe(1);
+    expect(world.finaleP3Sub).toBe('player_weave_heart');
+
+    // 点亮 8 个节点：点亮「爱」仍等待最后心尖汇合！
+    for (let i = 4; i < 8; i++) world.finaleHeartNodes[i].visited = true;
+    world.update(0.05);
+    expect(world.finaleLoveWordStage).toBe(2);
+    expect(world.finaleP3Sub).toBe('player_weave_heart');
+
+    // 点亮第 10 个节点：完成合织，点亮「你」进入 heart_decode 并在 3.4s 后允许点击翻开破晓手记！
+    world.finaleHeartNodes[8].visited = true;
+    world.finaleHeartNodes[9].visited = true;
+    world.update(0.05);
+    expect(world.finaleP3Sub).toBe('heart_decode');
+    expect(world.finaleLoveWordStage).toBe(3);
+
+    // 2.0s 时仍在定格欣赏高潮，不草率切走
+    for (let i = 0; i < 40; i++) world.update(0.05);
+    expect(world.phase).toBe('finale_p3_heart');
+
+    // 3.6s 后玩家点击画布可优雅步入全屏电影落幕（victory）
+    for (let i = 0; i < 34; i++) world.update(0.05);
+    world.handlePrimaryMouseDown();
+    expect(world.phase).toBe('victory');
+    const victoryHtml = buildModalHtml(world, 'gift', null);
+    expect(victoryHtml).toContain('山顶见证者');
+  });
+});
+
+describe('v6.2 Test Mode (Stage Select & God Mode) and Fullscreen Cinematic Ending Curtain (Spec 021)', () => {
+  it('supports starting directly on any stage with god mode immunity and isolates normal runs', () => {
+    const world = new GameWorld();
+
+    // 1. 直接选第 4 夜古桥 + 开启无敌
+    world.startTestRun({ stageId: 'clocktower_bridge', godMode: true, weapon: 'taut_fist' });
+    expect(world.testMode).toBe(true);
+    expect(world.godMode).toBe(true);
+    expect(world.phase).toBe('playing');
+    expect(world.wave).toBe(4);
+    expect(world.stage.id).toBe('clocktower_bridge');
+    expect(world.relics.size).toBeGreaterThanOrEqual(2);
+    expect(world.knots.length).toBeGreaterThanOrEqual(2);
+
+    // 无敌生效：既不扣心灯，也不消耗已有的织绒护盾，连续吃伤害永不 gameover
+    world.hearts = 3;
+    world.yarnShieldTimer = 4.5;
+    for (let i = 0; i < 5; i++) {
+      world.invulnTimer = 0;
+      world.damagePlayerHeart();
+    }
+    expect(world.hearts).toBe(3);
+    expect(world.yarnShieldTimer).toBe(4.5);
+    expect(world.phase).toBe('playing');
+
+    // 局内关闭无敌后立即恢复正常受击
+    world.toggleGodMode();
+    expect(world.godMode).toBe(false);
+    world.yarnShieldTimer = 0;
+    world.invulnTimer = 0;
+    world.damagePlayerHeart();
+    expect(world.hearts).toBe(2);
+
+    // 局内一键跳至山顶终局并一键击破圣像验收终局流程
+    world.jumpToStageInTest('observatory');
+    expect(world.phase).toBe('finale_p1');
+    expect(world.stage.id).toBe('observatory');
+    expect(world.defeatFinaleBossInTest()).toBe(true);
+    expect(world.phase).toBe('finale_p2_knot');
+    expect(world.bossHp).toBe(0);
+
+    // 开启普通模式时自动彻底清除测试模式与无敌状态
+    world.startNewRun(false, 'loop_scarf');
+    expect(world.testMode).toBe(false);
+    expect(world.godMode).toBe(false);
+    expect(world.wave).toBe(1);
+  });
+
+  it('replaces single-card victory popup with fullscreen title appear -> fade out -> game over ending curtain', () => {
+    const world = new GameWorld();
+    world.startTestRun({ stageId: 'observatory', godMode: true, weapon: 'loop_scarf' });
+    world.totalKills = 42;
+    world.maxSingleLoopDamage = 1430;
+    world.enterVictoryCurtain();
+
+    expect(world.phase).toBe('victory');
+    expect(world.victoryCurtainStage).toBe('title_in');
+    expect(world.victoryCurtainTimer).toBe(0);
+
+    // 阶段 1：全屏标题浮现，彻底移除旧木框结算卡片
+    const htmlTitleIn = buildModalHtml(world, 'gift', null);
+    expect(htmlTitleIn).toContain('victory-curtain-screen stage-title_in');
+    expect(htmlTitleIn).toContain('./assets/ui/title_logo.png');
+    expect(htmlTitleIn).toContain('小 于 三');
+    expect(htmlTitleIn).not.toContain('banana-victory-modal');
+
+    // 0.8s 时误触点击不应立刻跳过标题浮现
+    for (let i = 0; i < 16; i++) world.update(0.05);
+    expect(world.skipVictoryCurtainToEnd()).toBe(false);
+    expect(world.victoryCurtainStage).toBe('title_in');
+
+    // 推进至 3.6s：游戏标题在全屏缓缓淡出逐渐消失（title_out）
+    for (let i = 0; i < 56; i++) world.update(0.05);
+    expect(world.victoryCurtainStage).toBe('title_out');
+    expect(buildModalHtml(world, 'gift', null)).toContain('victory-curtain-screen stage-title_out');
+
+    // 推进至 6.0s：标题彻底消失后，全屏呈现「游戏结束」谢幕说明
+    for (let i = 0; i < 48; i++) world.update(0.05);
+    expect(world.victoryCurtainStage).toBe('ended');
+    const htmlEnded = buildModalHtml(world, 'gift', null);
+    expect(htmlEnded).toContain('victory-curtain-screen stage-ended');
+    expect(htmlEnded).toContain('游 戏 结 束');
+    expect(htmlEnded).toContain('T H E &nbsp; E N D');
+    expect(htmlEnded).toContain('返回主画面');
+
+    // 同时验证 1.2s 后允许玩家点击/按空格平滑快进至「游戏结束」
+    world.enterVictoryCurtain();
+    for (let i = 0; i < 30; i++) world.update(0.05); // 1.5s
+    world.handlePrimaryMouseDown();
+    expect(world.victoryCurtainStage).toBe('ended');
+  });
+});
+
+describe('v6.3 Passing-Love Rescue Relay, Lightweight Wisps, UI Declutter & Combat Juice (Spec 022)', () => {
+  it('turns rescue into a Passing-Love relay: clears bullets, melts armor, sends warmth to next traveler/summit, and empowers next burst', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'loop_scarf');
+    const v1 = world.villagers[0];
+    expect(v1).toBeTruthy();
+
+    // 在场上放置第 2 位体温跌至 42 的受困旅人、1 枚近身敌方冰锥与 1 只带冰甲寒影
+    const v2 = {
+      id: world.nextEntityId++,
+      companionId: v1.companionId === 'match_girl' ? ('painter' as const) : ('match_girl' as const),
+      x: 420,
+      y: 340,
+      warmth: 42,
+      saved: false,
+      frozenLost: false,
+      saveAnim: 0,
+    };
+    world.villagers.push(v2);
+    world.enemyProjectiles.push({
+      x: v1.x + 80,
+      y: v1.y,
+      vx: -90,
+      vy: 0,
+      radius: 8,
+      color: '#90e0ef',
+      life: 2.0,
+    });
+    const armoredFoe = createEnemyFromSpec(world.nextEntityId++, 'frost_rhino', v1.x + 90, v1.y, 1, 1);
+    armoredFoe.armorShells = 2;
+    world.enemies.push(armoredFoe);
+    world.yarnShieldTimer = 0;
+
+    rescueVillager(world, v1);
+
+    // 1. 暖爱春涟清散周围敌方冰锥并融化寒影 1 层冰甲
+    expect(world.enemyProjectiles.length).toBe(0);
+    expect(armoredFoe.armorShells).toBe(1);
+
+    // 2. 旅人回赠「传爱炽光」与暖盾，并发射传爱星丝（给主角 + 给下一位旅人 + 给北方山顶）
+    expect(world.loveEmpowerTimer).toBeGreaterThanOrEqual(6.5);
+    expect(world.yarnShieldTimer).toBeGreaterThanOrEqual(3.8);
+    expect(world.loveRelayPulses.some((p) => p.targetKind === 'player')).toBe(true);
+    expect(world.loveRelayPulses.some((p) => p.targetKind === 'villager' && p.targetId === v2.id)).toBe(true);
+    expect(world.loveRelayPulses.some((p) => p.targetKind === 'summit')).toBe(true);
+
+    // 3. 推进 1.0s：传爱星丝飞抵第 2 位旅人，将其从 42 暖满回温至 >98！
+    for (let i = 0; i < 20; i++) world.update(0.05);
+    expect(v2.warmth).toBeGreaterThan(98);
+    expect(world.loveRelayPulses.length).toBe(0);
+
+    // 4. 下一记核心爆发消耗「传爱炽光」，触发镜头微缩放与方向踢击！
+    world.hitstopTimer = 0;
+    const foe = createEnemyFromSpec(world.nextEntityId++, 'slime', 640, 360, 1, 1);
+    world.enemies = [foe];
+    resolveClosedLoop(
+      world,
+      {
+        polygon: [
+          { x: 580, y: 300 },
+          { x: 700, y: 300 },
+          { x: 700, y: 420 },
+          { x: 580, y: 420 },
+        ],
+        intersection: { x: 580, y: 300 },
+        cutIndex: 0,
+        area: 14400,
+        perimeter: 480,
+        centroid: { x: 640, y: 360 },
+      },
+      false
+    );
+    expect(world.loveEmpowerTimer).toBe(0);
+    expect(world.camZoomPunch).toBeGreaterThan(0.015);
+    expect(world.popups.some((p) => p.subLabel?.includes('传爱一击'))).toBe(true);
+  });
+
+  it('enforces tighter combat UI noise caps, 3-hit jab rhythm, and smooth camera punch decay', () => {
+    expect(CAPS.POPUPS).toBeLessThanOrEqual(8);
+
+    const world = new GameWorld();
+    world.startNewRun(false, 'taut_fist');
+    world.enemies = [createEnemyFromSpec(world.nextEntityId++, 'slime', 680, 505, 3, 1)];
+    world.mousePos = { x: 720, y: 505 };
+
+    // 3 连快拳节奏：第 3 拳自动触发终结快拳与镜头微推
+    expect(world.fistJabStreak).toBe(0);
+    resolveTautFistJab(world);
+    expect(world.fistJabStreak).toBe(1);
+    resolveTautFistJab(world);
+    expect(world.fistJabStreak).toBe(2);
+    resolveTautFistJab(world);
+    expect(world.fistJabStreak).toBe(0);
+    expect(world.camZoomPunch).toBeGreaterThan(0);
+
+    // 常规战斗气泡上限为 1，彻底防止满屏气泡叠字
+    expect(world.speechBubbles.length).toBeLessThanOrEqual(1);
+
+    // 镜头踢击与微缩放平滑阻尼归零
+    world.triggerCameraPunch(1, 0, 10, 0.03);
+    expect(Math.abs(world.camKickX)).toBeGreaterThan(5);
+    for (let i = 0; i < 30; i++) world.update(0.05);
+    expect(world.camKickX).toBe(0);
+    expect(world.camZoomPunch).toBe(0);
+  });
+});
+
+describe('Spec 024: Shuttle Balance (Speed & Tether Length), Crash Hardening & Player Death Sequence', () => {
+  it('nerfs Shuttle base movement speed (0.86x) and adds progressive tether drag per pinned needle', () => {
+    const worldA = new GameWorld();
+    worldA.startNewRun(false, 'shuttle_needle');
+    worldA.enemies = [];
+    worldA.player = { x: 640, y: 360 };
+    worldA.keys.add('KeyD');
+    for (let i = 0; i < 15; i++) worldA.update(0.04); // 0.60s
+    const distZeroPins = worldA.player.x - 640;
+
+    // 正常 1.0× 移速 288 * 0.6 ≈ 173px，0.86× 加上平滑起步应明显收敛在 105–155px 区间
+    expect(distZeroPins).toBeGreaterThan(100);
+    expect(distZeroPins).toBeLessThan(155);
+
+    const worldB = new GameWorld();
+    worldB.startNewRun(false, 'shuttle_needle');
+    worldB.enemies = [];
+    worldB.player = { x: 640, y: 360 };
+    worldB.tetheredNeedles = [
+      {
+        id: 1, x: 700, y: 360, vx: 1, vy: 0, state: 'pinned',
+        pinnedEnemyId: null, pinnedVillagerId: null, pinnedOffsetX: 0, pinnedOffsetY: 0,
+        distTraveled: 60, maxDist: 340, hitEnemyIds: [], life: 8,
+      },
+      {
+        id: 2, x: 700, y: 320, vx: 1, vy: 0, state: 'pinned',
+        pinnedEnemyId: null, pinnedVillagerId: null, pinnedOffsetX: 0, pinnedOffsetY: 0,
+        distTraveled: 65, maxDist: 340, hitEnemyIds: [], life: 8,
+      },
+      {
+        id: 3, x: 700, y: 400, vx: 1, vy: 0, state: 'pinned',
+        pinnedEnemyId: null, pinnedVillagerId: null, pinnedOffsetX: 0, pinnedOffsetY: 0,
+        distTraveled: 65, maxDist: 340, hitEnemyIds: [], life: 8,
+      },
+    ];
+    worldB.keys.add('KeyD');
+    for (let i = 0; i < 15; i++) worldB.update(0.04);
+    const distThreePins = worldB.player.x - 640;
+
+    // 钉出 3 针时施加 -12% 张力拖曳，位移显著低于空针
+    expect(distThreePins).toBeLessThan(distZeroPins - 8);
+  });
+
+  it('caps Shuttle cast distance and snaps over-stretched tethers cleanly while fixing zero-distance cursor and pin-on-hit', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'shuttle_needle');
+    world.enemies = [];
+    world.player = { x: 300, y: 360 };
+    world.mousePos = { x: 1150, y: 360 };
+
+    const maxCast = getShuttleMaxCastDist(world);
+    const maxTether = getShuttleMaxTetherLength(world);
+    expect(maxCast).toBe(340);
+    expect(maxTether).toBe(390);
+
+    // 1. 飞梭最远射程止于 340px 钉地，绝不飞穿全屏
+    expect(fireShuttleNeedle(world)).toBe(true);
+    for (let i = 0; i < 20; i++) world.update(0.03);
+    expect(world.tetheredNeedles.length).toBe(1);
+    expect(world.tetheredNeedles[0].state).toBe('pinned');
+    expect(world.tetheredNeedles[0].distTraveled).toBeLessThanOrEqual(maxCast + 2);
+
+    // 2. 玩家反向远离超出最大线长（390px）时，红线安全绷断并移除该针
+    world.player.x = 120;
+    updateShuttleNeedles(world, 0.016);
+    expect(world.tetheredNeedles.length).toBe(0);
+
+    // 3. 光标与线轴几乎重合时，依然沿 playerAngle 正常发射（杜绝零速幽灵针）
+    world.player = { x: 640, y: 360 };
+    world.playerAngle = 0;
+    world.playerVel = { x: 1, y: 0 };
+    world.mousePos = { x: 627, y: 358 }; // 紧贴 spool
+    expect(fireShuttleNeedle(world)).toBe(true);
+    expect(Math.hypot(world.tetheredNeedles[0].vx, world.tetheredNeedles[0].vy)).toBeGreaterThan(500);
+    world.tetheredNeedles = [];
+
+    // 4. 命中存活怪物立刻钉住该怪（不继续穿透后面第二只怪导致瞬移跳针）
+    const e1 = createEnemyFromSpec(980, 'frost_rhino', 720, 360, 2, 1);
+    const e2 = createEnemyFromSpec(981, 'frost_rhino', 810, 360, 2, 1);
+    world.enemies = [e1, e2];
+    world.mousePos = { x: 900, y: 360 };
+    expect(fireShuttleNeedle(world)).toBe(true);
+    for (let i = 0; i < 15; i++) world.update(0.02);
+    expect(world.tetheredNeedles.length).toBe(1);
+    expect(world.tetheredNeedles[0].state).toBe('pinned');
+    expect(world.tetheredNeedles[0].pinnedEnemyId).toBe(e1.id);
+    expect(e2.hp).toBe(e2.maxHp);
+  });
+
+  it('plays 1.65s dying animation immune to extra damage and portal progression before transitioning smoothly to gameover', () => {
+    const world = new GameWorld();
+    world.startNewRun(false, 'shuttle_needle');
+    world.hearts = 1;
+    world.invulnTimer = 0;
+    world.enemies = [createEnemyFromSpec(990, 'slime', world.player.x, world.player.y, 1, 1)];
+    world.tetheredNeedles.push({
+      id: 77, x: 700, y: 400, vx: 1, vy: 0, state: 'pinned',
+      pinnedEnemyId: null, pinnedVillagerId: null, pinnedOffsetX: 0, pinnedOffsetY: 0,
+      distTraveled: 100, maxDist: 340, hitEnemyIds: [], life: 8,
+    });
+
+    world.damagePlayerHeart();
+    expect(world.phase).toBe('dying');
+    expect(world.tetheredNeedles.length).toBe(0);
+    expect(world.deathAnimTimer).toBe(0);
+
+    // 死亡演出期间免疫再次扣血、免疫射击、不触发传送门
+    world.remainingSpawns = 0;
+    world.enemies = [];
+    world.damagePlayerHeart();
+    expect(fireShuttleNeedle(world)).toBe(false);
+    for (let i = 0; i < 15; i++) world.update(0.04); // ~0.52s (含 0.08s 击停)
+    expect(world.phase).toBe('dying');
+    expect(world.stagePortal.active).toBe(false);
+    expect(world.deathAnimTimer).toBeGreaterThan(0.4);
+
+    // 跑完剩余死亡演出 -> 切入 gameover 瞬间自动设置防误触锁与渐入淡出计时
+    for (let i = 0; i < 60 && world.phase === 'dying'; i++) world.update(0.05);
+    expect(world.phase).toBe('gameover');
+    expect(world.shakeMag).toBe(0);
+    expect(world.camZoomPunch).toBe(0);
+    expect(world.defeatInputLockTimer).toBeCloseTo(0.45, 2);
+    expect(world.defeatFadeInTimer).toBeCloseTo(0.42, 2);
   });
 });

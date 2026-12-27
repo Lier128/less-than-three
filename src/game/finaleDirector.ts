@@ -6,9 +6,12 @@ import { getPlayerSpoolAnchor } from '../render/topDownSprites';
 import { spawnImpactLines, spawnStyledParticles } from '../render/vfxRenderer';
 import {
   BossFrostWave,
+  CompanionFieldActor,
   CompanionId,
   FinaleBossAction,
+  FinaleBossShard,
   FinaleBossState,
+  FinaleGatheredWitness,
   FinaleP2SubPhase,
   FinaleP3SubPhase,
   FinaleReturnComet,
@@ -17,9 +20,12 @@ import {
   GiftedRecord,
   HeartGuideNode,
   KeepsakeId,
+  LoveSealState,
   Vec2,
+  WorldSpeechBubble,
 } from '../types';
 import { CAPS, LoopWorldContext, addPopup, pushPaintedZone, pushShockwave, spawnParticles } from './loopResolver';
+import { COMPANION_DIALOGUES, pushSpeechBubble, unlockLoveSeal } from './npcNarrative';
 
 const ALL_KEEPSAKE_IDS: KeepsakeId[] = [
   'lantern',
@@ -62,8 +68,19 @@ export interface FinaleHost extends LoopWorldContext {
   finaleUninstallHold: number;
   finaleUninstallRequired: number;
   finaleSilenceTimer: number;
+  finaleSilenceStage: 0 | 1 | 2;
+  herAwakenStep: number;
   finaleHeartDimTimer: number;
-  finaleReturnQueue: Array<{ keepsakeId: KeepsakeId; companionId: CompanionId | null }>;
+  finaleIntroTimer: number;
+  finaleBossCollapseTimer: number;
+  finaleBossShards: FinaleBossShard[];
+  finaleGatheredWitnesses: FinaleGatheredWitness[];
+  finaleWeaveSettleTimer: number;
+  finaleLoveWordStage: 0 | 1 | 2 | 3;
+  finaleHerDreamCd: number;
+  finaleUninstallThoughtStage: number;
+  finaleDecodeChimePlayed: boolean;
+  finaleReturnQueue: Array<{ keepsakeId: KeepsakeId | null; companionId: CompanionId | null }>;
   finaleReturnTotal: number;
   finaleReturnDone: number;
   finaleReturnTimer: number;
@@ -74,11 +91,20 @@ export interface FinaleHost extends LoopWorldContext {
   finaleHeartWeaveProgress: number;
   finaleDecodeTimer: number;
   heartSupernovaAnim: number;
+  loveSeals: LoveSealState;
+  fieldCompanions: CompanionFieldActor[];
+  speechBubbles: WorldSpeechBubble[];
+  companionBarkCd: number;
+  stagePortal: { active: boolean; x: number; y: number; radius: number; openAnim: number; targetLabel: string };
+  spawnTelegraphs: import('../types').SpawnTelegraph[];
+  wave: number;
+  isVillagerEmbraced: (v: import('../types').TrappedVillager) => boolean;
   getMaxScarfLength: () => number;
   trimTrailToMaxLength: () => void;
   cancelDashCharge: () => void;
   syncAudioSense: () => void;
   damagePlayerHeart: () => void;
+  enterVictoryCurtain: () => void;
 }
 
 export function createInitialFinaleBossState(): FinaleBossState {
@@ -317,6 +343,29 @@ export function applyDamageToFinaleBoss(
       '> 小心横扫射线，趁巨拳嵌冰或三镜聚焦破甲。',
       'warn'
     );
+    pushSpeechBubble(host, {
+      anchorKind: 'her',
+      speaker: '沉睡的她',
+      text: '……发条声好响……143，别受伤……',
+      accentColor: '#ff8fa3',
+      tone: 'love',
+      duration: 3.2,
+      priority: 3,
+    });
+    if (host.fieldCompanions.length > 0) {
+      const c = host.fieldCompanions[0];
+      c.hopTimer = 0.9;
+      pushSpeechBubble(host, {
+        anchorKind: 'companion',
+        anchorId: c.companionId,
+        speaker: COMPANION_MAP[c.companionId].name,
+        text: COMPANION_DIALOGUES[c.companionId].summitPhaseCheer,
+        accentColor: COMPANION_MAP[c.companionId].accentColor,
+        tone: 'warm',
+        duration: 2.8,
+        priority: 2,
+      });
+    }
     host.onHudDirty?.();
   } else if (boss.phase === 2 && host.bossHp > 0 && host.bossHp <= p3Threshold) {
     // 32% 血触发全新三阶段「终焉时芯暴走」：切三阶段核心外观 + 再生 3 层甲 + 解锁双向对夹零度双射线！
@@ -370,6 +419,29 @@ export function applyDamageToFinaleBoss(
       '> 穿过双射线，弹回两枚时序陨核，把黎明带给她。',
       'override'
     );
+    pushSpeechBubble(host, {
+      anchorKind: 'her',
+      speaker: '沉睡的她',
+      text: '……快天亮了……红围巾在发烫……',
+      accentColor: '#ffd166',
+      tone: 'love',
+      duration: 3.4,
+      priority: 4,
+    });
+    if (host.fieldCompanions.length > 0) {
+      const c = host.fieldCompanions[host.fieldCompanions.length - 1];
+      c.hopTimer = 1.1;
+      pushSpeechBubble(host, {
+        anchorKind: 'companion',
+        anchorId: c.companionId,
+        speaker: COMPANION_MAP[c.companionId].name,
+        text: '就差最后一点了！把大家的光全都带上去吧！',
+        accentColor: COMPANION_MAP[c.companionId].accentColor,
+        tone: 'love',
+        duration: 3.0,
+        priority: 3,
+      });
+    }
     host.onHudDirty?.();
   }
 
@@ -578,6 +650,15 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
   const isP3 = boss.phase === 3;
   const idleRecovery = isP3 ? 0.95 : isP2 ? 1.25 : 1.65;
 
+  // 0. 登顶开场呼吸缓冲 & 贴近沉睡的她时自动传递红围巾余温！
+  if (host.finaleHerDreamCd > 0) host.finaleHerDreamCd = Math.max(0, host.finaleHerDreamCd - dt);
+  if (dist(host.player, host.herPos) < 118) {
+    host.herWarmth = Math.min(100, host.herWarmth + 3.2 * dt);
+    if (Math.random() < 0.2) {
+      spawnParticles(host, host.herPos.x + (Math.random() - 0.5) * 28, host.herPos.y - 12, '#ff8fa3', 1, 40, 3.2);
+    }
+  }
+
   // 1. 衰减视觉弹性与计时器
   if (boss.hitFlashTimer > 0) boss.hitFlashTimer = Math.max(0, boss.hitFlashTimer - dt);
   if (boss.enrageBannerTimer > 0) boss.enrageBannerTimer = Math.max(0, boss.enrageBannerTimer - dt);
@@ -608,9 +689,16 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
       : 1.05;
   boss.clockAngle += dt * clockSpeed;
 
+  // 登顶前 2.4 秒开场凝视幕：仅延迟 Boss 首招起手（不阻断已有风暴波/陨冰/巨拳的物理更新！）
+  if (host.finaleIntroTimer > 0) {
+    host.finaleIntroTimer = Math.max(0, host.finaleIntroTimer - dt);
+  }
+
   // 2. Boss 招式状态机调度
   const prevTimer = boss.actionTimer;
-  boss.actionTimer -= dt;
+  if (!(host.finaleIntroTimer > 0 && boss.action === 'idle' && boss.actionTimer > 0.2)) {
+    boss.actionTimer -= dt;
+  }
 
   if (boss.action === 'idle') {
     if (boss.actionTimer <= 0) {
@@ -1054,6 +1142,19 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
             '> 指令覆写：拒绝回避。她在身后——暖能已充入星盘电路！',
             'override'
           );
+          unlockLoveSeal(host, 'ni');
+          if (host.finaleHerDreamCd <= 0) {
+            host.finaleHerDreamCd = 4.5;
+            pushSpeechBubble(host, {
+              anchorKind: 'her',
+              speaker: '沉睡的她',
+              text: '……好暖……是谁挡在我前面？是红围巾的味道……',
+              accentColor: '#ffd166',
+              tone: 'love',
+              duration: 3.1,
+              priority: 4,
+            });
+          }
           host.herWarmth = Math.min(100, host.herWarmth + 10);
           continue;
         }
@@ -1096,6 +1197,18 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
           shape: 'shard',
         });
         addPopup(host, host.herPos.x, host.herPos.y - 34, '寒潮吹中了她！体温骤降！', '#ff758f', 1.15);
+        if (host.finaleHerDreamCd <= 0) {
+          host.finaleHerDreamCd = 4.0;
+          pushSpeechBubble(host, {
+            anchorKind: 'her',
+            speaker: '沉睡的她',
+            text: '……好冷……星盘快冻住了……',
+            accentColor: '#90e0ef',
+            tone: 'cold',
+            duration: 2.6,
+            priority: 2,
+          });
+        }
         if (host.herWarmth <= 0) {
           host.herWarmth = 34;
           host.shakeMag = Math.max(host.shakeMag, 10);
@@ -1119,15 +1232,41 @@ export function updateFinalePhase1Boss(host: FinaleHost, dt: number): void {
 }
 
 /**
- * 进入终局第 2 幕：极寒冻短红围巾 → 沉重绕她走完最后一圈 → 亲手长按 1.5s 卸载胸口 <3 核心！
+ * 进入终局第 2 幕：永冬圣像崩解 → 极寒冻短红围巾 → 沉重绕她走完最后一圈 → 亲手长按 1.5s 卸载胸口 <3 核心！
  */
 export function enterFinalePhase2Director(host: FinaleHost): void {
+  const prevWeapon = host.weapon;
   host.finaleShrinkFromLen = Math.max(425, host.getMaxScarfLength());
   host.finaleShrinkElapsed = 0;
   host.finaleFrostTickAccum = 0;
   host.finaleUninstallHold = 0;
+  host.finaleUninstallThoughtStage = 0;
   host.finaleSilenceTimer = 0;
+  host.finaleSilenceStage = 0;
+  host.herAwakenStep = 0;
   host.finaleHeartDimTimer = 0;
+  host.finaleBossCollapseTimer = 1.85;
+  host.finaleBossShards = [];
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + Math.random() * 0.25;
+    const spd = 115 + Math.random() * 240;
+    const kind: FinaleBossShard['kind'] =
+      i % 4 === 0 ? 'gear' : i % 5 === 0 ? 'hand_chunk' : 'crystal';
+    host.finaleBossShards.push({
+      x: 640 + Math.cos(a) * (18 + Math.random() * 34),
+      y: 198 + Math.sin(a) * (12 + Math.random() * 26),
+      vx: Math.cos(a) * spd,
+      vy: Math.sin(a) * spd - 45,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 9,
+      size: kind === 'gear' ? 11 + Math.random() * 6 : kind === 'hand_chunk' ? 10 : 6 + Math.random() * 6,
+      kind,
+      color: kind === 'gear' ? '#ffd166' : kind === 'hand_chunk' ? '#d99a52' : '#90e0ef',
+      life: 1.45 + Math.random() * 0.7,
+      maxLife: 2.15,
+    });
+  }
+
   host.finaleP2Sub = 'shrinking';
   host.phase = 'finale_p2_knot';
   host.bossFrostWaves = [];
@@ -1139,24 +1278,83 @@ export function enterFinalePhase2Director(host: FinaleHost): void {
   host.finaleBoss.crossFissures = [];
   host.enemies = [];
   host.enemyProjectiles = [];
+  host.spawnTelegraphs = [];
+  host.popups = [];
   host.iceSilkWalls = [];
+  host.tetheredNeedles = [];
   host.cancelDashCharge();
   host.trail = [getPlayerSpoolAnchor(host.player, host.playerVel)];
 
+  unlockLoveSeal(host, 'ni');
+  sound.playBossEnrage();
+  sound.playArmorShatter();
+  host.shakeMag = Math.max(host.shakeMag, 12);
+  host.triggerImpactFlash?.('#caf0f8', 0.26);
+  pushShockwave(host, {
+    x: 640,
+    y: 198,
+    radius: 24,
+    maxRadius: 520,
+    color: '#ffd166',
+    life: 0.72,
+    maxLife: 0.72,
+  });
+  spawnStyledParticles(host.particles, CAPS.PARTICLES, 640, 198, {
+    color: '#ffd166',
+    coreColor: '#ffffff',
+    count: 26,
+    speed: 310,
+    size: 7,
+    shape: 'shard',
+  });
+
+  const unwrapNote =
+    prevWeapon === 'taut_fist'
+      ? '圣像崩碎了……你解开缠在双臂上的最后一段红毛线，只够围住她。'
+      : prevWeapon === 'shuttle_needle'
+      ? '圣像崩碎了……你收起所有织针，抽出最后一段红毛线，只够围住她。'
+      : '圣像崩碎了……余寒正把红围巾冻短到 275px，只够围住她一人。';
+
   host.pushSystemLog(
-    '[CRITICAL] 核心能源 12% · 无法同时保全双目标 · 建议立刻撤离',
-    '> 覆写协议：抽出机舱最后 275px 红围巾——只够把她圈进来。',
+    '[永冬圣像崩解 · 最终寒潮] 核心能源 12% · 无法同时保全双目标',
+    `> ${unwrapNote}`,
     'warn'
   );
   addPopup(
     host,
     640,
-    210,
-    '极寒降临 · 能源即将耗尽……',
-    '#caf0f8',
-    1.26,
-    '绕着沉睡的她，织完最后仅剩 275px 的守护红环'
+    185,
+    '★ 永冬圣像碎裂 · 最终寒潮降临',
+    '#ffd166',
+    1.34,
+    '红围巾冻短至 275px —— 贴着沉睡的她绕完最后这一圈'
   );
+  pushSpeechBubble(host, {
+    anchorKind: 'player',
+    speaker: 'UNIT-143',
+    text:
+      prevWeapon === 'loop_scarf'
+        ? '围巾越来越短了……只够把她一个人围进暖环里。'
+        : '我解下武器上最后的红线……只够把她一个人围进暖环里。',
+    accentColor: '#ff5d8f',
+    tone: 'love',
+    duration: 4.2,
+    priority: 4,
+  });
+  if (host.fieldCompanions.length > 0) {
+    const c = host.fieldCompanions[0];
+    c.hopTimer = 0.8;
+    pushSpeechBubble(host, {
+      anchorKind: 'companion',
+      anchorId: c.companionId,
+      speaker: COMPANION_MAP[c.companionId].name,
+      text: '圣像碎了！可小铁皮的发条快冻停了——别硬撑啊！',
+      accentColor: COMPANION_MAP[c.companionId].accentColor,
+      tone: 'cold',
+      duration: 3.6,
+      priority: 3,
+    });
+  }
   host.onHudDirty?.();
 }
 
@@ -1169,6 +1367,7 @@ export function enterFinaleUninstallRitual(
 ): void {
   host.finaleP2Sub = 'await_uninstall_hold';
   host.finaleUninstallHold = 0;
+  host.finaleUninstallThoughtStage = 0;
   host.shakeMag = 0;
   pushPaintedZone(host, {
     id: host.nextEntityId++,
@@ -1178,19 +1377,28 @@ export function enterFinaleUninstallRitual(
     duration: 90,
     isFireZone: true,
     isFullColor: true,
-    alpha: 0.72,
+    alpha: 0.78,
   });
   sound.playGraze();
   host.pushSystemLog(
-    '[ERROR] 红线长度不足 12px 无法打结 · 检测到唯一可用锚点：胸口核心 <3',
+    '[ERROR] 红线长度差 12px 无法打结 · 检测到唯一可用锚点：胸口核心 <3',
     '> 长按 [空格] 或 [鼠标左键] 1.5s，亲手摘下你的心灯扣上最后的死结。',
     'love'
   );
+  pushSpeechBubble(host, {
+    anchorKind: 'player',
+    speaker: 'UNIT-143',
+    text: '差一点就够打结了……只能摘下胸口的 <3 核心扣上。',
+    accentColor: '#ff5d8f',
+    tone: 'love',
+    duration: 3.6,
+    priority: 4,
+  });
   host.onHudDirty?.();
 }
 
 /**
- * 每帧驱动 P2：缩线 → 等待并计量长按卸载核心 → 2.0s 关机绝对寂静留白！
+ * 每帧驱动 P2：圣像崩解碎片 → 缩线 → 等待并计量长按卸载核心（三段独白）→ 4.4s 三幕关机与她苏醒伸手！
  */
 export function updateFinalePhase2Director(
   host: FinaleHost,
@@ -1198,6 +1406,25 @@ export function updateFinalePhase2Director(
   isHoldingConfirm: boolean
 ): void {
   const dt = Math.min(0.05, rawDt);
+
+  // 更新永冬圣像崩解余波碎片
+  if (host.finaleBossCollapseTimer > 0) {
+    host.finaleBossCollapseTimer = Math.max(0, host.finaleBossCollapseTimer - dt);
+  }
+  if (host.finaleBossShards.length > 0) {
+    const aliveShards: FinaleBossShard[] = [];
+    for (const sh of host.finaleBossShards) {
+      sh.life -= dt;
+      if (sh.life <= 0) continue;
+      sh.x += sh.vx * dt;
+      sh.y += sh.vy * dt;
+      sh.vx *= Math.exp(-1.5 * dt);
+      sh.vy = sh.vy * Math.exp(-1.2 * dt) + 125 * dt;
+      sh.rot += sh.vrot * dt;
+      aliveShards.push(sh);
+    }
+    host.finaleBossShards = aliveShards;
+  }
 
   if (host.finaleP2Sub === 'shrinking') {
     if (host.finaleShrinkElapsed < host.finaleShrinkDuration) {
@@ -1226,9 +1453,33 @@ export function updateFinalePhase2Director(
         host.finaleUninstallRequired,
         host.finaleUninstallHold + dt
       );
-      host.shakeMag = 2.5 + (host.finaleUninstallHold / host.finaleUninstallRequired) * 5;
-      if (Math.random() < 0.35) {
+      const ratio = host.finaleUninstallHold / Math.max(0.1, host.finaleUninstallRequired);
+      host.shakeMag = 2.0 + ratio * 5.2;
+      if (Math.random() < 0.42) {
         spawnParticles(host, host.player.x, host.player.y, '#ff5d8f', 2, 95, 3.8);
+      }
+      if (ratio >= 0.35 && host.finaleUninstallThoughtStage < 1) {
+        host.finaleUninstallThoughtStage = 1;
+        pushSpeechBubble(host, {
+          anchorKind: 'player',
+          speaker: 'UNIT-143',
+          text: '她曾经把光、颜色和旋律都缝进了我的胸口……',
+          accentColor: '#ffd166',
+          tone: 'love',
+          duration: 2.4,
+          priority: 5,
+        });
+      } else if (ratio >= 0.72 && host.finaleUninstallThoughtStage < 2) {
+        host.finaleUninstallThoughtStage = 2;
+        pushSpeechBubble(host, {
+          anchorKind: 'player',
+          speaker: 'UNIT-143',
+          text: '这一次，换我把最后的 <3 留给她。',
+          accentColor: '#ff5d8f',
+          tone: 'love',
+          duration: 2.2,
+          priority: 5,
+        });
       }
       if (host.finaleUninstallHold >= host.finaleUninstallRequired) {
         completeUninstallCoreShutdown(host);
@@ -1240,10 +1491,56 @@ export function updateFinalePhase2Director(
   }
 
   if (host.finaleP2Sub === 'silence_shutdown') {
-    host.finaleHeartDimTimer = Math.min(1.4, host.finaleHeartDimTimer + dt);
+    host.finaleHeartDimTimer = Math.min(1.6, host.finaleHeartDimTimer + dt);
     host.finaleSilenceTimer += dt;
-    // 静默留白 2.2 秒后，圈里的她睁开眼睛，自动牵线开启第 3 幕（或玩家 1.5s 后主动点击也可开启）
-    if (host.finaleSilenceTimer >= 2.2) {
+
+    // 阶段 1 (1.6s): 圈里的她苏醒睁眼，看见圈外冰封的小铁皮
+    if (host.finaleSilenceTimer >= 1.6 && host.finaleSilenceStage < 1) {
+      host.finaleSilenceStage = 1;
+      sound.playReturnChime(1, 6);
+      pushShockwave(host, {
+        x: host.herPos.x,
+        y: host.herPos.y,
+        radius: 16,
+        maxRadius: 210,
+        color: '#ffd166',
+        life: 0.65,
+        maxLife: 0.65,
+      });
+      pushSpeechBubble(host, {
+        anchorKind: 'her',
+        speaker: '苏醒的她',
+        text: '……143？……你把围巾和心灯全留给我了……笨蛋……',
+        accentColor: '#ff8fa3',
+        tone: 'love',
+        duration: 2.8,
+        priority: 5,
+      });
+      host.onHudDirty?.();
+    }
+
+    // 阶段 2 (3.0s): 她跨出暖环半步，拉起金红丝线向风雪里的旅人们呼唤借光
+    if (host.finaleSilenceTimer >= 3.0 && host.finaleSilenceStage < 2) {
+      host.finaleSilenceStage = 2;
+      sound.playReturnChime(3, 6);
+      pushSpeechBubble(host, {
+        anchorKind: 'her',
+        speaker: '苏醒的她',
+        text: '大家——他一路借给你们的光，能借我一下吗？',
+        accentColor: '#ffd166',
+        tone: 'love',
+        duration: 2.6,
+        priority: 5,
+      });
+      host.onHudDirty?.();
+    }
+
+    if (host.finaleSilenceStage >= 2) {
+      host.herAwakenStep = Math.min(1, host.herAwakenStep + dt * 1.15);
+    }
+
+    // 4.4s 留白充分演完三拍后自然进入第 3 幕（玩家 2.6s 后点击/按空格也可主动唤醒）
+    if (host.finaleSilenceTimer >= 4.4) {
       beginFinalePhase3Return(host);
     }
   }
@@ -1251,6 +1548,8 @@ export function updateFinalePhase2Director(
 
 export function completeUninstallCoreShutdown(host: FinaleHost): void {
   host.finaleP2Sub = 'silence_shutdown';
+  host.finaleSilenceStage = 0;
+  host.herAwakenStep = 0;
   host.playerFrozenStatue = true;
   host.finaleSilenceTimer = 0;
   host.finaleHeartDimTimer = 0;
@@ -1263,15 +1562,24 @@ export function completeUninstallCoreShutdown(host: FinaleHost): void {
   spawnParticles(host, host.player.x, host.player.y, '#caf0f8', 22, 120, 4.5);
   host.pushSystemLog(
     '[UNIT-143 关机] 核心读数：0（ERROR: < 3）—— 自保任务失败。',
-    '> ……但我好像，解析出 <3 的意思了。',
+    '> ……但我好像，终于读懂「我爱你」了。',
     'love'
   );
-  addPopup(host, host.player.x, host.player.y - 28, '已将 <3 核心扣进她的红结……', '#caf0f8', 1.15);
+  pushSpeechBubble(host, {
+    anchorKind: 'player',
+    speaker: 'UNIT-143 · 休眠',
+    text: '……核心归零。可我好像，读懂 <3 的意思了……',
+    accentColor: '#caf0f8',
+    tone: 'cold',
+    duration: 2.8,
+    priority: 5,
+  });
+  addPopup(host, host.player.x, host.player.y - 28, '已将 <3 核心扣进她的红结……', '#caf0f8', 1.18);
   host.onHudDirty?.();
 }
 
 /**
- * 开启终局第 3 幕：她苏醒握住红线 → 旅人逐一归还感官 → 交还操作权让玩家亲手织就全屏 <3！
+ * 开启终局第 3 幕：她苏醒握住红线 → 旅人逐一留场归还感官（0赠礼亦保底现身送光！）→ 12节点「我·爱·你」双向织心 → 破晓定格！
  */
 export function beginFinalePhase3Return(host: FinaleHost): void {
   if (host.phase === 'finale_p3_heart') return;
@@ -1281,11 +1589,19 @@ export function beginFinalePhase3Return(host: FinaleHost): void {
   host.finaleHeartWeaveStarted = false;
   host.finaleHeartWeaveProgress = 0;
   host.finaleDecodeTimer = 0;
+  host.finaleDecodeChimePlayed = false;
+  host.finaleLoveWordStage = 0;
+  host.finaleWeaveSettleTimer = 0.65;
   host.finaleReturnComets = [];
+  host.finaleGatheredWitnesses = [];
   host.finaleReturnSpeaker = null;
+  host.enemies = [];
+  host.enemyProjectiles = [];
+  host.spawnTelegraphs = [];
+  host.popups = [];
 
   const seen = new Set<KeepsakeId>();
-  const queue: Array<{ keepsakeId: KeepsakeId; companionId: CompanionId | null }> = [];
+  const queue: Array<{ keepsakeId: KeepsakeId | null; companionId: CompanionId | null }> = [];
   for (let i = host.giftedHistory.length - 1; i >= 0; i--) {
     const rec = host.giftedHistory[i];
     if (!host.bodyKeepsakes.has(rec.keepsakeId) && !seen.has(rec.keepsakeId)) {
@@ -1301,20 +1617,33 @@ export function beginFinalePhase3Return(host: FinaleHost): void {
     }
   }
 
-  // 若本局未送出任何信物，也安排已救伙伴带着微光来回应，凸显因果反差
+  // 保底旅人归来：哪怕玩家一局 0 赠礼，也由同行的旅人（或至少 2 位风雪旅人）踏雪现身送出同行暖光，绝不 0.25s 空跳！
+  if (queue.length === 0) {
+    const fallbackIds: CompanionId[] =
+      host.knots.length > 0
+        ? host.knots.slice(0, 4).map((k) => k.companionId)
+        : ['match_girl', 'painter'];
+    for (const cid of fallbackIds) {
+      queue.push({ keepsakeId: null, companionId: cid });
+    }
+  }
+
   host.finaleReturnQueue = queue;
   host.finaleReturnTotal = queue.length;
   host.finaleReturnDone = 0;
-  host.finaleReturnTimer = 0.25;
+  host.finaleReturnTimer = 0.3;
   host.herWeavePos = { x: host.herPos.x, y: host.herPos.y };
   host.herTrail = [];
   host.finaleFlowersBrought = Math.max(0, host.driedFlowers);
   host.finaleSpringFlowers = buildFinaleSpringFlowers(host.finaleFlowersBrought);
 
+  unlockLoveSeal(host, 'wo', true);
+  unlockLoveSeal(host, 'ai', true);
+  unlockLoveSeal(host, 'ni', true);
   sound.playMotif143('dawn');
   host.pushSystemLog(
-    '[SIGNAL] 外部红线传来微弱牵引力……检测到熟悉的心跳频率！',
-    '> 圈里的她睁开了双眼，走出半步向冻僵的你伸出手。',
+    '[SIGNAL] 四面风雪传来微弱回声……大家带着你的光赶来山顶了！',
+    '> 圈里的她牵住红线，一座座曾被你照亮的灯火正汇向冰雕。',
     'love'
   );
   host.onHudDirty?.();
@@ -1347,11 +1676,13 @@ export function buildFinaleSpringFlowers(broughtFlowers: number): FinaleSpringFl
 }
 
 export function buildStarlightHeartGuideNodes(): HeartGuideNode[] {
-  const poly = generateHeartPolygon(640, 355, 16.5);
+  // 12 颗左右对称星光心形节点（左 6 颗由你牵线滑行，右 6 颗由苏醒的她镜像呼应，杜绝 1 秒误触结束！）
+  const poly = generateHeartPolygon(640, 355, 17.2);
   const nodes: HeartGuideNode[] = [];
-  const step = Math.max(1, Math.floor(poly.length / 10));
-  for (let i = 0; i < poly.length && nodes.length < 10; i += step) {
-    nodes.push({ x: poly[i].x, y: poly[i].y, visited: false });
+  const targetCount = 12;
+  for (let i = 0; i < targetCount; i++) {
+    const idx = Math.floor((i / targetCount) * poly.length) % poly.length;
+    nodes.push({ x: poly[idx].x, y: poly[idx].y, visited: false });
   }
   return nodes;
 }
@@ -1359,13 +1690,17 @@ export function buildStarlightHeartGuideNodes(): HeartGuideNode[] {
 export function completePlayerHeartWeave(host: FinaleHost): void {
   if (host.finaleP3Sub === 'heart_decode') return;
   host.finaleP3Sub = 'heart_decode';
+  host.finaleLoveWordStage = 3;
   host.finaleHeartWeaveStarted = true;
   host.finaleHeartWeaveProgress = 1;
   host.finaleDecodeTimer = 0;
+  host.finaleDecodeChimePlayed = false;
   host.heartSupernovaAnim = 1.05;
   host.shakeMag = 8;
+  host.trail = [];
+  host.herTrail = [];
 
-  const heartPoly = generateHeartPolygon(640, 355, 20.5);
+  const heartPoly = generateHeartPolygon(640, 355, 20.8);
   pushPaintedZone(host, {
     id: host.nextEntityId++,
     polygon: heartPoly,
@@ -1380,10 +1715,10 @@ export function completePlayerHeartWeave(host: FinaleHost): void {
     x: 640,
     y: 355,
     radius: 30,
-    maxRadius: 650,
+    maxRadius: 680,
     color: '#ff5d8f',
-    life: 0.75,
-    maxLife: 0.75,
+    life: 0.85,
+    maxLife: 0.85,
   });
   sound.playLoopSnap(
     Math.max(5, host.knots.length),
@@ -1391,34 +1726,62 @@ export function completePlayerHeartWeave(host: FinaleHost): void {
     host.knots.map((k) => k.companionId)
   );
   sound.playMotif143('dawn');
-  host.herWeavePos = { x: host.player.x, y: host.player.y };
-  spawnParticles(host, 640, 355, '#ff5d8f', 56, 330, 7);
-  spawnParticles(host, host.player.x, host.player.y, '#ffd166', 30, 220, 5.5);
+  spawnParticles(host, 640, 355, '#ff5d8f', 64, 340, 7.2);
+  spawnParticles(host, 640, 420, '#ffd166', 36, 230, 5.8);
+  pushSpeechBubble(host, {
+    anchorKind: 'her',
+    speaker: '她 · 与你相拥',
+    text: '欢迎回来，143。我听见那三个字了。',
+    accentColor: '#ff5d8f',
+    tone: 'love',
+    duration: 5.2,
+    priority: 5,
+  });
   host.pushSystemLog(
-    '[DECODED] ERROR: < 3  ⟶  ♥  (UNIT-143 = I · LOVE · YOU)',
+    '[DECODED] ERROR: < 3  ⟶  ♥  (UNIT-143 = 我 · 爱 · 你)',
     '> 原来你不是因为小于三才残缺；你是为了把爱分出去，才成为 <3。',
     'love'
   );
   host.onHudDirty?.();
 }
 
+/**
+ * 玩家在 P3 点击或按空格时，可从容快进单个归还停顿或在高潮定格 3.4s 后手动翻开破晓手记
+ */
+export function nudgeFinalePhase3Advance(host: FinaleHost): boolean {
+  if (host.phase !== 'finale_p3_heart') return false;
+  if (host.finaleP3Sub === 'returning_senses' && host.finaleReturnTimer > 0.15 && host.finaleReturnTimer < 1.1) {
+    host.finaleReturnTimer = 0.02;
+    return true;
+  }
+  if (host.finaleP3Sub === 'heart_decode' && host.finaleDecodeTimer >= 3.4) {
+    host.enterVictoryCurtain();
+    return true;
+  }
+  return false;
+}
+
 export function updateFinalePhase3Director(host: FinaleHost, rawDt: number): void {
   const dt = Math.min(0.05, rawDt);
+
+  for (const w of host.finaleGatheredWitnesses) {
+    w.cheerPhase += dt * 6.5;
+  }
 
   // 更新飞回彗星
   const activeComets: FinaleReturnComet[] = [];
   for (const c of host.finaleReturnComets) {
-    c.progress = Math.min(1, c.progress + dt * 2.2);
+    c.progress = Math.min(1, c.progress + dt * 1.45);
     const ease = 1 - Math.pow(1 - c.progress, 2);
-    c.x = c.startX + (host.herPos.x - c.startX) * ease;
-    c.y = c.startY + (host.herPos.y - c.startY) * ease;
+    c.x = c.startX + (host.player.x - c.startX) * ease;
+    c.y = c.startY + (host.player.y - c.startY) * ease;
     if (Math.random() < 0.55) {
       spawnParticles(host, c.x, c.y, c.color, 1, 60, 3.5);
     }
     if (c.progress < 1) {
       activeComets.push(c);
     } else {
-      spawnParticles(host, host.herPos.x, host.herPos.y, c.color, 12, 180, 5);
+      spawnParticles(host, host.player.x, host.player.y, c.color, 14, 185, 5.2);
     }
   }
   host.finaleReturnComets = activeComets;
@@ -1427,15 +1790,20 @@ export function updateFinalePhase3Director(host: FinaleHost, rawDt: number): voi
     host.finaleReturnTimer -= dt;
     if (host.finaleReturnQueue.length > 0 && host.finaleReturnTimer <= 0) {
       const next = host.finaleReturnQueue.shift()!;
-      host.bodyKeepsakes.add(next.keepsakeId);
-      host.syncAudioSense();
+      if (next.keepsakeId) {
+        host.bodyKeepsakes.add(next.keepsakeId);
+        host.syncAudioSense();
+      } else {
+        sound.setMuffled(false);
+      }
 
-      const ks = KEEPSAKE_MAP[next.keepsakeId];
+      const ks = next.keepsakeId ? KEEPSAKE_MAP[next.keepsakeId] : null;
       const comp = next.companionId ? COMPANION_MAP[next.companionId] : null;
       const angle =
-        (host.finaleReturnDone / Math.max(1, host.finaleReturnTotal)) * Math.PI * 2 - Math.PI / 2;
-      const startX = 640 + Math.cos(angle) * 470;
-      const startY = 360 + Math.sin(angle) * 245;
+        (host.finaleReturnDone / Math.max(1, host.finaleReturnTotal)) * Math.PI * 1.65 -
+        Math.PI * 0.82;
+      const startX = 640 + Math.cos(angle) * 455;
+      const startY = 355 + Math.sin(angle) * 230;
       const color = comp?.accentColor ?? '#ffd166';
 
       host.finaleReturnComets.push({
@@ -1448,42 +1816,88 @@ export function updateFinalePhase3Director(host: FinaleHost, rawDt: number): voi
         progress: 0,
         color,
       });
+
+      if (next.companionId) {
+        host.finaleGatheredWitnesses.push({
+          companionId: next.companionId,
+          keepsakeId: next.keepsakeId,
+          x: startX,
+          y: startY,
+          color,
+          cheerPhase: host.finaleReturnDone * 1.1,
+          arrivedAt: performance.now(),
+        });
+      }
+
+      const spokenLine = comp
+        ? comp.finaleReturnLine
+        : ks
+        ? `“她缝进你胸口的${ks.name}，重新亮起来了。”`
+        : '“风雪里的暖光，全都回到你身旁了。”';
+
       host.finaleReturnSpeaker = {
-        name: comp ? `${comp.name} · 归还【${ks.name}】` : `记忆归还 ·【${ks.name}】`,
-        line: comp ? comp.finaleReturnLine : `“她缝进你胸口的${ks.name}，重新亮起来了。”`,
+        name: comp
+          ? ks
+            ? `${comp.name} · 归还【${ks.name}】`
+            : `${comp.name} · 携暖光归来`
+          : ks
+          ? `记忆归还 ·【${ks.name}】`
+          : '风雪同行 · 暖光归流',
+        line: spokenLine,
         color,
       };
 
+      pushSpeechBubble(host, {
+        anchorKind: 'point',
+        x: startX,
+        y: startY - 46,
+        speaker: comp?.name ?? '山顶星辉',
+        text: spokenLine.replace(/[“”]/g, ''),
+        accentColor: color,
+        tone: 'love',
+        duration: 2.2,
+        priority: 4,
+      });
+
       pushShockwave(host, {
-        x: host.herPos.x,
-        y: host.herPos.y,
-        radius: 24,
-        maxRadius: 460,
+        x: host.player.x,
+        y: host.player.y,
+        radius: 22,
+        maxRadius: 420,
         color,
-        life: 0.52,
-        maxLife: 0.52,
+        life: 0.56,
+        maxLife: 0.56,
       });
       sound.playReturnChime(host.finaleReturnDone, Math.max(1, host.finaleReturnTotal));
       addPopup(
         host,
-        host.herPos.x,
-        host.herPos.y - 70 - (host.finaleReturnDone % 2) * 22,
-        comp ? `${comp.name} 归还了【${ks.name}】` : `归还了【${ks.name}】`,
+        host.player.x,
+        host.player.y - 68 - (host.finaleReturnDone % 2) * 24,
+        comp
+          ? ks
+            ? `${comp.name} 归还了【${ks.name}】`
+            : `${comp.name} 送来同行暖光！`
+          : ks
+          ? `归还了【${ks.name}】`
+          : '暖光归来！',
         '#ffd166',
-        1.08
+        1.12
       );
       host.finaleReturnDone++;
-      host.finaleReturnTimer = 0.62;
+      host.finaleReturnTimer = 1.4;
       host.onHudDirty?.();
     } else if (
       host.finaleReturnQueue.length === 0 &&
       host.finaleReturnComets.length === 0 &&
       host.finaleReturnTimer <= 0
     ) {
-      // 全部感官恢复，融化冰雕，交还操作权：你滑左半颗心，她牵线沿右半颗心镜像奔向你！
+      // 全部感官恢复，融化冰雕，交还操作权：你滑左半颗心，她牵线沿右半颗心镜像奔向你，逐字点亮「我·爱·你」！
       host.playerFrozenStatue = false;
       host.hearts = host.maxHearts;
+      sound.setMuffled(false);
       host.finaleP3Sub = 'player_weave_heart';
+      host.finaleWeaveSettleTimer = 0.55;
+      host.finaleLoveWordStage = 0;
       host.finaleHeartNodes = buildStarlightHeartGuideNodes();
       host.player = { x: 540, y: 292 };
       host.herWeavePos = { x: 740, y: 292 };
@@ -1491,10 +1905,19 @@ export function updateFinalePhase3Director(host: FinaleHost, rawDt: number): voi
       host.trail = [getPlayerSpoolAnchor(host.player, host.playerVel)];
       host.finaleReturnSpeaker = {
         name: '山顶的她 · 与你各执红线一端',
-        line: '“这一次不用把我单独留在圈里了——你滑左半颗心，我沿右半颗心向你奔来，在心尖相拥闭合 <3！”',
+        line: '“这一次不用把我单独留在圈里了——你沿左半颗星心滑行，我沿右半颗奔向你，一起把「我·爱·你」画完！”',
         color: '#ff5d8f',
       };
-      spawnParticles(host, host.player.x, host.player.y, '#ffd166', 24, 210, 5.5);
+      pushSpeechBubble(host, {
+        anchorKind: 'her',
+        speaker: '苏醒的她',
+        text: '伸手拉住红线！你滑左半心，我滑右半心，在心尖汇合！',
+        accentColor: '#ff5d8f',
+        tone: 'love',
+        duration: 4.0,
+        priority: 5,
+      });
+      spawnParticles(host, host.player.x, host.player.y, '#ffd166', 28, 220, 5.8);
       sound.playMotif143('dawn');
       host.onHudDirty?.();
     }
@@ -1502,6 +1925,10 @@ export function updateFinalePhase3Director(host: FinaleHost, rawDt: number): voi
   }
 
   if (host.finaleP3Sub === 'player_weave_heart') {
+    if (host.finaleWeaveSettleTimer > 0) {
+      host.finaleWeaveSettleTimer = Math.max(0, host.finaleWeaveSettleTimer - dt);
+    }
+
     // 双向镜像织心：她沿中轴 x = 640 镜像同步向你滑行并拉出另一半暖金红线！
     const targetHerX = Math.max(150, Math.min(1130, 1280 - host.player.x));
     const targetHerY = Math.max(135, Math.min(585, host.player.y));
@@ -1510,24 +1937,45 @@ export function updateFinalePhase3Director(host: FinaleHost, rawDt: number): voi
     const lastHer = host.herTrail[host.herTrail.length - 1];
     if (!lastHer || dist(lastHer, host.herWeavePos) >= 7.5) {
       host.herTrail.push({ x: host.herWeavePos.x, y: host.herWeavePos.y });
-      if (host.herTrail.length > 96) host.herTrail.shift();
+      if (host.herTrail.length > 110) host.herTrail.shift();
     }
 
-    // 你或镜像的她任意一人滑过星光节点即同步点亮！
+    // 你或镜像的她任意一人滑过星光节点即同步点亮，并渐进点亮「我」→「爱」→「你」！
     let visitedCount = 0;
     for (const n of host.finaleHeartNodes) {
       if (
         !n.visited &&
-        (dist(host.player, n) < 64 || dist(host.herWeavePos, n) < 64)
+        (dist(host.player, n) < 58 || dist(host.herWeavePos, n) < 58)
       ) {
         n.visited = true;
         sound.playReturnChime(visitedCount, host.finaleHeartNodes.length);
-        spawnParticles(host, n.x, n.y, '#ff5d8f', 10, 150, 4.5);
+        spawnParticles(host, n.x, n.y, '#ff5d8f', 12, 160, 4.8);
       }
       if (n.visited) visitedCount++;
     }
     host.finaleHeartWeaveProgress = visitedCount / Math.max(1, host.finaleHeartNodes.length);
-    if (visitedCount >= Math.max(6, host.finaleHeartNodes.length - 2)) {
+
+    if (visitedCount >= 4 && host.finaleLoveWordStage < 1) {
+      host.finaleLoveWordStage = 1;
+      sound.playReturnChime(3, 8);
+      addPopup(host, 495, 290, '「我」', '#ffd166', 1.48, '不再只是冰冷的编号');
+    }
+    if (visitedCount >= 8 && host.finaleLoveWordStage < 2) {
+      host.finaleLoveWordStage = 2;
+      sound.playReturnChime(5, 8);
+      addPopup(host, 785, 290, '「爱」', '#ff8fa3', 1.48, '宁可残缺也要送出的暖意');
+      pushSpeechBubble(host, {
+        anchorKind: 'her',
+        speaker: '苏醒的她',
+        text: '往心尖滑过来，最后这一笔「你」我们一起画完！',
+        accentColor: '#ffd166',
+        tone: 'love',
+        duration: 3.0,
+        priority: 5,
+      });
+    }
+
+    if (visitedCount >= Math.max(10, host.finaleHeartNodes.length - 2)) {
       completePlayerHeartWeave(host);
     }
     return;
@@ -1535,10 +1983,21 @@ export function updateFinalePhase3Director(host: FinaleHost, rawDt: number): voi
 
   if (host.finaleP3Sub === 'heart_decode') {
     host.finaleDecodeTimer += dt;
-    if (host.finaleDecodeTimer >= 3.2) {
-      host.shakeMag = 0;
-      host.phase = 'victory';
-      host.onHudDirty?.();
+    // 在高潮定格期间，UNIT-143 与苏醒的她缓缓相拥靠拢在心中央，周围春花盛放、众旅人鼓掌欢呼！
+    host.player.x += (614 - host.player.x) * Math.min(1, dt * 4.2);
+    host.player.y += (426 - host.player.y) * Math.min(1, dt * 4.2);
+    host.herWeavePos.x += (666 - host.herWeavePos.x) * Math.min(1, dt * 4.2);
+    host.herWeavePos.y += (426 - host.herWeavePos.y) * Math.min(1, dt * 4.2);
+
+    if (host.finaleDecodeTimer >= 1.45 && !host.finaleDecodeChimePlayed) {
+      host.finaleDecodeChimePlayed = true;
+      sound.playMotif143('dawn');
+      spawnParticles(host, 640, 315, '#ff5d8f', 26, 220, 5.5);
+    }
+
+    // 充裕的 6.2 秒高潮定格（3.4s 后允许点击/空格提前步入全屏终章落幕），绝不再匆匆切走！
+    if (host.finaleDecodeTimer >= 6.2) {
+      host.enterVictoryCurtain();
     }
   }
 }
@@ -1548,7 +2007,8 @@ export function checkPlayerHeartLoopClose(
   closed: { polygon: Vec2[]; centroid: Vec2; area: number }
 ): boolean {
   if (host.phase !== 'finale_p3_heart' || host.finaleP3Sub !== 'player_weave_heart') return false;
-  if (pointInPolygon(host.herPos, closed.polygon) && closed.area > 18000) {
+  const visitedCount = host.finaleHeartNodes.filter((n) => n.visited).length;
+  if (visitedCount >= 6 && pointInPolygon(host.herPos, closed.polygon) && closed.area > 20000) {
     completePlayerHeartWeave(host);
     return true;
   }

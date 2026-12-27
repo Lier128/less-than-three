@@ -126,7 +126,7 @@ export function updateV6EnemyAI(
       e.bomberFuseMax = 0.85;
       e.bomberFuseTimer = 0.85;
       sound.playFrostShrinkTick();
-      addPopup(host, e.x, e.y - 24, '甲虫引燃！击退入怪群！', '#ff9f1c', 0.94);
+      addPopup(host, e.x, e.y - 24, '甲虫引燃!', '#ff9f1c', 0.94);
     }
     return { handled: true, desiredFacing };
   }
@@ -254,7 +254,7 @@ export function updateV6EnemyAI(
         e.duelStanceTimer = 2.15;
         e.duelFacingLock = Math.atan2(dy, dx);
         sound.playFrostShrinkTick();
-        addPopup(host, e.x, e.y - 42, '冰雾灯罩格挡 · 绕背击碎！', '#72efdd', 1.14);
+        addPopup(host, e.x, e.y - 42, '格挡 · 绕背!', '#72efdd', 1.04);
       } else if (roll < 0.68) {
         // 博弈 2：投掷可弹反【霜火灯笼球】+ 侧翼冰弹
         const ba = Math.atan2(dy, dx);
@@ -290,7 +290,7 @@ export function updateV6EnemyAI(
           });
         }
         sound.playFireBurst();
-        addPopup(host, e.x, e.y - 42, '霜火灯笼球 · 击回破甲！', '#ffd166', 1.15);
+        addPopup(host, e.x, e.y - 42, '灯笼 · 弹反!', '#ffd166', 1.04);
       } else {
         // 博弈 3：寒铃震地拼招窗（clash_ready，迎面重击/织步/扯线直接截停破防！）
         e.duelStance = 'clash_ready';
@@ -298,7 +298,7 @@ export function updateV6EnemyAI(
         e.duelFacingLock = Math.atan2(dy, dx);
         e.bellTelegraph = 1.05;
         sound.playFrostShrinkTick();
-        addPopup(host, e.x, e.y - 42, '寒铃蓄力冲撞 · 拼招截停！', '#ffd166', 1.16);
+        addPopup(host, e.x, e.y - 42, '冲撞 · 拼招!', '#ffd166', 1.04);
       }
     }
     return { handled: true, desiredFacing };
@@ -330,6 +330,7 @@ export function updateV6EnemyAI(
         maxLife: 0.48,
       });
       addPopup(host, e.x, e.y - 46, '镜影超频 · 三形态连携加速', '#00f5d4', 1.24);
+      host.onMirrorSelfEvent?.(e, 'enrage');
     }
 
     // 实时处理已钉场的冰蓝飞针（倒计时归零后猛扯收线，割裂连线上的玩家！）
@@ -514,7 +515,7 @@ export function updateV6EnemyAI(
         e.duelStanceTimer = e.mirrorFistTelegraph;
         e.duelFacingLock = e.mirrorFistAngle;
         sound.playFrostShrinkTick();
-        addPopup(host, e.x, e.y - 42, '镜影拉弦蓄力 · 迎面拼招！', '#ffd166', 1.18);
+        addPopup(host, e.x, e.y - 42, '蓄力 · 拼招!', '#ffd166', 1.06);
       }
       return { handled: true, desiredFacing };
     }
@@ -556,7 +557,7 @@ export function updateV6EnemyAI(
         });
       }
       sound.playDash();
-      addPopup(host, e.x, e.y - 42, '镜影布针！劈碎冰针或弹反心核！', '#ffd166', 1.18);
+      addPopup(host, e.x, e.y - 42, '布针 · 弹反!', '#ffd166', 1.06);
     }
     return { handled: true, desiredFacing };
   }
@@ -631,7 +632,7 @@ export function updateV6EnemyAI(
         e.duelStanceTimer = 2.05;
         e.duelFacingLock = Math.atan2(dy, dx);
         sound.playFrostShrinkTick();
-        addPopup(host, e.x, e.y - 44, '双镰反刃架势 · 绕背破防！', '#ff758f', 1.18);
+        addPopup(host, e.x, e.y - 44, '反刃 · 绕背!', '#ff758f', 1.06);
       } else if (roll < 0.72) {
         // 博弈 2：甩出可弹反【回旋霜镰】（飞出后折返，两段飞行皆可弹反！）
         const ba = Math.atan2(dy, dx);
@@ -657,7 +658,7 @@ export function updateV6EnemyAI(
           });
         }
         sound.playDash();
-        addPopup(host, e.x, e.y - 44, '回旋霜镰 · 击回破甲！', '#ffd166', 1.18);
+        addPopup(host, e.x, e.y - 44, '霜镰 · 弹反!', '#ffd166', 1.06);
       } else {
         // 博弈 3：寒渊锁链拖曳（clash_ready 黄金拼招窗！）
         e.duelStance = 'clash_ready';
@@ -665,7 +666,7 @@ export function updateV6EnemyAI(
         e.duelFacingLock = Math.atan2(dy, dx);
         e.bellTelegraph = 1.05;
         sound.playFrostShrinkTick();
-        addPopup(host, e.x, e.y - 44, '寒渊锁链蓄力 · 迎面拼招打断！', '#ffd166', 1.18);
+        addPopup(host, e.x, e.y - 44, '锁链 · 拼招!', '#ffd166', 1.06);
       }
     }
     return { handled: true, desiredFacing };

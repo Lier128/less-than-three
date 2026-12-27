@@ -3,6 +3,7 @@ import { createEnemyFromSpec, spawnMiniBoss } from './game/enemyBehaviors';
 import { GameWorld } from './game/gameWorld';
 import { preloadAllAssets } from './render/assets';
 import { CanvasRenderer } from './render/canvasRenderer';
+import { perfGovernor } from './render/perfGuard';
 import './styles/stardew.css';
 import './styles/modals.css';
 import { HudController } from './ui/hud';
@@ -42,6 +43,7 @@ async function bootstrap(): Promise<void> {
 
   if ((import.meta as { env?: { DEV?: boolean } }).env?.DEV) {
     (window as unknown as Record<string, unknown>).__WEIPAI_WORLD__ = world;
+    (window as unknown as Record<string, unknown>).__WEIPAI_PERF__ = perfGovernor;
     const preview = new URLSearchParams(window.location.search).get('preview');
     if (preview === 'draft' || preview === 'hex_silver' || preview === 'hex_gold' || preview === 'hex_prismatic') {
       world.startNewRun(false);
@@ -110,7 +112,7 @@ async function bootstrap(): Promise<void> {
           pinnedOffsetX: 0,
           pinnedOffsetY: 0,
           distTraveled: 195,
-          maxDist: 520,
+          maxDist: 385,
           hitEnemyIds: [],
           life: 8.5,
         },
@@ -126,7 +128,7 @@ async function bootstrap(): Promise<void> {
           pinnedOffsetX: 0,
           pinnedOffsetY: 0,
           distTraveled: 175,
-          maxDist: 520,
+          maxDist: 385,
           hitEnemyIds: [],
           life: 8.5,
         },
@@ -208,6 +210,8 @@ async function bootstrap(): Promise<void> {
     } else if (preview === 'finale') {
       world.startNewRun(true);
       world.beginWave(world.maxWaves + 1);
+      world.player = { x: 640, y: 534 };
+      world.mousePos = { x: 640, y: 534 };
     } else if (preview === 'finale_enraged') {
       world.startNewRun(true);
       world.beginWave(world.maxWaves + 1);
@@ -320,6 +324,176 @@ async function bootstrap(): Promise<void> {
       };
       world.player = { x: 640, y: 495 };
       world.onHudDirty?.();
+    } else if (preview === 'living_npcs') {
+      world.startNewRun(false, 'loop_scarf');
+      world.giftKeepsakeToCompanion('match_girl', 'lantern');
+      world.giftKeepsakeToCompanion('painter', 'palette');
+      world.knots.push({
+        uid: 'lv_shiba',
+        companionId: 'shiba',
+        keepsakeId: null,
+        stars: 1,
+        pulseTimer: 0.7,
+        autoFireCd: 0.4,
+      });
+      world.beginWave(1);
+      world.loveSeals = { wo: true, ai: true, ni: false };
+      world.companionBarkCd = 0;
+      world.player = { x: 640, y: 375 };
+      world.mousePos = { x: 640, y: 375 };
+      world.fieldCompanions.forEach((a, idx) => {
+        a.x = 500 + idx * 140;
+        a.y = 435 + (idx % 2) * 20;
+        a.hopTimer = 0.7;
+        a.emoteTimer = 1.4;
+      });
+      world.onCompanionSynergyBurst();
+      world.onHudDirty?.();
+    } else if (preview === 'finale_p2_hold') {
+      world.startNewRun(true, 'loop_scarf');
+      world.giftKeepsakeToCompanion('match_girl', 'lantern');
+      world.giftKeepsakeToCompanion('painter', 'palette');
+      world.beginWave(world.maxWaves + 1);
+      world.enterFinalePhase2();
+      world.finaleShrinkElapsed = world.finaleShrinkDuration;
+      world.finaleP2Sub = 'await_uninstall_hold';
+      world.finaleUninstallHold = world.finaleUninstallRequired * 0.58;
+      world.player = { x: 560, y: 425 };
+      world.onHudDirty?.();
+    } else if (preview === 'finale_p3_decode') {
+      world.startNewRun(true, 'loop_scarf');
+      world.giftKeepsakeToCompanion('match_girl', 'lantern');
+      world.giftKeepsakeToCompanion('painter', 'palette');
+      world.giftKeepsakeToCompanion('grandpa', 'musicbox');
+      world.driedFlowers = 4;
+      world.beginWave(world.maxWaves + 1);
+      world.triggerFinaleHeartSupernova();
+      while (world.finaleP3Sub === 'returning_senses') world.update(0.05);
+      for (const n of world.finaleHeartNodes) n.visited = true;
+      world.update(0.05);
+      for (let i = 0; i < 72; i++) world.update(0.05); // ~3.6s into heart_decode showcase
+      world.onHudDirty?.();
+    } else if (preview === 'test_play') {
+      world.startTestRun({ stageId: 'observatory', godMode: true, weapon: 'loop_scarf' });
+      world.onHudDirty?.();
+    } else if (preview === 'test_bench_ingame') {
+      world.startTestRun({
+        stageId: 'clocktower_bridge',
+        godMode: true,
+        weapon: 'loop_scarf',
+        customRelics: [
+          { id: 'ember_thread', tier: 'gold' },
+          { id: 'prism_canvas', tier: 'prismatic' },
+          { id: 'shepherd_cord', tier: 'prismatic' },
+        ],
+        customBlessings: [
+          { companionId: 'match_girl', keepsakeId: 'lantern', stars: 2 },
+          { companionId: 'painter', keepsakeId: 'palette', stars: 2 },
+        ],
+        keepSensesIntact: true,
+      });
+      world.setTestWorkbenchOpen(true);
+    } else if (preview === 'pause_menu') {
+      world.startNewRun(false, 'taut_fist');
+      world.addRelic('ember_thread', 'gold');
+      world.addRelic('volt_spool', 'silver');
+      world.knots.push({
+        uid: 'pm_1',
+        companionId: 'match_girl',
+        keepsakeId: 'lantern',
+        stars: 2,
+        pulseTimer: 0,
+        autoFireCd: 0.4,
+      });
+      world.recomputeDuos();
+      world.beginWave(2);
+      world.setPaused(true);
+    } else if (
+      preview === 'victory_title' ||
+      preview === 'victory_fade' ||
+      preview === 'victory_end'
+    ) {
+      world.startNewRun(true, 'loop_scarf');
+      world.giftKeepsakeToCompanion('match_girl', 'lantern');
+      world.giftKeepsakeToCompanion('painter', 'palette');
+      world.giftKeepsakeToCompanion('grandpa', 'musicbox');
+      world.driedFlowers = 4;
+      world.totalKills = 86;
+      world.maxSingleLoopDamage = 1430;
+      world.beginWave(world.maxWaves + 1);
+      world.triggerFinaleHeartSupernova();
+      while (world.finaleP3Sub === 'returning_senses') world.update(0.05);
+      for (const n of world.finaleHeartNodes) n.visited = true;
+      world.update(0.05);
+      world.enterVictoryCurtain();
+      if (preview === 'victory_title') {
+        world.victoryCurtainTimer = 1.8;
+        world.victoryCurtainStage = 'title_in';
+      } else if (preview === 'victory_fade') {
+        world.victoryCurtainTimer = 4.2;
+        world.victoryCurtainStage = 'title_out';
+      } else {
+        world.victoryCurtainTimer = 6.2;
+        world.victoryCurtainStage = 'ended';
+      }
+      world.onHudDirty?.();
+    } else if (preview === 'dying') {
+      world.startNewRun(false, 'shuttle_needle');
+      world.beginWave(1);
+      world.player = { x: 640, y: 390 };
+      world.mousePos = { x: 760, y: 360 };
+      world.hearts = 1;
+      world.enterDyingSequence();
+      world.hitstopTimer = 0;
+      for (let i = 0; i < 15; i++) world.update(0.045);
+      world.onHudDirty?.();
+    } else if (
+      preview === 'gameover' ||
+      preview === 'gameover_rich' ||
+      preview === 'gameover_finale'
+    ) {
+      if (preview === 'gameover') {
+        world.startNewRun(false, 'loop_scarf');
+        world.hearts = 0;
+        world.shakeMag = 0;
+        world.phase = 'gameover';
+      } else if (preview === 'gameover_rich') {
+        world.startNewRun(false, 'taut_fist');
+        world.giftKeepsakeToCompanion('match_girl', 'lantern');
+        world.giftKeepsakeToCompanion('painter', 'palette');
+        world.knots.push({
+          uid: 'go_shiba',
+          companionId: 'shiba',
+          keepsakeId: null,
+          stars: 1,
+          pulseTimer: 0,
+          autoFireCd: 0.4,
+        });
+        world.addRelic('ember_thread', 'silver');
+        world.addRelic('prism_canvas', 'gold');
+        world.addRelic('volt_spool', 'prismatic');
+        world.recomputeDuos();
+        world.beginWave(4);
+        world.totalKills = 47;
+        world.maxSingleLoopDamage = 1280;
+        world.hearts = 0;
+        world.shakeMag = 0;
+        world.phase = 'gameover';
+      } else {
+        world.startNewRun(true, 'shuttle_needle');
+        world.giftKeepsakeToCompanion('match_girl', 'lantern');
+        world.giftKeepsakeToCompanion('painter', 'palette');
+        world.addRelic('five_needle_loom', 'gold');
+        world.addRelic('frost_braid', 'prismatic');
+        world.recomputeDuos();
+        world.beginWave(world.maxWaves + 1);
+        world.totalKills = 74;
+        world.maxSingleLoopDamage = 1640;
+        world.hearts = 0;
+        world.shakeMag = 0;
+        world.phase = 'gameover';
+      }
+      world.onHudDirty?.();
     }
   }
 
@@ -335,31 +509,114 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('mousemove', (e) => updateMousePos(e.clientX, e.clientY));
 
-  canvas.addEventListener('mousedown', (e) => {
-    sound.unlock();
-    updateMousePos(e.clientX, e.clientY);
-    if (e.button === 0) {
-      world.handlePrimaryMouseDown();
-    } else if (e.button === 2) {
-      world.handleSecondaryMouseDown();
+  const blurFocusedButton = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLButtonElement) {
+      active.blur();
     }
+  };
+
+  // 全局未捕获异常与 WebGL/Canvas 上下文丢失防护，杜绝静默崩溃或黑屏卡死
+  window.addEventListener('error', (ev) => {
+    console.error('[WEIPAI] Global error intercepted:', ev.error ?? ev.message);
+  });
+  window.addEventListener('unhandledrejection', (ev) => {
+    console.error('[WEIPAI] Unhandled promise rejection intercepted:', ev.reason);
+  });
+  canvas.addEventListener('contextlost', (ev) => {
+    ev.preventDefault();
+    console.warn('[WEIPAI] Canvas context lost; preserving loop for restore.');
+  });
+  canvas.addEventListener('contextrestored', () => {
+    world.onHudDirty?.();
+  });
+
+  canvas.addEventListener('mousedown', (e) => {
+    try {
+      // 拦截鼠标侧键（后退/前进），防止激战中误触浏览器返回导致“莫名闪退”
+      if (e.button >= 3) {
+        e.preventDefault();
+        return;
+      }
+      blurFocusedButton();
+      sound.unlock();
+      updateMousePos(e.clientX, e.clientY);
+      if (e.button === 0) {
+        world.handlePrimaryMouseDown();
+      } else if (e.button === 2) {
+        e.preventDefault();
+        world.handleSecondaryMouseDown();
+      }
+    } catch (err) {
+      console.error('[WEIPAI] Canvas mousedown recovered:', err);
+    }
+  });
+
+  window.addEventListener('pointerdown', () => {
+    sound.unlock();
+  });
+
+  // 全局拦截游戏内侧键误触与非表单区域的右键菜单（彻底根治飞梭高频右键弹出菜单或触发手势后退！）
+  window.addEventListener('mousedown', (e) => {
+    if (e.button >= 3) e.preventDefault();
+  });
+  window.addEventListener('auxclick', (e) => {
+    if (e.button >= 2) e.preventDefault();
+  });
+  window.addEventListener('contextmenu', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+    e.preventDefault();
   });
 
   window.addEventListener('mouseup', (e) => {
-    if (e.button === 0) {
-      world.handlePrimaryMouseUp();
-    } else if (e.button === 2) {
-      world.handleSecondaryMouseUp();
+    try {
+      if (e.button === 0) {
+        world.handlePrimaryMouseUp();
+      } else if (e.button === 2) {
+        world.handleSecondaryMouseUp();
+      }
+    } catch (err) {
+      console.error('[WEIPAI] Window mouseup recovered:', err);
     }
   });
 
-  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-
   window.addEventListener('keydown', (e) => {
-    world.keys.add(e.code);
-    if (e.code === 'Space' || e.code === 'Enter') {
-      e.preventDefault();
-      if (!e.repeat) world.startDashCharge();
+    try {
+      sound.unlock();
+      if (e.code === 'KeyM' && !e.repeat) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+          e.preventDefault();
+          sound.toggleMute();
+          return;
+        }
+      }
+      if (
+        e.code === 'ArrowUp' ||
+        e.code === 'ArrowDown' ||
+        e.code === 'ArrowLeft' ||
+        e.code === 'ArrowRight'
+      ) {
+        e.preventDefault();
+      }
+      if (world.paused || world.testWorkbenchOpen) {
+        return;
+      }
+      if (world.phase === 'dying') {
+        if (e.code === 'Space' || e.code === 'Enter') e.preventDefault();
+        return;
+      }
+      world.keys.add(e.code);
+      if (e.code === 'Space' || e.code === 'Enter') {
+        if (world.phase === 'playing' || world.phase === 'finale_p1') {
+          blurFocusedButton();
+        }
+        e.preventDefault();
+        if (!e.repeat) world.startDashCharge();
+      }
+    } catch (err) {
+      console.error('[WEIPAI] Window keydown recovered:', err);
     }
   });
 
@@ -397,8 +654,10 @@ async function bootstrap(): Promise<void> {
     const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(0.05, rawDt)) : 0;
 
     try {
+      const t0 = performance.now();
       world.update(dt);
       renderer.render(world, now / 1000);
+      perfGovernor.recordFrame(performance.now() - t0);
 
       clockAccum += dt;
       if (clockAccum >= 0.15) {
@@ -410,6 +669,7 @@ async function bootstrap(): Promise<void> {
     }
   };
 
+  world.syncMusicDirector(true);
   requestAnimationFrame(loop);
 }
 

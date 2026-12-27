@@ -52,9 +52,9 @@ function getCpuScratch(w: number, h: number): {
 }
 
 /**
- * 惰性生成并缓存纯像素转换后的 GPU 加速离屏精灵：
- * 1) 在共享 CPU 临时画布做一次 `getImageData` 像素着色；
- * 2) 拷贝至普通 GPU 加速离屏画布并缓存，之后每帧绘制 100% 走 GPU 显存零回传！
+ * 惰性生成并缓存 GPU 加速离屏着色精灵（Spec 022 深度提速）：
+ * - 'flash' / 'frozen' / 'ash' 100% 走 GPU `source-atop` 合成，零 `getImageData`、零 CPU 像素循环、零战斗首击卡顿！
+ * - 仅 'grayscale' 使用单一共享 CPU 临时画布做一次灰度转换，随即拷入 GPU 加速画布永久缓存。
  */
 export function getTintedSprite(
   img: HTMLImageElement,
@@ -75,6 +75,30 @@ export function getTintedSprite(
 
   const w = img.naturalWidth;
   const h = img.naturalHeight;
+
+  // 1. 高频战斗着色（受击亮白 / 冰封 / 灰烬）：纯 GPU source-atop 合成，彻底零 CPU 回传！
+  if (mode === 'flash' || mode === 'frozen' || mode === 'ash') {
+    const gpuCanvas = document.createElement('canvas');
+    gpuCanvas.width = w;
+    gpuCanvas.height = h;
+    const gctx = gpuCanvas.getContext('2d');
+    if (!gctx) return img;
+    gctx.drawImage(img, 0, 0, w, h);
+    gctx.globalCompositeOperation = 'source-atop';
+    if (mode === 'flash') {
+      gctx.fillStyle = 'rgba(255, 250, 236, 0.72)';
+    } else if (mode === 'frozen') {
+      gctx.fillStyle = 'rgba(130, 224, 255, 0.56)';
+    } else {
+      gctx.fillStyle = 'rgba(56, 52, 50, 0.68)';
+    }
+    gctx.fillRect(0, 0, w, h);
+    gctx.globalCompositeOperation = 'source-over';
+    bucket[mode] = gpuCanvas;
+    return gpuCanvas;
+  }
+
+  // 2. 低频素描灰度：仅在共享 CPU 临时画布做一次性像素亮度变换后立刻拷贝至 GPU 画布
   const scratch = getCpuScratch(w, h);
   if (!scratch) return img;
 
@@ -87,32 +111,11 @@ export function getTintedSprite(
     const d = imgData.data;
     for (let i = 0; i < d.length; i += 4) {
       if (d[i + 3] === 0) continue;
-      const r = d[i];
-      const g = d[i + 1];
-      const b = d[i + 2];
-
-      if (mode === 'flash') {
-        d[i] = clampByte(r * 0.55 + 185);
-        d[i + 1] = clampByte(g * 0.55 + 182);
-        d[i + 2] = clampByte(b * 0.55 + 170);
-      } else if (mode === 'grayscale') {
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const c = (lum - 128) * 1.07 + 128;
-        d[i] = clampByte(c * 1.04 + 4);
-        d[i + 1] = clampByte(c * 0.99 + 2);
-        d[i + 2] = clampByte(c * 0.9);
-      } else if (mode === 'frozen') {
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        const hi = lum * 0.62 + 88;
-        d[i] = clampByte(hi * 0.62);
-        d[i + 1] = clampByte(hi * 1.06 + 18);
-        d[i + 2] = clampByte(hi * 1.24 + 38);
-      } else if (mode === 'ash') {
-        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-        d[i] = clampByte((r * 0.15 + lum * 0.85) * 0.58);
-        d[i + 1] = clampByte((g * 0.15 + lum * 0.85) * 0.58);
-        d[i + 2] = clampByte((b * 0.15 + lum * 0.85) * 0.6);
-      }
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const c = (lum - 128) * 1.07 + 128;
+      d[i] = clampByte(c * 1.04 + 4);
+      d[i + 1] = clampByte(c * 0.99 + 2);
+      d[i + 2] = clampByte(c * 0.9);
     }
     sctx.putImageData(imgData, 0, 0);
   } catch {
@@ -129,6 +132,10 @@ export function getTintedSprite(
 
   bucket[mode] = gpuCanvas;
   return gpuCanvas;
+}
+
+export function getGlowStampCacheSize(): number {
+  return glowStampCache.size;
 }
 
 /**
@@ -149,16 +156,23 @@ export function drawGlowStamp(
   const key = midColor ? `${innerColor}|${midColor}` : innerColor;
   let stamp = glowStampCache.get(key);
   if (!stamp && typeof document !== 'undefined') {
+    let recycledCanvas: HTMLCanvasElement | null = null;
     if (glowStampCache.size >= MAX_GLOW_STAMPS) {
       const oldest = glowStampCache.keys().next().value;
-      if (oldest !== undefined) glowStampCache.delete(oldest);
+      if (oldest !== undefined) {
+        recycledCanvas = glowStampCache.get(oldest) ?? null;
+        glowStampCache.delete(oldest);
+      }
     }
     const size = 64;
-    const c = document.createElement('canvas');
-    c.width = size;
-    c.height = size;
+    const c = recycledCanvas ?? document.createElement('canvas');
+    if (c.width !== size || c.height !== size) {
+      c.width = size;
+      c.height = size;
+    }
     const gctx = c.getContext('2d');
     if (gctx) {
+      gctx.clearRect(0, 0, size, size);
       const half = size / 2;
       const g = gctx.createRadialGradient(half, half, 2, half, half, half);
       g.addColorStop(0, innerColor);

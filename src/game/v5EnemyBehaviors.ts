@@ -496,7 +496,7 @@ export function updateV5EnemyAI(
         ) {
           host.damagePlayerHeart();
         }
-        addPopup(host, e.x, e.y - 44, '寒螭现身拼招窗 · 重击截停破甲！', '#ffd166', 1.2);
+        addPopup(host, e.x, e.y - 44, '现身 · 拼招!', '#ffd166', 1.06);
         // 破冰点如果就在燃烧篝火旁：直接触发「炙水蒸螭」破甲虚弱！
         const nearFire = host.campfires.find((c) => !c.extinguished && c.usesLeft > 0 && dist(c, e) < 115);
         if (nearFire) {
@@ -555,7 +555,7 @@ export function updateV5EnemyAI(
         e.duelStance = 'guard_counter';
         e.duelStanceTimer = 1.9;
         e.duelFacingLock = Math.atan2(dy, dx);
-        addPopup(host, e.x, e.y - 40, '⚠ 逆鳞寒甲 · 绕背或弹反灵珠！', '#72efdd', 1.12);
+        addPopup(host, e.x, e.y - 40, '逆鳞 · 绕背/弹反!', '#72efdd', 1.04);
       }
       const waveOff = Math.sin(e.animPhase * 1.4) * 58;
       const moveMult = e.duelStance === 'clash_ready' ? 1.35 : e.duelStance === 'guard_counter' ? 0.45 : 0.92;
@@ -651,7 +651,7 @@ export function updateV5EnemyAI(
         e.duelStanceTimer = 2.2;
         e.duelFacingLock = Math.atan2(dy, dx);
         sound.playFrostShrinkTick();
-        addPopup(host, e.x, e.y - 42, '⚡ 风核吸聚 · 重拳/快圈拼招打断！', '#ffd166', 1.2);
+        addPopup(host, e.x, e.y - 42, '风核吸聚 · 拼招!', '#ffd166', 1.06);
       } else if (roll < 0.68) {
         // 博弈 2：【冰棱裂地斩 + 正面重盾 / 背后发条弱点 (back_exposed)】——正面减伤 65%，诱锁朝向后绕背暴击发条核！
         e.duelStance = 'back_exposed';
@@ -672,7 +672,7 @@ export function updateV5EnemyAI(
             kind: 'frost_fissure',
           });
         }
-        addPopup(host, e.x, e.y - 42, '冰棱裂地 · 绕背击碎黄铜发条核！', '#ffd166', 1.18);
+        addPopup(host, e.x, e.y - 42, '裂地 · 绕背打核!', '#ffd166', 1.06);
       } else {
         // 博弈 3：【绝岭崩岩弹反】——投掷巨型可弹反寒霜巨岩，拳/圈/针均可拍回轰碎胸甲！
         const ba = Math.atan2(dy, dx);
@@ -693,7 +693,7 @@ export function updateV5EnemyAI(
             visualKind: 'orb',
           });
           sound.playChargeImpact();
-          addPopup(host, e.x, e.y - 42, '绝岭崩岩 · 击回巨像胸口！', '#ffd166', 1.2);
+          addPopup(host, e.x, e.y - 42, '崩岩 · 弹反!', '#ffd166', 1.06);
         }
       }
     }

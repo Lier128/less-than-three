@@ -2,6 +2,69 @@
 
 > 按时间倒序记录关键架构、玩法与工程取舍，明确“选了什么、排除了什么、为何如此”。
 
+## 2026-12-27 | v6.7 整套情境音乐系统与战斗打击音效深度升级（Spec 025）
+- **背景**：旧版 `src/audio/soundEngine.ts` 全流程仅靠 350ms 定时器循环播放同一段 12 音 C 大调三角波八音盒旋律，在战斗、Boss 死斗、终局割爱牺牲与战败熄灯界面均显得过于轻松简陋，且战斗音效缺乏物理冲击噪声瞬态与主总线防削波保护。
+- **决定**：
+  1. **9 轨人工试听甄选的统一风格 OST（PeriTune CC-BY 4.0）**：精选 9 首音色高度统一的钢琴/弦乐/八音盒/交响/摇滚曲目（含 7 轨官方无缝 `_loop.mp3`）落盘 `public/assets/audio/` 并附 `CREDITS.md`：冬夜孤灯标题（*Pale Warmth*）、前两夜紧促战斗（*BattleField5*）、后三夜高危暴雪战斗（*Thunderclap*）、守关 Boss 与镜影死斗（*Relentless*）、山顶终局圣像三阶段死斗（*Dramatic5*，随 P1→P2→P3 平滑微提速至 `1.06×`）、篝火温情与破晓门（*Memories6*，`gift_ceremony` 时自动压暗避让）、终局 P2 割爱卸载与关机（*Grief2* 孤寂八音盒+泣声弦乐，随长按渐暗并唤醒水底 `1-4-3` 心跳）、终局 P3 重逢画心延展至 `victory` 全屏电影落幕（*Dawning Tale* 不断轨续播）、以及战败熄灯哀伤独奏钢琴（*Hesitation Piano*）；`dying` 死亡演出期快速收束至静默突出机械崩停与最后两声心跳；
+  2. **纯函数音乐导演 + 双轨无缝交叉淡化引擎**：拆分 `src/audio/musicDirector.ts`（纯函数 `resolveMusicCue()` + 相邻曲目预取表）与 `src/audio/bgmPlayer.ts`（双轨 `AudioBufferSourceNode` 交叉淡化、首尾微静音自动修剪实现零间隙循环、标签页切后台自动暂停、超轻量冬风/篝火底噪以及离线分情境程序化兜底），完整继承 `[3] 发条八音盒` 赠出后的 340Hz 水底低通与 `1-4-3` 心跳暗码；
+  3. **防削波主总线 + 噪声分层战斗 SFX + 常驻黄铜音控胶囊**：在 `SoundEngine` 中引入 `DynamicsCompressorNode` 与预生成白/粉噪缓冲重铸重拳、合环、冰甲爆裂、火焰、Boss 登场战号与破晓门风铃；新增独立于 `#hud-root` 重建的 `src/ui/audioControlDock.ts`（`M` 快捷静音 + BGM/SFX 双滑条 + `localStorage` 持久化，严格零 `backdrop-filter` / 零 `drop-shadow`）。
+- **排除方案**：仅在旧纯振荡器定时器上写几段程序化旋律（编曲质感与真实弦乐/钢琴/合唱团/鼓组差距悬殊，难以支撑终局悲伤与高燃 Boss 情绪）；把 9 首音频改用 `<audio loop>` 标签直放（浏览器原生 `<audio loop>` 存在 50–150ms 循环卡顿且无法接入 `[3]` 八音盒低通滤波与平滑跨场景交叉淡化）。
+- **影响范围**：`public/assets/audio/*`、`src/audio/{musicDirector,bgmPlayer,soundEngine,musicDirector.test}.ts`、`src/ui/{audioControlDock,hud}.ts`、`src/styles/stardew.css`、`src/game/{gameWorld,enemyBehaviors}.ts`、`src/main.ts`、`docs/kb/*`。
+
+## 2026-12-27 | 测试模式全能天赋/祝福工坊 & 全局「冬夜暂歇」退出切模式/切关菜单（Nano Banana 定制 UI，Spec 024）
+- **背景**：v6.2 测试模式虽可自由选 6 关与开关无敌，但仅按波次硬编码发放固定 1~3 枚织法与空白旅人，测试员无法自由指定测试的天赋（红线织法及白银/鎏金/棱彩阶位）或相关祝福（同行旅人护符、8 件信物祝福与 6 大双色织鸣）；同时所有模式（五夜远征、三夜速览、测试模式及破晓整备）在局内缺乏统一的退出键与暂停菜单，进入后无法优雅切换其他模式或关卡。
+- **决定**：
+  1. **四套 Nano Banana 定制 16-bit 像素 UI 资产**：通过 Nano Banana 生成并经 `scripts/process_v65_ui_assets.py`（带松针深绿保护的四边连通洪泛去绿幕 + 齿轮/指环孔洞清理 + 两轮 Despill）落地 `test_bench_frame.png`（雕花橡木发条测试工坊框）、`pause_menu_frame.png`（暖灯红结竖幅暂歇退出框）、`hud_exit_btn.png`（黄铜红结退出徽章）与 `test_bench_emblem.png`（发条织星工坊徽章）；
+  2. **开局前与局内共用的全能测试配装台（`src/ui/testWorkbench.ts`）**：三页签（「关卡基础」「天赋·织法」「祝福·旅人」）涵盖全 6 关、无敌/心灯/干花、全部 16 枚红线织法白银/鎏金/棱彩点击循环与一键阶位设定、实时点亮 6 大双色织鸣、8 位旅人（最多 5 位，支持 `1~3★`）与 8 件感官信物自由镶嵌（支持「一键知音满配」及「保留清晰感官视野 vs 体验真实割爱」开关）；局内点击测试条「天赋/祝福」或按 `B` 可热改构筑并自动暂停战斗，跨关跳转与重开均保留自定义配装；
+  3. **全模式常驻退出键与「冬夜暂歇」菜单（`src/ui/pauseMenu.ts`）**：在全部局内阶段（含 `draft` 抽卡/篝火）右上角常驻 `#btn-hud-exit`（并支持全局 `ESC` 开关），真暂停物理/刷怪/计时并拦截键鼠误击；菜单一键支持继续雪夜、热改测试配装、重开当前旅途、直达「测试模式 · 选关/配装」、直达「整装选模式/武器」或返回主画面。
+- **排除方案**：仅在测试条增加几个下拉框选天赋（难以直观组合三阶织法、双色织鸣与旅人×信物羁绊，也无法满足高颜值定制 UI 诉求）；仅给测试模式加退出按钮而不给常规/速览模式加全局退出键（普通玩家仍无法中途切模式或重选武器）。
+- **影响范围**：`public/assets/ui/{test_bench_frame,pause_menu_frame,hud_exit_btn,test_bench_emblem}.png`、`scripts/process_v65_ui_assets.py`、`src/types.ts`、`src/game/gameWorld.ts`、`src/main.ts`、`src/ui/{testWorkbench,pauseMenu,titleScreen,hud,testAndPause.test}.ts`、`src/styles/{testAndPause,titleScreen,stardew}.css`、`docs/kb/*`。
+
+## 2026-12-27 | v6.5 全武器闪退根治、飞梭移速/线长限制、人物死亡动作演出与全仓防卡顿体检（Spec 026）
+- **背景**：实机反馈四大问题：① 三把武器游玩过程中均可能出现“莫名其妙闪退”；② 飞梭形态过于强势（满速无阻力、无红线长度上限、穿多怪瞬移）；③ 人物死亡瞬间 0ms 硬切战败界面过于生硬；④ 希望完成后再次全面检查代码防卡顿。
+- **决定**：
+  1. **全武器闪退多维根治**：针对真崩溃与伪闪退同时闭环——将 `vfxRenderer.ts`（`popupBitmapCache`）、`topDownSprites.ts`（`woodPillCache`）、`npcAndLoveRenderer.ts`（`speechBubbleCache`）、`spriteCache.ts`（`glowStampCache`）四处离屏 LRU `<canvas>` 缓存全部改为淘汰就地复用（`recycledCanvas` + 单一 1×1 测量上下文），杜绝长局 GPU 表面持续泄漏 OOM；在 `main.ts` 拦截鼠标侧键（`button >= 3`）、全局 `contextmenu`、按钮残留焦点、未捕获事件异常与 Canvas `contextlost/restored`；在 `hud.ts` / `defeatScreen.ts` 过滤 `e.repeat` 并引入 `0.45s` `defeatInputLockTimer` 阻断临死按键穿透菜单；在 `loopResolver.ts` / `weaponActions.ts` / `gameWorld.ts` 补齐 `addSparkStacks` 递归深度守卫、飞梭快照遍历、非有限数自愈、死亡同帧中止后续波次及终局转 P2 清针；
+  2. **飞梭移速与红线长度平衡**：将飞梭基础滑行收束至 `0.86×` 并按在场针数施加 `-4%/针`（最高 `-14%`）张力拖曳，统一接入全 6 关地形风雪与山顶身位物理；单针最大射程钳制至 `340px`（五针织网鎏金 `385px` / 棱彩 `410px`），最大红线牵引长度上限 `390px`（`435px` / `465px`），超出即张力崩断脱钩（配 `sound.playThreadSnap()`、72% 琥珀拉紧预警与最大半径虚线环），命中存活敌人即刻钉停；
+  3. **1.65s 人物死亡动作演出与平滑过渡**：新增 `GamePhase = 'dying'`，心灯归零触发 `enterDyingSequence()`（`0~0.08s` 击停火花 → 惯性后滑与发条反转停摆 → `0.42s` 侧身倒伏雪地激起雪尘、红围巾铺落雪面 → `0.58s / 0.94s` 胸口 `<3` 两声余搏熄灭升烟 + `sound.playPlayerDeath()` → 镜头微推近并柔和合拢 `#090d1c` 深靛幕布），切入 `gameover` 后由 `DefeatSceneRenderer` 用 `0.42s` 平滑淡开；
+  4. **防卡顿复检与永久门禁**：消除全部 `src/render/*.ts` 每帧内联 `setLineDash([...])` 数组分配并对 `lineDashOffset` 取模归零，`weaponActions.ts` 消除棱彩绊网 O(N²) 与临时过滤数组，并将离屏画布复用与零内联 `setLineDash` 永久锁入 `src/render/perfGuard.test.ts`。
+- **排除方案**：仅降低飞梭单针伤害而不限制移速/线长（无法根治跨屏无风险风筝问题）；只做 CSS 弹窗淡入而不做角色本体倒地熄灯演出（过渡仍显割裂）。
+- **影响范围**：`src/types.ts`、`src/data/buildTree.ts`、`src/audio/soundEngine.ts`、`src/game/{gameWorld,weaponActions,loopResolver,finaleDirector,gameWorld.test}.ts`、`src/render/{canvasRenderer,topDownSprites,stageAndVfxRenderer,defeatSceneRenderer,stageEcologyRenderer,bossRenderer,titleSceneRenderer,vfxRenderer,spriteCache,npcAndLoveRenderer,perfGuard.test}.ts`、`src/ui/{hud,defeatScreen,defeatScreen.test}.ts`、`src/styles/defeatScreen.css`、`src/main.ts`、`docs/kb/*`。
+
+## 2026-12-27 | v6.4 全屏冬夜熄灯战败界面重塑（Nano Banana 定制场景 + 无框端游化布局，Spec 023）
+- **背景**：标题页（Spec 016）与通关落幕（Spec 021）已升级为全屏端游沉浸视觉，唯独战败态（`phase === 'gameover'`）仍停留在旧版居中木框弹窗（`.banana-defeat-modal` + `modal_defeat_frame.png`），内部堆叠 4 个等宽圆角 KPI 小卡、带边框的「熄灯残语 + 小贴士」段落框与两颗对称网页按钮，且底层战斗 HUD 未隐藏，整体呈现强烈的 AI 网页模板违和感。
+- **决定**：
+  1. **Nano Banana 定制镜像主视觉 + 活态冬夜画布**：参照 `title_bg.jpg` 同一角色与像素画风生成全屏无字 16:9 休眠场景 `public/assets/defeat_bg.jpg`（左侧 `UNIT-143` 覆霜跪歇、红围巾护住将熄提灯、远山天文台守望；右侧 48% 静谧深靛星空留白），经 `scripts/process_defeat_assets.py` 导出并校准提灯/天文台像素峰值锚点，由 `DefeatSceneRenderer` 在 `phase === 'gameover'` 时短路渲染零 `ctx.filter` 的慢雪、提灯余烬微光与细烟，同时隐藏全部战斗 HUD；
+  2. **借鉴《Hades / Slay the Spire / FTL / Hollow Knight》的端游战报编排**：新建独立 `src/ui/defeatScreen.ts` 与 `src/styles/defeatScreen.css`，在右侧自适应列（`clamp(356px, 41.5%, 510px)`）无框呈现：眉标与距山顶距离 → 宽字距静谧标题 `心 灯 暂 熄` → **「登顶星轨」旅途进度轴**（精确标出走过的夜与倒下站点）→ 无框黄铜细线等宽数据铭文 → 真实携行构筑实物陈列（像素武器徽章 + 红线织法图标 + 同行旅人精灵与 `10px` 信物宝石）→ 左细线一句残语 → 复用标题页手感的端游左滑指针菜单（全键鼠 `↑↓/Enter/R/Esc`，终局战败置顶「回到山顶重守」），攻略提示退居左下低调暗丸不抢视觉焦点。
+- **排除方案**：在原 `modal_defeat_frame.png` 木框里微调间距或换字体（容器比例与顶图下盒结构本身即模板根源，无法与全屏标题页和通关落幕形成统一端游美学）。
+- **影响范围**：`public/assets/defeat_bg.jpg`、`scripts/process_defeat_assets.py`、`src/render/{defeatSceneRenderer,canvasRenderer}.ts`、`src/ui/{defeatScreen,defeatScreen.test,hud,hudModals}.ts`、`src/styles/defeatScreen.css`、`src/main.ts`、`docs/kb/*`。
+
+## 2026-12-27 | v6.3 性能彻底根治与防回退门禁、传爱救援接力、轻量心火萤光、画面减噪与战斗爽感跃升（Spec 022）
+- **背景**：v6.0~v6.2 陆续新增 26 份高精俯视贴图、护盾动态文字标签、每帧重排的场内对话气泡与含 `filter: drop-shadow` / 动画 `box-shadow` 的 HUD 叠层后，游戏再度出现卡顿掉帧；同时实机反馈指出四点体验诉求：① 必须杜绝性能反复回退；② 救人偏机械，需把「传递爱」真正表现在救人过程里；③ 救出后直接让多个完整小人跟在机器人屁股后面显奇怪且杂乱；④ 画面文字过多显混乱，并希望战斗快感再上一个台阶。
+- **决定**：
+  1. **性能根治与自动化防回退门禁**：将 `'flash'`/`'frozen'`/`'ash'` 离屏着色升级为纯 GPU `source-atop` 合成（彻底消灭首次受击 `getImageData` 卡顿）；清除所有把 `toFixed`/`Math.round` 动态数值传入 `drawWoodPillTag`/`drawGlowStamp` 的缓存击穿点；为 `drawWorldSpeechBubbles` 建立离屏位图缓存；删除战斗 HUD `stardew.css` 的 `filter: drop-shadow` 与动画 `box-shadow`；引入 `FramePerfGovernor` 运行时自适应降级与 `src/render/perfGuard.test.ts` 静态扫描单测，把性能红线锁进 `npm test`；
+  2. **「传递爱」救援接力 + 轻量「心火萤光」随行**：靠近冰封旅人时从机器人胸口 `<3` 伸出流动玫瑰金「递暖心丝」融冰；破冰瞬间绽放清弹融甲的「暖爱春涟」，旅人立刻射出可见的「传爱星丝（`LoveRelayPulse`）」把暖意接力传给下一位旅人/熄灭火堆灯塔/北方山顶的她，并回赠主角「传爱炽光（`loveEmpowerTimer`）」与暖盾使下一次爆发打出「传爱一击」；随后旅人奔赴篝火候场，战斗内仅以极轻 `6px` 专属色「心火萤光」伴飞，山顶终局 P3 再全员真人归来重逢；
+  3. **画面文案大幅减噪**：取消三重重复护盾文字、刷怪汉字标签、冷却篝火倒计时木牌与战斗中随机闲聊气泡；左上/右上 HUD 精炼为 2 行紧凑布局，底部讯息条收束为单行短语；`CAPS.POPUPS` 收至 `6`，按数字（20px）/中文提示（15.5px）分层字号并将 Boss 12 字长句精简为 4~6 字街机短标；
+  4. **战斗爽感跃升**：新增零性能开销的弹簧阻尼方向镜头踢击（`camKickX/Y`）与微缩放打击感（`camZoomPunch`）、织环闭环向心收束闪环、绷弦三连快拳节奏以及 WebAudio 低频重锤/连杀升调/织针钉响/传爱和弦音效。
+- **排除方案**：继续保留拖尾大尺寸随行小人仅调小缩放（仍显得像带宠物且增杂乱）；仅手动口头提醒性能优化而不建自动化测试门禁（极易在后续迭代中再次回退）。
+- **影响范围**：`src/types.ts`、`src/main.ts`、`src/audio/soundEngine.ts`、`src/game/{gameWorld,loopResolver,weaponActions,npcNarrative,enemyBehaviors,v5EnemyBehaviors,v6BossAndEliteBehaviors,gameWorld.test}.ts`、`src/render/{perfGuard,perfGuard.test,spriteCache,scarfRenderer,vfxRenderer,npcAndLoveRenderer,canvasRenderer,stageAndVfxRenderer,stageEcologyRenderer,topDownSprites}.ts`、`src/ui/hud.ts`、`src/styles/stardew.css`、`docs/kb/*`。
+
+## 2026-12-27 | v6.2 测试模式（自由选关 + 无敌开关）与电影级全屏标题浮现渐隐落幕（Spec 021）
+- **背景**：相关试玩/评测人员需要能直接任选 6 大关卡（含直达山顶终局 Boss）并自由开关无敌模式；同时反馈通关时原先直接弹出单张居中小木框卡片（`.banana-victory-modal`）显得仓促生硬，希望在最后 Boss 被击败后由游戏主标题宏大浮现在整个屏幕、再缓缓逐渐消失，最后呈现游戏结束说明。
+- **决定**：
+  1. **完整可操控的测试模式**：在标题页新增「测试模式」独立抽屉视图（`view === 'test'`），提供全 6 关 2×3 卡片（支持 `1-6` 选关）、显眼无敌开关（`G` 切换，默认开启免疫全部受击与山顶失温反噬且不耗护盾）与三武器快捷切换；高关卡自动按阶梯配齐对应红线织法与同行旅人（且保持全 8 感官清晰不黑屏）；局内于右上角月晷正下方提供严丝合缝的测试模式工具条（随时切无敌、切 6 关、终局 P1 一键破圣像、回标题），且普通模式 `startNewRun()` 强制归零 `testMode`/`godMode` 保证零污染；
+  2. **全屏纯净电影落幕（`VictoryCurtainStage`）**：彻底移除旧版 `.banana-victory-modal` 单卡片弹窗；通关进入 `victory` 时清空残留敌人/护盾/气泡、隐藏终局 Boss 与全部战斗 HUD，在山顶破晓春花与相拥剪影之上叠加平滑渐深的星穹暗幕，分三幕演进：`title_in`（`0~3.4s`，超大 `title_logo.png` + `小 于 三` 全屏居中淡入停留）→ `title_out`（`3.4~5.8s`，标题在全屏平滑淡出并轻浮消散）→ `ended`（`5.8s+`，全屏静谧渐显 `THE END · 游 戏 结 束`、无框星辉旅途铭文、山顶见证者与极简轻按钮，且 `1.2s` 后支持点击/空格快进，全程原地切换 CSS class 零 DOM 重建闪屏）。
+- **排除方案**：仅隐藏隐藏快捷键做调试模式（非开发评委难以发现）；继续保留通关结算卡片只改外框样式（无法消除“一张卡片就结束”的割裂感）。
+- **影响范围**：`src/types.ts`、`src/data/stages.ts`、`src/game/{gameWorld,finaleDirector,gameWorld.test}.ts`、`src/render/{bossRenderer,canvasRenderer,npcAndLoveRenderer,stageAndVfxRenderer}.ts`、`src/ui/{titleScreen,hud,hudModals,titleScreen.test}.ts`、`src/styles/{titleScreen,modals,stardew}.css`、`src/main.ts`、`docs/kb/*`。
+
+## 2026-12-27 | v6.1 「我爱你」三字外在表达全流程强化、活态 NPC 动作对话与山顶终局五幕深度精修（Spec 020）
+- **背景**：实机体验指出三大情绪与细节短板：① 「我爱你」三字主题外显不够鲜明，玩家直到通关弹窗才完整看到三字；② 8 位旅人破冰 0.95s 后即从冰场消失，缺少场内动态伴随、动作与实时对话气泡，镜影 `UNIT-143Ω` 缺少“爱与残缺”主题叩问；③ 山顶终局节奏过急且存在渲染瑕疵（P2 击败的永冬圣像仍残留画布、`silence_shutdown` 仅 2.2s、P3 旅人归还仅 0.62s/人且 0 赠礼直接空跳、10 节点镜像织心 1.2s 易误触结束、`heart_decode` 仅 3.2s 即切走），导致玩家尚未反应过来便已通关。
+- **决定**：
+  1. **三字心印贯穿全流程**：新增独立 `src/game/npcNarrative.ts` 与右上角紧凑黄铜「我·爱·你」三字心印（分别于首次救人/残心、首次围炉赠礼或击败镜影、山顶挡风护她时逐枚点亮，且在钢笔密文态下保持鲜红高亮），标题页直显「我爱你」副题并加入 `1-4-3` 心跳脉动星心星座与思念星丝，镜影 `UNIT-143Ω` 实装登场/狂暴/落败三幕主题叩问气泡；
+  2. **活态随行 NPC 与绘本风气泡**：新增 `src/render/npcAndLoveRenderer.ts`，将最多 5 位已救旅人以零碰撞 `36×36` 暖光像素小人置于主角两翼伴飞（自带摇尾/音符/火苗/彩点/信笺/霜花/提灯/星芒 8 套专属微动作），支持受困呼救白雾、环抱惊喜、破冰 1.45s 双连跳、协同跃起助威、主角受击关切、破晓传送门迎行与篝火围炉观礼；
+  3. **山顶终局五幕完整情绪闭环**：增设 2.4s 登顶凝视幕与沉睡的她梦语/暖环/近身回温丝/迎风挡寒指引弧；P2 实装 1.85s 永冬圣像齿轮冰晶崩解后彻底消散、275px 顺时针环绕指引、长按卸载时 `<3` 核心实体离胸飘向颤抖线头（三段独白）与 4.4s 三拍关机苏醒；P3 实装 0 赠礼保底旅人归来、1.4s/人慢速留场见证、12 节点（需≥10）防秒结镜像合织并逐字点亮星盘「我→爱→你」与 6.2s 高潮定格（3.4s 后可点击翻开含「山顶见证者」像素头像的破晓手记）。
+- **排除方案**：单纯拉长弹窗文字而不补足画布内角色动作与终局节奏（无法解决玩家在战斗与终局高潮中“没意识到就结束了”的体感断层）。
+- **影响范围**：`src/types.ts`、`src/game/{npcNarrative,finaleDirector,gameWorld,loopResolver,enemyBehaviors,v6BossAndEliteBehaviors,stageHazards,gameWorld.test}.ts`、`src/render/{npcAndLoveRenderer,bossRenderer,canvasRenderer,stageAndVfxRenderer,topDownSprites,titleSceneRenderer}.ts`、`src/ui/{hud,hudModals,titleScreen}.ts`、`src/styles/{stardew,modals}.css`、`src/main.ts`、`docs/kb/*`。
+
 ## 2026-12-27 | v6.0 战斗难度与多 Boss（含镜像自我）大升级、受击/护盾清晰化、键位精简、全怪 360° 俯视与 UI/文案精修（Spec 019）
 - **背景**：实机反馈 v5.8 在改为清怪开传送门后通关反而偏快且难度偏低、终局圣像不堪一击；部分受击不掉血且不知自己何时有护盾；底部 `1~8` 技能栏实战按不到、右键时停作用弱而 `[E]` 键不顺手；立绘式怪物偏单调 2D 纸片感；部分 UI 细节与游戏文案残留开发术语和 AI 味。
 - **决定**：

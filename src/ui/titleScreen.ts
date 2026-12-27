@@ -2,11 +2,20 @@ import '../styles/titleScreen.css';
 import { sound } from '../audio/soundEngine';
 import { WEAPON_FORMS, WEAPON_FORM_MAP } from '../data/buildTree';
 import { KEEPSAKES } from '../data/roguelikeData';
+import { TEST_STAGE_OPTIONS } from '../data/stages';
 import { GameWorld } from '../game/gameWorld';
 import { getPixelIconUrl } from '../render/pixelIcons';
-import { WeaponFormId } from '../types';
+import { StageId, WeaponFormId } from '../types';
+import {
+  TestBenchTabId,
+  TestWorkbenchState,
+  applyStagePresetToWorkbench,
+  bindTestWorkbenchEvents,
+  buildTestWorkbenchHtml,
+  createInitialTestWorkbenchState,
+} from './testWorkbench';
 
-export type TitleViewId = 'home' | 'loadout' | 'guide';
+export type TitleViewId = 'home' | 'loadout' | 'guide' | 'test';
 export type GuideTabId = 'basics' | 'keepsakes';
 
 export interface TitleScreenState {
@@ -14,6 +23,9 @@ export interface TitleScreenState {
   focusIndex: number;
   selectedQuickMode: boolean;
   guideTab: GuideTabId;
+  testStageId: StageId;
+  testGodMode: boolean;
+  testBench: TestWorkbenchState;
 }
 
 export interface WeaponTitleMeta {
@@ -45,19 +57,56 @@ export const WEAPON_TITLE_META: Record<WeaponFormId, WeaponTitleMeta> = {
 };
 
 export interface TitleHomeMenuItem {
-  id: 'expedition' | 'quick' | 'instant' | 'guide';
+  id: 'expedition' | 'quick' | 'instant' | 'test' | 'guide';
   label: string;
   hint: string;
   primary?: boolean;
 }
 
 export function createInitialTitleState(): TitleScreenState {
+  const testBench = createInitialTestWorkbenchState('village', 'loop_scarf');
   return {
     view: 'home',
     focusIndex: 0,
     selectedQuickMode: false,
     guideTab: 'basics',
+    testStageId: testBench.stageId,
+    testGodMode: testBench.godMode,
+    testBench,
   };
+}
+
+function syncTitleStateToBench(state: TitleScreenState): void {
+  state.testBench.stageId = state.testStageId;
+  state.testBench.godMode = state.testGodMode;
+}
+
+function syncBenchToTitleState(state: TitleScreenState): void {
+  state.testStageId = state.testBench.stageId;
+  state.testGodMode = state.testBench.godMode;
+}
+
+function launchTestFromTitleState(world: GameWorld, state: TitleScreenState): void {
+  syncTitleStateToBench(state);
+  const b = state.testBench;
+  if (b.customTouched) {
+    world.startTestRun({
+      stageId: b.stageId,
+      godMode: b.godMode,
+      weapon: world.weapon,
+      customRelics: b.relics.map((r) => ({ ...r })),
+      customBlessings: b.blessings.map((k) => ({ ...k })),
+      keepSensesIntact: b.keepSensesIntact,
+      maxHearts: b.maxHearts,
+      driedFlowers: b.driedFlowers,
+    });
+  } else {
+    world.startTestRun({
+      stageId: b.stageId,
+      godMode: b.godMode,
+      weapon: world.weapon,
+    });
+  }
 }
 
 export function getHomeMenuItems(world: GameWorld): TitleHomeMenuItem[] {
@@ -78,6 +127,11 @@ export function getHomeMenuItems(world: GameWorld): TitleHomeMenuItem[] {
       id: 'instant',
       label: '裹紧红围巾直接走',
       hint: `当前手持 · ${curWeapon.shortName}`,
+    },
+    {
+      id: 'test',
+      label: '测试模式',
+      hint: '自由选关 · 自配天赋与祝福',
     },
     {
       id: 'guide',
@@ -134,7 +188,7 @@ function buildHomeStageHtml(world: GameWorld, state: TitleScreenState): string {
           ${pxIcon('heart', 14)}
           <span class="ts-brass-rule"></span>
         </div>
-        <p class="ts-epigraph">她把光、色彩与旋律缝进你的胸口，自己沉睡在山顶。</p>
+        <p class="ts-epigraph">她把「我爱你」缝进你的胸口，自己沉睡在山顶。</p>
       </div>
 
       <nav class="ts-menu-list" aria-label="主菜单">
@@ -310,12 +364,19 @@ function buildGuideStageHtml(state: TitleScreenState): string {
     </section>`;
 }
 
+function buildTestStageHtml(world: GameWorld, state: TitleScreenState): string {
+  syncTitleStateToBench(state);
+  return buildTestWorkbenchHtml(world, state.testBench, 'title');
+}
+
 export function buildTitleScreenHtml(world: GameWorld, state: TitleScreenState): string {
   const stageHtml =
     state.view === 'home'
       ? buildHomeStageHtml(world, state)
       : state.view === 'loadout'
       ? buildLoadoutStageHtml(world, state)
+      : state.view === 'test'
+      ? buildTestStageHtml(world, state)
       : buildGuideStageHtml(state);
 
   const footerKeysHtml =
@@ -323,6 +384,8 @@ export function buildTitleScreenHtml(world: GameWorld, state: TitleScreenState):
       ? `<span><kbd>↑↓</kbd> 选择</span><span><kbd>ENTER</kbd> 确认</span>`
       : state.view === 'loadout'
       ? `<span><kbd>1-3 / ↑↓</kbd> 切换武器</span><span><kbd>ENTER</kbd> 出发</span><span><kbd>ESC</kbd> 返回</span>`
+      : state.view === 'test'
+      ? `<span><kbd>1-6</kbd> 选关</span><span><kbd>TAB</kbd> 切天赋/祝福</span><span><kbd>G</kbd> 无敌</span><span><kbd>ENTER</kbd> 进入</span><span><kbd>ESC</kbd> 返回</span>`
       : `<span><kbd>ESC</kbd> 返回主画面</span>`;
 
   return `
@@ -367,6 +430,11 @@ export function activateHomeMenuAction(
   if (action === 'instant') {
     world.startNewRun(false);
     return false;
+  }
+  if (action === 'test') {
+    state.view = 'test';
+    sound.playGraze();
+    return true;
   }
   if (action === 'guide') {
     state.view = 'guide';
@@ -440,6 +508,83 @@ export function handleTitleKeyDown(
     return { handled: false, needsRender: false };
   }
 
+  if (state.view === 'test') {
+    if (code === 'Escape' || code === 'Backspace') {
+      state.view = 'home';
+      sound.playGraze();
+      return { handled: true, needsRender: true };
+    }
+    if (code === 'Tab') {
+      const order: TestBenchTabId[] = ['stage', 'talents', 'blessings'];
+      const next = order[(order.indexOf(state.testBench.tab) + 1) % order.length];
+      state.testBench.tab = next;
+      sound.unlock();
+      sound.playGraze();
+      return { handled: true, needsRender: true };
+    }
+    if (code === 'KeyG') {
+      state.testGodMode = !state.testGodMode;
+      state.testBench.godMode = state.testGodMode;
+      sound.unlock();
+      sound.playGraze();
+      return { handled: true, needsRender: true };
+    }
+    if (code.startsWith('Digit')) {
+      const idx = Number(code.replace('Digit', '')) - 1;
+      if (idx >= 0 && idx < TEST_STAGE_OPTIONS.length) {
+        const sid = TEST_STAGE_OPTIONS[idx].stageId;
+        state.testStageId = sid;
+        if (!state.testBench.customTouched) {
+          applyStagePresetToWorkbench(state.testBench, sid, world.weapon);
+        } else {
+          state.testBench.stageId = sid;
+        }
+        sound.unlock();
+        sound.playGraze();
+        return { handled: true, needsRender: true };
+      }
+    }
+    const curIdx = Math.max(
+      0,
+      TEST_STAGE_OPTIONS.findIndex((opt) => opt.stageId === state.testStageId)
+    );
+    const selectStageByIndex = (nextIdx: number) => {
+      const sid = TEST_STAGE_OPTIONS[nextIdx].stageId;
+      state.testStageId = sid;
+      if (!state.testBench.customTouched) {
+        applyStagePresetToWorkbench(state.testBench, sid, world.weapon);
+      } else {
+        state.testBench.stageId = sid;
+      }
+    };
+    if (code === 'ArrowRight' || code === 'KeyD') {
+      selectStageByIndex((curIdx + 1) % TEST_STAGE_OPTIONS.length);
+      sound.playGraze();
+      return { handled: true, needsRender: true };
+    }
+    if (code === 'ArrowLeft' || code === 'KeyA') {
+      selectStageByIndex((curIdx - 1 + TEST_STAGE_OPTIONS.length) % TEST_STAGE_OPTIONS.length);
+      sound.playGraze();
+      return { handled: true, needsRender: true };
+    }
+    if (code === 'ArrowDown' || code === 'KeyS') {
+      selectStageByIndex((curIdx + 3) % TEST_STAGE_OPTIONS.length);
+      sound.playGraze();
+      return { handled: true, needsRender: true };
+    }
+    if (code === 'ArrowUp' || code === 'KeyW') {
+      selectStageByIndex((curIdx - 3 + TEST_STAGE_OPTIONS.length) % TEST_STAGE_OPTIONS.length);
+      sound.playGraze();
+      return { handled: true, needsRender: true };
+    }
+    if (code === 'Enter' || code === 'Space') {
+      sound.unlock();
+      launchTestFromTitleState(world, state);
+      return { handled: true, needsRender: false };
+    }
+    return { handled: false, needsRender: false };
+  }
+
   if (state.view === 'guide') {
     if (code === 'Escape' || code === 'Backspace') {
       state.view = 'home';
@@ -502,6 +647,21 @@ export function bindTitleScreenEvents(
       cb.rerender();
     });
   });
+
+  if (state.view === 'test') {
+    bindTestWorkbenchEvents(root, world, state.testBench, {
+      rerender: cb.rerender,
+      onSyncTitleLegacyFields: () => syncBenchToTitleState(state),
+      onBackTitle: () => {
+        state.view = 'home';
+        cb.rerender();
+      },
+      onLaunchOrApply: () => {
+        launchTestFromTitleState(world, state);
+      },
+    });
+    return;
+  }
 
   root.querySelector('#btn-ts-back')?.addEventListener('click', () => {
     sound.unlock();

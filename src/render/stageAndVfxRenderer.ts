@@ -1,7 +1,13 @@
 import { COMPANION_MAP, maskTextWithLovePreserved } from '../data/roguelikeData';
 import { getStageBounds } from '../data/stages';
 import { GameWorld } from '../game/gameWorld';
-import { LoopWeaveSlidePreview, computeLoopWeaveSlideTarget, getMaxShuttlePins } from '../game/weaponActions';
+import {
+  LoopWeaveSlidePreview,
+  computeLoopWeaveSlideTarget,
+  getMaxShuttlePins,
+  getShuttleMaxCastDist,
+  getShuttleMaxTetherLength,
+} from '../game/weaponActions';
 import { sprites } from './assets';
 import { getPixelIconCanvas } from './pixelIcons';
 import { drawGlowStamp } from './spriteCache';
@@ -13,6 +19,15 @@ import {
   drawEnhancedMeleeArcs,
   drawEnhancedThreadSlashes,
 } from './vfxRenderer';
+
+const DASH_NONE: number[] = [];
+const DASH_12_10: number[] = [12, 10];
+const DASH_7_5: number[] = [7, 5];
+const DASH_5_9: number[] = [5, 9];
+const DASH_8_6: number[] = [8, 6];
+const DASH_6_6: number[] = [6, 6];
+const DASH_16_10: number[] = [16, 10];
+const DASH_10_8: number[] = [10, 8];
 
 let cachedWeavePreviewKey = '';
 let cachedWeavePreview: LoopWeaveSlidePreview | null = null;
@@ -81,10 +96,10 @@ export function drawStageTerrainAndHazards(
     ctx.fillStyle = hasColor ? 'rgba(114, 239, 221, 0.10)' : 'rgba(220, 220, 220, 0.08)';
     ctx.fillRect(wz.x, wz.y, wz.w, wz.h);
     ctx.strokeStyle = hasColor ? 'rgba(144, 224, 239, 0.35)' : 'rgba(230, 230, 230, 0.28)';
-    ctx.setLineDash([12, 10]);
+    ctx.setLineDash(DASH_12_10);
     ctx.lineWidth = 2;
     ctx.strokeRect(wz.x, wz.y, wz.w, wz.h);
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
 
     // 按任意矢量 (fx, fy) 绘制动态风向流光箭头
     const fmag = Math.hypot(wz.fx, wz.fy) || 1;
@@ -247,11 +262,11 @@ export function drawStageTerrainAndHazards(
 
       ctx.strokeStyle = p > 0.72 ? '#ff4d6d' : '#90e0ef';
       ctx.lineWidth = 2.2 + p * 1.6;
-      ctx.setLineDash([7, 5]);
+      ctx.setLineDash(DASH_7_5);
       ctx.beginPath();
       ctx.arc(0, 0, cr.radius, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
 
       // 蔓延冰裂纹
       ctx.strokeStyle = p > 0.72 ? '#ffd6dd' : '#e0fbfc';
@@ -291,14 +306,14 @@ export function drawStageTerrainAndHazards(
     ctx.save();
     ctx.strokeStyle = 'rgba(255, 209, 102, 0.24)';
     ctx.lineWidth = 2;
-    ctx.setLineDash([12, 10]);
+    ctx.setLineDash(DASH_12_10);
     ctx.beginPath();
     ctx.moveTo(b.minX, b.minY - 8);
     ctx.lineTo(b.maxX, b.minY - 8);
     ctx.moveTo(b.minX, b.maxY + 8);
     ctx.lineTo(b.maxX, b.maxY + 8);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
     ctx.restore();
   }
 
@@ -375,43 +390,61 @@ export function drawCombatVfxLayer(
 
         ctx.strokeStyle = loomRank >= 3 ? '#ffd166' : '#ff9f1c';
         ctx.lineWidth = 2.6;
-        ctx.setLineDash([7, 5]);
+        ctx.setLineDash(DASH_7_5);
         ctx.stroke();
-        ctx.setLineDash([]);
+        ctx.setLineDash(DASH_NONE);
       }
     }
 
     const flashBoost = world.shuttleFullPinFlash > 0 ? 1 : 0;
+    const maxTetherLen = getShuttleMaxTetherLength(world);
+    let maxStretchRatio = 0;
     const needleSpr = sprites.weaponShuttleNeedle;
     for (const n of world.tetheredNeedles) {
-      // 从主角线轴连向织针的双层编织红金拉线（带流动张力星点，满针脉冲时泛青金亮提示右键收线！）
-      ctx.strokeStyle = flashBoost ? 'rgba(0, 245, 212, 0.76)' : 'rgba(66, 16, 28, 0.78)';
-      ctx.lineWidth = flashBoost ? 6.8 : 5.6;
+      const tetherDist = Math.hypot(n.x - spool.x, n.y - spool.y);
+      const stretchRatio = tetherDist / Math.max(1, maxTetherLen);
+      if (stretchRatio > maxStretchRatio) maxStretchRatio = stretchRatio;
+      const isStrained = stretchRatio >= 0.72;
+      const isCritical = stretchRatio >= 0.88;
+      const strainPulse = isCritical && Math.sin(timeSec * 28 + n.id) > 0;
+
+      // 从主角线轴连向织针的双层编织红金拉线（接近最大线长时亮起琥珀/炽白紧绷预警！）
+      ctx.strokeStyle = isCritical
+        ? 'rgba(255, 77, 109, 0.85)'
+        : flashBoost
+        ? 'rgba(0, 245, 212, 0.76)'
+        : 'rgba(66, 16, 28, 0.78)';
+      ctx.lineWidth = isCritical ? 6.4 : flashBoost ? 6.8 : 5.6;
       ctx.beginPath();
       ctx.moveTo(spool.x, spool.y);
       ctx.lineTo(n.x, n.y);
       ctx.stroke();
 
-      ctx.strokeStyle = flashBoost
+      ctx.strokeStyle = strainPulse
+        ? '#fff8e7'
+        : isStrained
+        ? '#ff9f1c'
+        : flashBoost
         ? '#ffd166'
         : world.relics.has('ember_thread')
         ? '#ff6b35'
         : '#e84855';
-      ctx.lineWidth = 3.0;
+      ctx.lineWidth = isStrained ? 3.2 : 3.0;
       ctx.beginPath();
       ctx.moveTo(spool.x, spool.y);
       ctx.lineTo(n.x, n.y);
       ctx.stroke();
 
-      ctx.strokeStyle = flashBoost ? '#ffffff' : 'rgba(255, 226, 150, 0.85)';
-      ctx.lineWidth = 1.3;
-      ctx.setLineDash([5, 9]);
-      ctx.lineDashOffset = timeSec * 46;
+      ctx.strokeStyle = isCritical || flashBoost ? '#ffffff' : 'rgba(255, 226, 150, 0.85)';
+      ctx.lineWidth = isStrained ? 1.6 : 1.3;
+      ctx.setLineDash(DASH_5_9);
+      ctx.lineDashOffset = (timeSec * (isStrained ? 72 : 46)) % 14;
       ctx.beginPath();
       ctx.moveTo(spool.x, spool.y);
       ctx.lineTo(n.x, n.y);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
+      ctx.lineDashOffset = 0;
 
       // 高精细 16-bit 黄铜红玉织梭长针本体 + 钉地冰裂锚环
       const ang = Math.atan2(n.vy, n.vx);
@@ -456,6 +489,21 @@ export function drawCombatVfxLayer(
       }
       ctx.restore();
     }
+
+    // 当任意飞梭红线接近最大牵引半径（>= 68%）时，在玩家四周显现柔和虚线最大线长提示环，清晰感知拉断边界
+    if (maxStretchRatio >= 0.68) {
+      const ringAlpha = Math.min(0.45, (maxStretchRatio - 0.68) * 1.4);
+      ctx.strokeStyle =
+        maxStretchRatio >= 0.88
+          ? `rgba(255, 117, 143, ${ringAlpha.toFixed(2)})`
+          : `rgba(255, 209, 102, ${ringAlpha.toFixed(2)})`;
+      ctx.lineWidth = maxStretchRatio >= 0.88 ? 2.2 : 1.6;
+      ctx.setLineDash(DASH_10_8);
+      ctx.beginPath();
+      ctx.arc(spool.x, spool.y, maxTetherLen, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash(DASH_NONE);
+    }
     ctx.restore();
   }
 
@@ -493,7 +541,7 @@ export function drawCombatVfxLayer(
       ctx.stroke();
     }
 
-    // 3. 外圈清晰倒计时进度弧（随剩余时间缩减，临到期闪烁提示！）
+    // 3. 外圈清晰倒计时进度弧（随剩余时间缩减，临到期闪烁提示；删除高频变动文字牌杜绝缓存抖动与字噪！）
     const lowBlink = world.yarnShieldTimer < 1.2 && Math.sin(timeSec * 24) > 0;
     ctx.strokeStyle = lowBlink ? '#ff4d6d' : '#fff5cc';
     ctx.lineWidth = 3.2;
@@ -501,17 +549,6 @@ export function drawCombatVfxLayer(
     ctx.beginPath();
     ctx.arc(0, 0, r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * shieldFrac);
     ctx.stroke();
-
-    // 4. 脚下清晰迷你盾牌标签（随时确认当前护盾可抵挡 1 次伤害！）
-    drawWoodPillTag(
-      ctx,
-      0,
-      -r - 15,
-      `护盾 ${world.yarnShieldTimer.toFixed(1)}s`,
-      '#ffd166',
-      '#e84855',
-      'bold 10.5px "Microsoft YaHei", sans-serif'
-    );
     ctx.restore();
   }
 
@@ -535,11 +572,11 @@ export function drawCombatVfxLayer(
 
     ctx.strokeStyle = '#ffd166';
     ctx.lineWidth = 2.2;
-    ctx.setLineDash([7, 5]);
+    ctx.setLineDash(DASH_7_5);
     ctx.beginPath();
     ctx.arc(0, 0, r + 4, -timeSec * 5.0, -timeSec * 5.0 + Math.PI * 2);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
     ctx.restore();
   }
 
@@ -577,13 +614,14 @@ export function drawCombatVfxLayer(
 
       ctx.strokeStyle = '#ffd166';
       ctx.lineWidth = 2.8;
-      ctx.setLineDash([8, 6]);
-      ctx.lineDashOffset = -timeSec * 36;
+      ctx.setLineDash(DASH_8_6);
+      ctx.lineDashOffset = -((timeSec * 36) % 14);
       ctx.beginPath();
       ctx.moveTo(preview.start.x, preview.start.y);
       ctx.lineTo(preview.end.x, preview.end.y);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
+      ctx.lineDashOffset = 0;
 
       // 沿闭环瞬斩路线绘制流动金红箭头
       const leapAng = Math.atan2(preview.end.y - preview.start.y, preview.end.x - preview.start.x);
@@ -709,7 +747,7 @@ export function drawCombatVfxLayer(
     ctx.restore();
   }
 
-  // 0.95 【飞梭 · 牵线织针】纯双摇杆 360° 精准黄铜织梭准星 + 实时余针指示豆！
+  // 0.95 【飞梭 · 牵线织针】纯双摇杆 360° 精准黄铜织梭准星 + 中距有效射程刻度 + 实时余针指示豆！
   if (world.isShuttleDualStick && !world.playerFrozenStatue) {
     const spool = getPlayerSpoolAnchor(world.player, world.playerVel);
     const mx = world.mousePos.x;
@@ -717,16 +755,33 @@ export function drawCombatVfxLayer(
     const maxPins = getMaxShuttlePins(world);
     const readyPins = Math.max(0, maxPins - world.tetheredNeedles.length);
     const hasPinned = world.tetheredNeedles.length > 0;
+    const maxCast = getShuttleMaxCastDist(world);
+    const rdx = mx - spool.x;
+    const rdy = my - spool.y;
+    const rDist = Math.hypot(rdx, rdy);
+    const clampX = rDist > maxCast && rDist > 0.01 ? spool.x + (rdx / rDist) * maxCast : mx;
+    const clampY = rDist > maxCast && rDist > 0.01 ? spool.y + (rdy / rDist) * maxCast : my;
+
     ctx.save();
     ctx.strokeStyle = hasPinned ? 'rgba(0, 245, 212, 0.34)' : 'rgba(255, 209, 102, 0.30)';
     ctx.lineWidth = 1.8;
-    ctx.setLineDash([6, 6]);
-    ctx.lineDashOffset = -timeSec * 22;
+    ctx.setLineDash(DASH_6_6);
+    ctx.lineDashOffset = -((timeSec * 22) % 12);
     ctx.beginPath();
     ctx.moveTo(spool.x, spool.y);
-    ctx.lineTo(mx, my);
+    ctx.lineTo(clampX, clampY);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
+    ctx.lineDashOffset = 0;
+
+    // 当光标超出中距最大射程时，在射程末端标出柔和黄铜锚点，提示飞梭落地止点
+    if (rDist > maxCast + 14) {
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.56)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(clampX, clampY, 5.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     ctx.translate(mx, my);
     // 旋转黄铜外圈
@@ -933,11 +988,12 @@ export function drawStagePortal(
     ctx.fill();
   }
 
-  // 6. 上方门牌标签
+  // 6. 上方精简门牌标签
   if (eased > 0.4) {
     const penActive = world.hasSenseActive('pen');
-    const tag = maskTextWithLovePreserved(`传送门 · ${portal.targetLabel}`, penActive);
-    drawWoodPillTag(ctx, 0, -r - 22, tag, '#fff5dc', '#ffd166', 'bold 12px "Microsoft YaHei", sans-serif');
+    const shortTarget = portal.targetLabel.replace(/^前往\s*·\s*/, '');
+    const tag = maskTextWithLovePreserved(shortTarget, penActive);
+    drawWoodPillTag(ctx, 0, -r - 20, tag, '#fff5dc', '#ffd166', 'bold 11.5px "Microsoft YaHei", sans-serif');
   }
   ctx.restore();
 
@@ -1091,11 +1147,11 @@ export function drawFinaleInteractiveLayer(
       ctx.globalAlpha = alpha * 0.72;
       ctx.strokeStyle = '#caf0f8';
       ctx.lineWidth = 3.2;
-      ctx.setLineDash([16, 10]);
+      ctx.setLineDash(DASH_16_10);
       ctx.beginPath();
       ctx.arc(0, 0, w.radius * 0.86, startA + 0.05, endA - 0.05);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
 
       // 前沿炽白寒潮锋面
       ctx.globalAlpha = alpha * 0.96;
@@ -1128,8 +1184,8 @@ export function drawFinaleInteractiveLayer(
     drawWoodPillTag(
       ctx,
       0,
-      -58,
-      ratio > 0 ? `正在卸载 <3 核心… ${Math.round(ratio * 100)}%` : '长按 [空格/左键] 卸载胸口 <3 做死结',
+      54,
+      ratio > 0 ? '正在卸载胸口 <3 核心…' : '长按 [空格/左键] 卸载 <3 做死结',
       '#ffd6dd',
       '#ff5d8f',
       'bold 12px "Microsoft YaHei", sans-serif'
@@ -1146,11 +1202,11 @@ export function drawFinaleInteractiveLayer(
       ctx.moveTo(nodes[0].x, nodes[0].y);
       for (let i = 1; i < nodes.length; i++) ctx.lineTo(nodes[i].x, nodes[i].y);
       ctx.closePath();
-      ctx.setLineDash([10, 8]);
+      ctx.setLineDash(DASH_10_8);
       ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
       ctx.lineWidth = 3;
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
     }
     for (const n of nodes) {
       const pulse = 1 + Math.sin(timeSec * 6 + n.x) * 0.16;
@@ -1166,12 +1222,12 @@ export function drawFinaleInteractiveLayer(
       ctx.arc(n.x, n.y, 3.5, 0, Math.PI * 2);
       ctx.fill();
     }
-    // 心尖双人相拥汇合指引
+    // 心尖双人相拥汇合指引（静态标签零缓存抖动）
     drawWoodPillTag(
       ctx,
       640,
-      542,
-      '你滑左半心 · 她沿右半心镜像奔来 · 心尖相拥闭合 <3',
+      548,
+      '你滑左半心 · 她沿右半心镜像奔来 · 合织 <3',
       '#ffd6dd',
       '#ff5d8f',
       'bold 12px "Microsoft YaHei", sans-serif'
@@ -1179,24 +1235,28 @@ export function drawFinaleInteractiveLayer(
     ctx.restore();
   }
 
-  // P3 终极高潮：ERROR: < 3 缓缓旋转 90° 化作跳动红心 ♥ + 1(I) · 4(LOVE) · 3(YOU)！
+  // P3 终极高潮：ERROR: < 3 缓缓旋转 90° 化作跳动红心 ♥ + 1(I)·4(LOVE)·3(YOU) + 逐字璀璨点亮「我」「爱」「你」！
   if (world.phase === 'finale_p3_heart' && world.finaleP3Sub === 'heart_decode') {
-    const t = Math.min(1, world.finaleDecodeTimer / 2.2);
-    const rotProgress = Math.min(1, Math.max(0, (world.finaleDecodeTimer - 0.35) / 1.0));
+    const dtNow = world.finaleDecodeTimer;
+    const t = Math.min(1, dtNow / 2.2);
+    const rotProgress = Math.min(1, Math.max(0, (dtNow - 0.4) / 1.15));
     const easedRot = 1 - Math.pow(1 - rotProgress, 3);
     const angle = easedRot * (Math.PI / 2);
 
     ctx.save();
-    ctx.fillStyle = `rgba(22, 10, 18, ${0.42 * Math.min(1, t * 2)})`;
+    ctx.fillStyle = `rgba(22, 10, 18, ${0.38 * Math.min(1, t * 2)})`;
     ctx.fillRect(0, 0, 1280, 720);
 
-    ctx.translate(640, 320);
-    // 旋转中的 <3（初始横写 <3 → 顺时针旋转 90° 变成正立爱心 ♥！）
+    // 中央上方：旋转中的 <3（初始横写 <3 → 顺时针旋转 90° 变成正立跳动红心 ♥！）
     ctx.save();
-    const beat = rotProgress >= 1 ? 1 + Math.sin(timeSec * 8) * 0.08 : 1;
+    ctx.translate(640, 206);
+    if (rotProgress >= 0.7) {
+      drawGlowStamp(ctx, 0, 0, 88, 'rgba(255, 93, 143, 0.56)', 'rgba(255, 209, 102, 0.28)');
+    }
+    const beat = rotProgress >= 1 ? 1 + Math.sin(timeSec * 7.5) * 0.08 : 1;
     ctx.scale(beat, beat);
     ctx.rotate(angle);
-    ctx.font = '900 76px "Trebuchet MS", monospace';
+    ctx.font = '900 72px "Trebuchet MS", monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 8;
@@ -1206,22 +1266,65 @@ export function drawFinaleInteractiveLayer(
     ctx.fillText('<3', 0, 0);
     ctx.restore();
 
-    // 下方解码文字
-    ctx.globalAlpha = Math.min(1, Math.max(0, (world.finaleDecodeTimer - 0.8) / 0.8));
-    ctx.font = '900 26px "Trebuchet MS", "Microsoft YaHei", sans-serif';
+    // 逐字盛放的「我」「爱」「你」三字破晓金印（于 1.4s / 1.95s / 2.5s 依次绽放！）
+    const words: Array<{ ch: string; x: number; startAt: number; col: string }> = [
+      { ch: '我', x: 520, startAt: 1.35, col: '#ffd166' },
+      { ch: '爱', x: 640, startAt: 1.9, col: '#ff5d8f' },
+      { ch: '你', x: 760, startAt: 2.45, col: '#ffd166' },
+    ];
+    for (const wd of words) {
+      const wp = Math.min(1, Math.max(0, (dtNow - wd.startAt) / 0.52));
+      if (wp <= 0) continue;
+      const pop = 0.72 + Math.sin(wp * Math.PI * 0.65) * 0.34;
+      ctx.save();
+      ctx.translate(wd.x, 304);
+      ctx.globalAlpha = wp;
+      drawGlowStamp(ctx, 0, 0, 52 * wp, 'rgba(255, 214, 120, 0.52)', 'rgba(255, 93, 143, 0.24)');
+      ctx.scale(pop, pop);
+      ctx.font = '900 44px "Microsoft YaHei", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#2b1016';
+      ctx.strokeText(wd.ch, 0, 0);
+      ctx.fillStyle = wd.col;
+      ctx.fillText(wd.ch, 0, 0);
+      ctx.restore();
+    }
+
+    // 1(I) · 4(LOVE) · 3(YOU) 密码解码行与诗意结语（避开中心相拥的两人 y ≈ 426）
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, Math.max(0, (dtNow - 1.65) / 0.8));
+    ctx.font = '900 22px "Trebuchet MS", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 5;
     ctx.strokeStyle = '#2b1016';
     const decodeText = 'UNIT - 1 (I) · 4 (LOVE) · 3 (YOU)';
-    ctx.strokeText(decodeText, 0, 88);
+    ctx.strokeText(decodeText, 640, 504);
     ctx.fillStyle = '#ffd166';
-    ctx.fillText(decodeText, 0, 88);
+    ctx.fillText(decodeText, 640, 504);
 
+    ctx.globalAlpha = Math.min(1, Math.max(0, (dtNow - 2.65) / 0.85));
     ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
     const poetic = '你不是因为小于三才残缺——你是为了把爱分出去，才成为 <3';
-    ctx.strokeText(poetic, 0, 126);
+    ctx.strokeText(poetic, 640, 540);
     ctx.fillStyle = '#fff8e7';
-    ctx.fillText(poetic, 0, 126);
+    ctx.fillText(poetic, 640, 540);
+
+    if (dtNow >= 3.4) {
+      const hintPulse = 0.68 + Math.sin(timeSec * 5.2) * 0.32;
+      ctx.globalAlpha = hintPulse;
+      drawWoodPillTag(
+        ctx,
+        640,
+        594,
+        '点击画面或按 [空格] 步入终章落幕 ▸',
+        '#fff5dc',
+        '#ffd166',
+        'bold 12px "Microsoft YaHei", sans-serif'
+      );
+    }
+    ctx.restore();
     ctx.restore();
   }
 }

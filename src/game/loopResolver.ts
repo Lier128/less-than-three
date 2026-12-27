@@ -44,7 +44,7 @@ export const CAPS = {
   PROJECTILES: 56,
   ENEMY_PROJECTILES: 32,
   PAINTED_ZONES: 7,
-  POPUPS: 16,
+  POPUPS: 6,
   SHOCKWAVES: 10,
   FLYING_THREADS: 32,
   FLYING_FLOWERS: 24,
@@ -62,6 +62,7 @@ export interface LoopWorldContext {
   playerAngle: number;
   playerVel: Vec2;
   mousePos: Vec2;
+  phase?: string;
   stage: StageDef;
   weapon: WeaponFormId;
   relics: Set<WeaveRelicId>;
@@ -120,6 +121,8 @@ export interface LoopWorldContext {
   hitstopTimer: number;
   watchFreezeCd?: number;
   shakeMag: number;
+  loveEmpowerTimer?: number;
+  fistJabStreak?: number;
   totalDamageDealt: number;
   maxSingleLoopDamage: number;
   totalKills: number;
@@ -155,8 +158,14 @@ export interface LoopWorldContext {
   triggerHitstop?: (duration: number, force?: boolean) => void;
   triggerImpactFlash?: (color: string, duration?: number) => void;
   triggerPlayerRecoil?: (dx: number, dy: number, squash?: number) => void;
+  triggerCameraPunch?: (dirX: number, dirY: number, kickMag?: number, zoomMag?: number) => void;
   damagePlayerHeart?: () => void;
   checkPerfectWeaveDodge?: () => boolean;
+  onCompanionRescued?: (v: TrappedVillager) => void;
+  onCompanionSynergyBurst?: () => void;
+  onMirrorSelfEvent?: (boss: Enemy, stage: 'spawn' | 'enrage' | 'defeat') => void;
+  onUnlockLoveSeal?: (key: 'wo' | 'ai' | 'ni') => void;
+  onSummitLensFocusCheer?: () => void;
   onHudDirty: (() => void) | null;
   pushSystemLog: (codeLine: string, overrideLine?: string, tone?: SystemLogEntry['tone']) => void;
 }
@@ -261,8 +270,10 @@ export function triggerBossDuelStagger(
     foe.armorShells = Math.max(0, foe.armorShells - armorBreak);
   }
   sound.playArmorShatter();
-  world.triggerHitstop?.(0.055, true);
+  sound.playImpactPunch('heavy');
+  world.triggerHitstop?.(0.052, true);
   world.triggerImpactFlash?.('#ffd166', 0.2);
+  world.triggerCameraPunch?.(foe.x - world.player.x, foe.y - world.player.y, 11, 0.032);
   world.shakeMag = Math.max(world.shakeMag, 9.5);
   pushShockwave(world, {
     x: foe.x,
@@ -344,8 +355,10 @@ export function deflectBossProjectilesAt(
     ep.vy = (dy / d) * 720;
 
     sound.playArmorShatter();
-    world.triggerHitstop?.(0.042, true);
+    sound.playImpactPunch('heavy');
+    world.triggerHitstop?.(0.044, true);
     world.triggerImpactFlash?.('#ffd166', 0.14);
+    world.triggerCameraPunch?.(dx, dy, 9, 0.026);
     world.shakeMag = Math.max(world.shakeMag, 6.5);
     pushShockwave(world, {
       x: ep.x,
@@ -367,7 +380,7 @@ export function deflectBossProjectilesAt(
     if (world.impactLines) {
       spawnImpactLines(world.impactLines, ep.x, ep.y, '#ffd166', 8, 14, 52);
     }
-    addPopup(world, ep.x, ep.y - 26, '★ 完美弹反回击！', '#ffd166', 1.24);
+    addPopup(world, ep.x, ep.y - 26, '★ 弹反回击!', '#ffd166', 1.24);
   }
   return count;
 }
@@ -400,11 +413,11 @@ export function tryGrantTerrainYarnShield(world: LoopWorldContext, reasonLabel: 
     world,
     world.player.x,
     world.player.y - 34,
-    `织绒护盾 (${duration.toFixed(1)}s)`,
+    '织绒护盾',
     '#ffd166',
-    1.04,
-    reasonLabel
+    1.0
   );
+  void reasonLabel;
   world.onHudDirty?.();
   return true;
 }
@@ -422,21 +435,22 @@ export function addPopup(
   let safeY = y;
   for (let tries = 0; tries < 6; tries++) {
     const clash = ctx.popups.some(
-      (p) => Math.abs(p.x - x) < 185 && Math.abs(p.y - safeY) < 44
+      (p) => Math.abs(p.x - x) < 235 && Math.abs(p.y - safeY) < 44
     );
     if (!clash) break;
     safeY += safeY < 260 ? 44 : -44;
   }
+  const lifeSec = subLabel ? 1.15 : 0.96;
   ctx.popups.push({
     x,
     y: Math.max(126, Math.min(590, safeY)),
-    vy: -46,
+    vy: -44,
     label,
     subLabel,
     color,
-    scale,
-    life: 1.2,
-    maxLife: 1.2,
+    scale: Math.min(1.25, scale),
+    life: lifeSec,
+    maxLife: lifeSec,
   });
 }
 
@@ -574,6 +588,11 @@ export function emitKillThreadGrowth(world: LoopWorldContext, foe: Enemy): void 
     }
   }
 
+  // v6.1 镜影自我（UNIT-143Ω）落败主题独白与心印【爱】点亮！
+  if (foe.kind === 'mirror_self') {
+    world.onMirrorSelfEvent?.(foe, 'defeat');
+  }
+
   // 防崩坏干花掉落（Spec 008）：守门小 Boss 掉 2 朵，第 1 夜雪冠头目与每夜唯一【衔花精英 (carriesFlower)】掉 1 朵！
   if (foe.isMiniBoss) {
     emitFlowerDrop(world, foe.x, foe.y, 2);
@@ -689,75 +708,90 @@ export function applyBurn(foe: Enemy, sec: number, dps: number): void {
 
 /**
  * 施加电弧层数：满 3 层自动触发【连锁高压落雷】，破 1 层冰甲并跳跃 2 只怪！
+ * 带深度守卫（MAX_SPARK_CHAIN_DEPTH = 5），彻底杜绝极端多核连爆时的深层递归爆栈或卡死！
  */
+let activeSparkChainDepth = 0;
+const MAX_SPARK_CHAIN_DEPTH = 5;
+
 export function addSparkStacks(world: LoopWorldContext, foe: Enemy, stacks: number, baseDmg = 56): void {
   if (foe.hp <= 0) return;
+  if (world.phase === 'dying' || world.phase === 'gameover') return;
   foe.sparkStacks += stacks;
   if (foe.sparkStacks < 3) return;
-
-  foe.sparkStacks -= 3;
-  const isSuperconduct = foe.frozenTimer > 0;
-  const hasSuperDuo = world.activeDuos.includes('superconduct_shatter');
-  const voltRank = world.getRelicRank('volt_spool');
-  const voltMult = voltRank >= 3 ? 1.45 : voltRank === 2 ? 1.3 : 1.0;
-  const boltDmg = Math.round(baseDmg * voltMult * (isSuperconduct ? (hasSuperDuo ? 1.45 : 1.3) : 1.0));
-  const pierce = voltRank >= 3 || (isSuperconduct && hasSuperDuo) ? 2 : 1;
-
-  if (voltRank >= 3) {
-    world.dashCd = 0;
-  } else if (voltRank === 2) {
-    world.dashCd = Math.max(0, world.dashCd * 0.3);
-  } else if (voltRank === 1) {
-    world.dashCd = Math.max(0, world.dashCd * 0.55);
+  if (activeSparkChainDepth >= MAX_SPARK_CHAIN_DEPTH) {
+    foe.sparkStacks = Math.min(2, foe.sparkStacks);
+    return;
   }
 
-  applyDamageToEnemy(world, foe, boltDmg, { armorPierce: pierce, tag: 'spark' });
-  pushLightningBolt(world, {
-    x1: foe.x + (Math.random() - 0.5) * 30,
-    y1: foe.y - 120,
-    x2: foe.x,
-    y2: foe.y,
-    color: isSuperconduct ? '#72efdd' : '#ffd166',
-    life: 0.24,
-    maxLife: 0.24,
-  });
-  if (voltRank >= 3) {
+  activeSparkChainDepth++;
+  try {
+    foe.sparkStacks -= 3;
+    const isSuperconduct = foe.frozenTimer > 0;
+    const hasSuperDuo = world.activeDuos.includes('superconduct_shatter');
+    const voltRank = world.getRelicRank('volt_spool');
+    const voltMult = voltRank >= 3 ? 1.45 : voltRank === 2 ? 1.3 : 1.0;
+    const boltDmg = Math.round(baseDmg * voltMult * (isSuperconduct ? (hasSuperDuo ? 1.45 : 1.3) : 1.0));
+    const pierce = voltRank >= 3 || (isSuperconduct && hasSuperDuo) ? 2 : 1;
+
+    if (voltRank >= 3) {
+      world.dashCd = 0;
+    } else if (voltRank === 2) {
+      world.dashCd = Math.max(0, world.dashCd * 0.3);
+    } else if (voltRank === 1) {
+      world.dashCd = Math.max(0, world.dashCd * 0.55);
+    }
+
+    applyDamageToEnemy(world, foe, boltDmg, { armorPierce: pierce, tag: 'spark' });
     pushLightningBolt(world, {
-      x1: foe.x + 26,
-      y1: foe.y - 115,
+      x1: foe.x + (Math.random() - 0.5) * 30,
+      y1: foe.y - 120,
       x2: foe.x,
       y2: foe.y,
-      color: '#00f5d4',
-      life: 0.26,
-      maxLife: 0.26,
+      color: isSuperconduct ? '#72efdd' : '#ffd166',
+      life: 0.24,
+      maxLife: 0.24,
     });
-  }
-  if (isSuperconduct) {
-    addPopup(world, foe.x, foe.y - 26, hasSuperDuo ? '超导碎甲 ★' : '超导落雷！', '#72efdd', 1.05);
-  }
+    if (voltRank >= 3) {
+      pushLightningBolt(world, {
+        x1: foe.x + 26,
+        y1: foe.y - 115,
+        x2: foe.x,
+        y2: foe.y,
+        color: '#00f5d4',
+        life: 0.26,
+        maxLife: 0.26,
+      });
+    }
+    if (isSuperconduct) {
+      addPopup(world, foe.x, foe.y - 26, hasSuperDuo ? '超导碎甲 ★' : '超导落雷！', '#72efdd', 1.05);
+    }
 
-  const maxJumps = Math.min(
-    4,
-    (isSuperconduct && hasSuperDuo ? 3 : 2) + (voltRank >= 3 ? 2 : voltRank === 2 ? 1 : 0)
-  );
-  const jumps = world.enemies
-    .filter((other) => other.id !== foe.id && other.hp > 0 && dist(other, foe) < 210)
-    .sort((a, b) => dist(a, foe) - dist(b, foe))
-    .slice(0, maxJumps);
-  for (const j of jumps) {
-    pushLightningBolt(world, {
-      x1: foe.x,
-      y1: foe.y,
-      x2: j.x,
-      y2: j.y,
-      color: '#00f5d4',
-      life: 0.22,
-      maxLife: 0.22,
-    });
-    applyDamageToEnemy(world, j, Math.round(boltDmg * 0.65), { armorPierce: 1, tag: 'spark' });
-  }
-  if (world.activeDuos.includes('domino_echo')) {
-    detonateNearbyPaintedZones(world, foe, 195, Math.round(boltDmg * 0.75));
+    const maxJumps = Math.min(
+      4,
+      (isSuperconduct && hasSuperDuo ? 3 : 2) + (voltRank >= 3 ? 2 : voltRank === 2 ? 1 : 0)
+    );
+    const jumps = world.enemies
+      .filter((other) => other.id !== foe.id && other.hp > 0 && dist(other, foe) < 210)
+      .sort((a, b) => dist(a, foe) - dist(b, foe))
+      .slice(0, maxJumps);
+    for (const j of jumps) {
+      if (world.phase === 'dying' || world.phase === 'gameover') break;
+      pushLightningBolt(world, {
+        x1: foe.x,
+        y1: foe.y,
+        x2: j.x,
+        y2: j.y,
+        color: '#00f5d4',
+        life: 0.22,
+        maxLife: 0.22,
+      });
+      applyDamageToEnemy(world, j, Math.round(boltDmg * 0.65), { armorPierce: 1, tag: 'spark' });
+    }
+    if (world.activeDuos.includes('domino_echo') && world.phase !== 'dying' && world.phase !== 'gameover') {
+      detonateNearbyPaintedZones(world, foe, 195, Math.round(boltDmg * 0.75));
+    }
+  } finally {
+    activeSparkChainDepth = Math.max(0, activeSparkChainDepth - 1);
   }
 }
 
@@ -1172,17 +1206,19 @@ export function applyDamageToEnemy(
 
   if (foe.hp <= 0) {
     emitKillThreadGrowth(world, foe);
+    sound.playKillPop(world.comboCount, Boolean(foe.isMiniBoss || foe.isStageElite || foe.carriesFlower));
     spawnStyledParticles(world.particles, CAPS.PARTICLES, foe.x, foe.y, {
       color: foe.isMiniBoss ? '#ffd166' : foe.kind === 'scissor_crab' ? '#ff4d6d' : '#90e0ef',
       coreColor: '#ffffff',
-      count: foe.isMiniBoss ? 22 : 9,
-      speed: foe.isMiniBoss ? 270 : 205,
-      size: foe.isMiniBoss ? 7 : 5.2,
+      count: foe.isMiniBoss ? 22 : 10,
+      speed: foe.isMiniBoss ? 275 : 215,
+      size: foe.isMiniBoss ? 7 : 5.4,
       shape: foe.isMiniBoss ? 'star' : 'shard',
     });
     if (foe.isMiniBoss && world.impactLines) {
       spawnImpactLines(world.impactLines, foe.x, foe.y, '#ffd166', 14, 28, 95);
       world.triggerImpactFlash?.('#ffd166', 0.22);
+      world.triggerCameraPunch?.(foe.x - world.player.x, foe.y - world.player.y, 12, 0.036);
     }
   }
   return finalDmg;
@@ -1311,7 +1347,10 @@ export function fireCrossStarBeam(
 }
 
 /**
- * 破冰救人逻辑（同时支持画圈救人 & 铁拳燃芯重拳破冰救人！）
+ * 破冰传爱救人逻辑（Spec 022：把「传递爱」真正做进救人过程！）
+ * - 破冰瞬间绽放「暖爱春涟」清散 230px 内敌方弹幕、震退并融化周围寒影 1 层冰甲；
+ * - 旅人把收到的暖意接力传给下一位冰封旅人/灯火/北方山顶的她，并回赠主角「传爱炽光」与暖盾；
+ * - 随后旅人前往前方暖炉候你，只留一缕轻量「心火萤光」伴飞同行！
  */
 export function rescueVillager(world: LoopWorldContext, v: TrappedVillager): void {
   if (v.saved || v.frozenLost) return;
@@ -1337,29 +1376,65 @@ export function rescueVillager(world: LoopWorldContext, v: TrappedVillager): voi
   if (world.tutorialStep === 1) world.tutorialStep = 2;
 
   sound.playRescueChime();
+  world.triggerCameraPunch?.(0, -1, 5.5, 0.022);
+  world.triggerImpactFlash?.('#ff8fa3', 0.14);
+
+  // ① 暖爱春涟：以融冰旅人为中心荡开玫瑰暖金波纹，清弹并融化附近寒影！
   pushShockwave(world, {
     x: v.x,
     y: v.y,
     radius: 14,
-    maxRadius: 118,
+    maxRadius: 215,
     color: '#ff8fa3',
-    life: 0.45,
-    maxLife: 0.45,
+    life: 0.48,
+    maxLife: 0.48,
   });
-  spawnParticles(world, v.x, v.y, '#ff8fa3', 12, 185, 5.5);
-  spawnParticles(world, v.x, v.y, '#ffd166', 16, 200, 5.5);
+  pushShockwave(world, {
+    x: v.x,
+    y: v.y,
+    radius: 10,
+    maxRadius: 125,
+    color: '#ffd166',
+    life: 0.36,
+    maxLife: 0.36,
+  });
+  world.enemyProjectiles = world.enemyProjectiles.filter(
+    (ep) => ep.reflected || dist(ep, v) > 230
+  );
+  for (const foe of world.enemies) {
+    if (foe.hp <= 0) continue;
+    const fd = dist(foe, v);
+    if (fd < 195) {
+      const k = foe.isMiniBoss ? 0.25 : 1.0;
+      const nx = fd > 0.01 ? (foe.x - v.x) / fd : 1;
+      const ny = fd > 0.01 ? (foe.y - v.y) / fd : 0;
+      foe.vx += nx * 240 * k;
+      foe.vy += ny * 240 * k;
+      if (fd < 155 && foe.armorShells > 0) {
+        foe.armorShells = Math.max(0, foe.armorShells - 1);
+      }
+    }
+  }
+  spawnStyledParticles(world.particles, CAPS.PARTICLES, v.x, v.y, {
+    color: '#ff8fa3',
+    coreColor: '#fffdf5',
+    count: 14,
+    speed: 205,
+    size: 5.5,
+    shape: 'star',
+  });
+  spawnParticles(world, v.x, v.y, '#ffd166', 10, 175, 4.8);
 
-  const quoteShort =
-    comp.quoteSaved.length > 18 ? `${comp.quoteSaved.slice(0, 18)}…` : comp.quoteSaved;
   if (v.warmth >= 65) {
     emitFlowerDrop(world, v.x, v.y, 1);
   }
-  addPopup(world, v.x, v.y - 42, `♥ 破冰同行 · ${comp.name}`, '#ffd166', 1.18, `“${quoteShort}”`);
+  addPopup(world, v.x, v.y - 42, `♥ 传爱破冰 · ${comp.name}`, '#ffd166', 1.18, '暖意接力 · 获传爱炽光');
   world.pushSystemLog(
-    `[LOG] 发现生命体征：${comp.name} · 已接入同行信号`,
-    `> 温度记录：有人把手搭在了我的铁壳上。`,
-    'override'
+    `♥ 暖意传给了 ${comp.name} · 爱正向前方蔓延`,
+    undefined,
+    'love'
   );
+  world.onCompanionRescued?.(v);
   world.onHudDirty?.();
 }
 
@@ -1974,6 +2049,32 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     }
   }
 
+  const isLoveEmpowered = enemyCount > 0 && (world.loveEmpowerTimer ?? 0) > 0;
+  if (isLoveEmpowered) {
+    world.loveEmpowerTimer = 0;
+    additiveBonus += 0.35;
+    armorPierce += 1;
+    bonusTagNote = '♥ 传爱一击!';
+    sound.playLoveRelay();
+    pushShockwave(world, {
+      x: centroid.x,
+      y: centroid.y,
+      radius: 18,
+      maxRadius: 210,
+      color: '#ff8fa3',
+      life: 0.42,
+      maxLife: 0.42,
+    });
+    spawnStyledParticles(world.particles, CAPS.PARTICLES, centroid.x, centroid.y, {
+      color: '#ff8fa3',
+      coreColor: '#ffd166',
+      count: 14,
+      speed: 245,
+      size: 6.2,
+      shape: 'star',
+    });
+  }
+
   const additivePool = 1 + Math.min(2.2, additiveBonus);
   const finalDamage = Math.max(18, Math.round(baseChips * additivePool * skillMult * procCoeff));
   world.maxSingleLoopDamage = Math.max(world.maxSingleLoopDamage, finalDamage);
@@ -2144,24 +2245,52 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     alpha: 1.0,
   });
 
-  const isMega = finalDamage >= 200 || enemyCount >= 4 || campfireBoosted;
+  const isMega = finalDamage >= 195 || enemyCount >= 4 || killCount >= 2 || campfireBoosted || isLoveEmpowered;
   if (world.triggerHitstop) {
-    if (isMega) world.triggerHitstop(0.036, false);
+    if (isMega) world.triggerHitstop(isLoveEmpowered || killCount >= 3 ? 0.044 : 0.032, isLoveEmpowered);
   } else {
     world.hitstopTimer = isMega ? 0.036 : 0.018;
   }
-  world.shakeMag = Math.min(13, 4.0 + enemyCount * 0.95 + (campfireBoosted ? 2.4 : 0));
+  world.shakeMag = Math.min(13, 4.2 + enemyCount * 0.95 + (campfireBoosted ? 2.4 : 0));
+  world.triggerCameraPunch?.(
+    centroid.x - world.player.x,
+    centroid.y - world.player.y,
+    isMega ? 9.5 : 5.2,
+    isMega ? 0.028 : 0.014
+  );
+  sound.playImpactPunch(isMega ? 'heavy' : enemyCount > 0 ? 'medium' : 'light');
   sound.playLoopSnap(
     world.knots.length,
     isMega,
     world.knots.map((k) => k.companionId)
   );
-  const burstCol = isFireZone ? '#ff9f1c' : isRecall ? '#00f5d4' : isSlam ? '#ffd166' : '#ff5d8f';
+  const burstCol = isLoveEmpowered
+    ? '#ff8fa3'
+    : isFireZone
+    ? '#ff9f1c'
+    : isRecall
+    ? '#00f5d4'
+    : isSlam
+    ? '#ffd166'
+    : '#ff5d8f';
+  if (isLoop && enemyCount > 0) {
+    // 织环收网向心紧缩瞬闪环，极大增强“把怪物勒紧挤爆”的爽快感！
+    pushShockwave(world, {
+      x: centroid.x,
+      y: centroid.y,
+      radius: 96,
+      maxRadius: 96,
+      color: '#fff5dc',
+      life: 0.16,
+      maxLife: 0.16,
+      inward: true,
+    });
+  }
   pushShockwave(world, {
     x: centroid.x,
     y: centroid.y,
     radius: 18,
-    maxRadius: isMega ? 175 : 118,
+    maxRadius: isMega ? 178 : 122,
     color: burstCol,
     life: isMega ? 0.36 : 0.26,
     maxLife: isMega ? 0.36 : 0.26,
@@ -2193,7 +2322,11 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     );
   }
   if (isMega) {
-    world.triggerImpactFlash?.(isFireZone ? '#ff9f1c' : '#ffd166', 0.16);
+    world.triggerImpactFlash?.(isLoveEmpowered ? '#ff8fa3' : isFireZone ? '#ff9f1c' : '#ffd166', 0.16);
+  }
+
+  if (world.knots.length > 0 && enemyCount > 0) {
+    world.onCompanionSynergyBurst?.();
   }
 
   addPopup(
@@ -2201,9 +2334,9 @@ export function executeSynergyBurst(world: LoopWorldContext, opts: SynergyBurstO
     centroid.x,
     centroid.y,
     `${finalDamage.toLocaleString()}!`,
-    isMega ? '#ffd166' : '#fff3b0',
-    isMega ? 1.42 : 1.15,
-    bonusTagNote || `${Math.round(baseChips)} × ${(additivePool * skillMult * procCoeff).toFixed(2)}`
+    isLoveEmpowered ? '#ff8fa3' : isMega ? '#ffd166' : '#fff3b0',
+    isMega ? 1.44 : 1.16,
+    isMega || bonusTagNote ? bonusTagNote || undefined : undefined
   );
 }
 

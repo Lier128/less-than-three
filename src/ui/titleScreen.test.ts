@@ -103,4 +103,49 @@ describe('Opening Title Screen (Spec 016)', () => {
     expect(world.phase).toBe('playing');
     expect(world.wave).toBe(1);
   });
+
+  it('exposes test mode menu to select any of the 6 stages and toggle god mode before launch (Spec 021)', () => {
+    const world = new GameWorld();
+    const state = createInitialTitleState();
+
+    const homeHtml = buildTitleScreenHtml(world, state);
+    expect(homeHtml).toContain('测试模式');
+    expect(homeHtml).toContain('自由选关');
+
+    activateHomeMenuAction(world, state, 'test');
+    expect(state.view).toBe('test');
+    expect(state.testGodMode).toBe(true);
+
+    const testHtml = buildTitleScreenHtml(world, state);
+    expect(testHtml).toContain('测试模式 · 自由选关与无敌调试');
+    expect(testHtml).toContain('雪镇广场');
+    expect(testHtml).toContain('冰封松林驿站');
+    expect(testHtml).toContain('暗裂冰湖');
+    expect(testHtml).toContain('极夜钟楼古桥');
+    expect(testHtml).toContain('绝岭风雪前哨');
+    expect(testHtml).toContain('山顶星穹天文台');
+    expect(testHtml).toContain('无敌：已开启');
+
+    // 按键 6 选中山顶终局 Boss，按 G 关闭无敌再按 G 重新开启
+    handleTitleKeyDown('Digit6', world, state);
+    expect(state.testStageId).toBe('observatory');
+    handleTitleKeyDown('KeyG', world, state);
+    expect(state.testGodMode).toBe(false);
+    expect(buildTitleScreenHtml(world, state)).toContain('无敌：已关闭');
+    handleTitleKeyDown('KeyG', world, state);
+    expect(state.testGodMode).toBe(true);
+
+    // 按 Enter 直接以测试模式进入山顶终局 Boss 战
+    handleTitleKeyDown('Enter', world, state);
+    expect(world.testMode).toBe(true);
+    expect(world.godMode).toBe(true);
+    expect(world.phase).toBe('finale_p1');
+    expect(world.stage.id).toBe('observatory');
+
+    // Esc 从测试面板返回主页
+    world.phase = 'title';
+    state.view = 'test';
+    handleTitleKeyDown('Escape', world, state);
+    expect(state.view).toBe('home');
+  });
 });

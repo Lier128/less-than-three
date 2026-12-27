@@ -1,5 +1,8 @@
 import { GameWorld } from '../game/gameWorld';
 
+const DASH_CONSTELLATION_THREAD: number[] = [4, 9];
+const DASH_NONE: number[] = [];
+
 interface TitleSnowflake {
   x: number;
   y: number;
@@ -280,13 +283,16 @@ export class TitleSceneRenderer {
       }
     }
 
-    // 藏在夜空中的微弱 <3 星座彩蛋
+    // 藏在夜空中的微弱 <3 星座彩蛋（按 1 - 4 - 3 心跳节拍轻盈呼吸，并与山顶灯塔牵出微弱星轨！）
+    const beat143Step = Math.floor(timeSec / 0.35) % 16;
+    const beat143Mask = [1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 0];
+    const beatBoost = beat143Mask[beat143Step] ? 0.16 : 0;
     const cx = TITLE_SCENE_ANCHORS.constellationOrigin.x + ox;
     const cy = TITLE_SCENE_ANCHORS.constellationOrigin.y + oy;
-    const conPulse = 0.22 + 0.14 * Math.sin(timeSec * 0.9);
+    const conPulse = 0.24 + 0.14 * Math.sin(timeSec * 0.9) + beatBoost;
     ctx.globalAlpha = conPulse;
-    ctx.strokeStyle = '#ffdca8';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = beatBoost > 0 ? '#ff9ebb' : '#ffdca8';
+    ctx.lineWidth = beatBoost > 0 ? 1.4 : 1;
     ctx.beginPath();
     for (const [a, b] of CONSTELLATION_EDGES) {
       const pa = CONSTELLATION_PTS[a];
@@ -295,6 +301,24 @@ export class TitleSceneRenderer {
       ctx.lineTo(cx + pb[0], cy + pb[1]);
     }
     ctx.stroke();
+
+    // 从提灯缓缓牵向山顶天文台灯塔的极淡红金思念星丝
+    const lanX = TITLE_SCENE_ANCHORS.courierLantern.x + this.parallaxX * 0.65;
+    const lanY = TITLE_SCENE_ANCHORS.courierLantern.y + this.parallaxY * 0.65;
+    const sumX = TITLE_SCENE_ANCHORS.summitObservatory.x + this.parallaxX * 0.65;
+    const sumY = TITLE_SCENE_ANCHORS.summitObservatory.y + this.parallaxY * 0.65;
+    ctx.globalAlpha = 0.14 + beatBoost * 0.45;
+    ctx.strokeStyle = '#ff8fa3';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash(DASH_CONSTELLATION_THREAD);
+    ctx.lineDashOffset = -((timeSec * 14) % 13);
+    ctx.beginPath();
+    ctx.moveTo(lanX, lanY);
+    ctx.quadraticCurveTo(lanX + 46, (lanY + sumY) * 0.5, sumX, sumY);
+    ctx.stroke();
+    ctx.setLineDash(DASH_NONE);
+    ctx.lineDashOffset = 0;
+
     ctx.globalAlpha = conPulse + 0.26;
     ctx.fillStyle = '#fff3cf';
     for (const [px, py] of CONSTELLATION_PTS) {

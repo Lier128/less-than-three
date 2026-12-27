@@ -1,8 +1,15 @@
 import { getStageBounds } from '../data/stages';
 import { GameWorld } from '../game/gameWorld';
 import { getActiveLanternChains, isPlayerWarmSheltered } from '../game/stageHazards';
+import { Enemy } from '../types';
 import { drawGlowStamp, getScreenOverlayCanvas, getThinIceHoleStamp } from './spriteCache';
 import { drawWoodPillTag } from './topDownSprites';
+
+const DASH_7_5: number[] = [7, 5];
+const DASH_8_6: number[] = [8, 6];
+const DASH_10_8: number[] = [10, 8];
+const DASH_8_5: number[] = [8, 5];
+const DASH_NONE: number[] = [];
 
 /**
  * v5.0 地面层地形机关渲染：
@@ -57,9 +64,9 @@ export function drawStageEcologyGroundLayer(
       ctx.arc(0, 0, 36 + Math.sin(timeSec * 8) * 5, 0, Math.PI * 2);
       ctx.strokeStyle = '#ffd166';
       ctx.lineWidth = 2.6;
-      ctx.setLineDash([7, 5]);
+      ctx.setLineDash(DASH_7_5);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
     }
 
     // 石砌圆台 + 锻铁暖灯塔
@@ -86,8 +93,8 @@ export function drawStageEcologyGroundLayer(
       ctx.beginPath();
       ctx.arc(0, -1, 4, 0, Math.PI * 2);
       ctx.fill();
-    } else if (hz.carryEmberTimer > 0 || hz.villageDimActive) {
-      drawWoodPillTag(ctx, 0, -34, hz.carryEmberTimer > 0 ? '滑过点亮暖塔！' : '镇心暖灯塔', '#ffd166', '#d99a52');
+    } else if (hz.carryEmberTimer > 0) {
+      drawWoodPillTag(ctx, 0, -34, '点亮暖塔', '#ffd166', '#d99a52');
     }
     ctx.restore();
   }
@@ -202,9 +209,9 @@ export function drawStageEcologyGroundLayer(
 
       ctx.strokeStyle = tz.crackProgress > 0.55 ? '#ff758f' : 'rgba(202, 240, 248, 0.62)';
       ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
+      ctx.setLineDash(DASH_8_6);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
 
       const crackRays = 6;
       const len = tz.radius * (0.35 + tz.crackProgress * 0.62);
@@ -236,9 +243,9 @@ export function drawStageEcologyGroundLayer(
       ctx.fill();
       ctx.strokeStyle = '#e9c46a';
       ctx.lineWidth = 2.2;
-      ctx.setLineDash([8, 6]);
+      ctx.setLineDash(DASH_8_6);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
 
       // 向外推落箭头提示
       const dir = gap.edge === 'top' ? -1 : 1;
@@ -297,9 +304,9 @@ export function drawStageEcologyGroundLayer(
       ctx.fillRect(minX, b.minY - 8, w, b.maxY - b.minY + 16);
       ctx.strokeStyle = prog > 0.7 ? '#ff4d6d' : '#ffd166';
       ctx.lineWidth = 2.6;
-      ctx.setLineDash([10, 8]);
+      ctx.setLineDash(DASH_10_8);
       ctx.strokeRect(minX, b.minY - 8, w, b.maxY - b.minY + 16);
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
     } else {
       const alpha = Math.max(0, p.sweepTimer / 0.42);
       ctx.fillStyle = `rgba(255, 209, 102, ${0.52 * alpha})`;
@@ -326,11 +333,11 @@ export function drawStageEcologyGroundLayer(
 
       ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
       ctx.lineWidth = 2;
-      ctx.setLineDash([10, 8]);
+      ctx.setLineDash(DASH_10_8);
       ctx.beginPath();
       ctx.arc(l.x, l.y, 165, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
       ctx.restore();
     }
   }
@@ -347,7 +354,7 @@ export function drawStageEcologyGroundLayer(
     ctx.stroke();
 
     if (ready) {
-      drawWoodPillTag(ctx, ledge.x, ledge.y + 24, '爆破触发雪崩 ↓', '#caf0f8', '#72efdd');
+      drawWoodPillTag(ctx, ledge.x, ledge.y + 24, '雪崩 ↓', '#caf0f8', '#72efdd');
     }
     ctx.restore();
   }
@@ -414,9 +421,9 @@ export function drawStageEcologyGroundLayer(
         ctx.arc(0, 0, (lens.radius + 10) * pulse, 0, Math.PI * 2);
         ctx.strokeStyle = '#ffd166';
         ctx.lineWidth = 2.6;
-        ctx.setLineDash([7, 5]);
+        ctx.setLineDash(DASH_7_5);
         ctx.stroke();
-        ctx.setLineDash([]);
+        ctx.setLineDash(DASH_NONE);
       }
       ctx.fillStyle = lens.lit ? '#ffd166' : 'rgba(54, 72, 102, 0.78)';
       ctx.strokeStyle = '#e9c46a';
@@ -459,25 +466,34 @@ export function drawStageEcologyOverlayLayer(
 ): void {
   const hz = world.hazards;
 
-  // 1. 第 4 夜发条双子冰犬之间的寒霜绊索
+  // 1. 第 4 夜发条双子冰犬之间的寒霜绊索（O(N) 索引表查搭档，告别 O(N²)）
+  let houndById: Map<number, Enemy> | null = null;
   for (const e of world.enemies) {
-    if (e.kind === 'clockwork_hound' && e.hp > 0 && e.partnerId && e.id < e.partnerId) {
-      const mate = world.enemies.find((o) => o.id === e.partnerId && o.hp > 0);
-      if (mate) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(114, 239, 221, 0.36)';
-        ctx.lineWidth = 9;
-        ctx.beginPath();
-        ctx.moveTo(e.x, e.y);
-        ctx.lineTo(mate.x, mate.y);
-        ctx.stroke();
+    if (e.kind === 'clockwork_hound' && e.hp > 0 && e.partnerId) {
+      if (!houndById) {
+        houndById = new Map();
+        for (const o of world.enemies) {
+          if (o.kind === 'clockwork_hound' && o.hp > 0) houndById.set(o.id, o);
+        }
+      }
+      if (e.id < e.partnerId) {
+        const mate = houndById.get(e.partnerId);
+        if (mate) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(114, 239, 221, 0.36)';
+          ctx.lineWidth = 9;
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y);
+          ctx.lineTo(mate.x, mate.y);
+          ctx.stroke();
 
-        ctx.strokeStyle = '#e0fbfc';
-        ctx.lineWidth = 2.6;
-        ctx.setLineDash([8, 5]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
+          ctx.strokeStyle = '#e0fbfc';
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash(DASH_8_5);
+          ctx.stroke();
+          ctx.setLineDash(DASH_NONE);
+          ctx.restore();
+        }
       }
     }
 

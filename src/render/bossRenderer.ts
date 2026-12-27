@@ -5,6 +5,11 @@ import { sprites } from './assets';
 import { getPixelIconCanvas } from './pixelIcons';
 import { SpriteTintMode, drawGlowStamp, getTintedSprite } from './spriteCache';
 
+const DASH_NONE: number[] = [];
+const DASH_10_8: number[] = [10, 8];
+const DASH_14_10: number[] = [14, 10];
+const DASH_8_5: number[] = [8, 5];
+
 /**
  * v5.2 高质感 Boss 多部件关节演出渲染器（零 ctx.filter / 零 ctx.shadowBlur / 零每帧 createRadialGradient）
  * 1. 山顶终局 Boss「永冬时钟圣像」：双层逆旋黄铜星盘环 + 一/二阶段裂甲形态切换 + 活体走时时钟指针 +
@@ -56,7 +61,18 @@ export function drawFinaleColossusBoss(
   timeSec: number,
   hasColor: boolean
 ): void {
-  if (world.phase === 'finale_p3_heart') return;
+  if (world.phase === 'finale_p3_heart' || world.phase === 'victory') return;
+  // v6.1 修复：进入 P2 后永冬圣像真实裂解消散（1.85s 内剧烈闪烁缩放淡出，之后彻底消失，不再残留原地！）
+  let collapseAlpha = 1;
+  let collapseShake = 0;
+  let collapseScale = 1;
+  if (world.phase === 'finale_p2_knot') {
+    if (world.finaleBossCollapseTimer <= 0.02) return;
+    const t = Math.max(0, Math.min(1, world.finaleBossCollapseTimer / 1.85));
+    collapseAlpha = t;
+    collapseShake = (1 - t) * 14;
+    collapseScale = 0.72 + t * 0.28;
+  }
   const boss = world.finaleBoss;
   const isP2 = boss.phase >= 2;
   const isP3 = boss.phase === 3;
@@ -64,13 +80,16 @@ export function drawFinaleColossusBoss(
 
   const hoverY = Math.sin(timeSec * (isP2 ? 3.4 : 2.1)) * (isP2 ? 7 : 5.5);
   const chargeJitterX =
-    boss.action === 'beam_charge' || boss.action === 'staggered'
+    collapseShake > 0
+      ? Math.sin(timeSec * 68) * collapseShake
+      : boss.action === 'beam_charge' || boss.action === 'staggered'
       ? Math.sin(timeSec * 44) * (boss.action === 'beam_charge' ? 3.5 : 2.2)
       : 0;
   const cx = 640 + chargeJitterX;
   const cy = 198 + hoverY + boss.hitRecoilY;
 
   ctx.save();
+  ctx.globalAlpha = collapseAlpha;
 
   // 1. 地面北侧圣像冰环投影域（提示贴近此处爆圈/重拳可直接轰击圣像核心并破甲！）
   if (isP1Fight) {
@@ -90,11 +109,11 @@ export function drawFinaleColossusBoss(
       ? 'rgba(114, 239, 221, 0.52)'
       : 'rgba(144, 224, 239, 0.36)';
     ctx.lineWidth = 2.2;
-    ctx.setLineDash([10, 8]);
+    ctx.setLineDash(DASH_10_8);
     ctx.beginPath();
     ctx.ellipse(0, 22, 134, 42, 0, 0, Math.PI);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
     ctx.restore();
   }
 
@@ -140,11 +159,11 @@ export function drawFinaleColossusBoss(
   ctx.rotate(-timeSec * (isP2 ? 1.45 : 0.65));
   ctx.strokeStyle = isP2 ? 'rgba(114, 239, 221, 0.78)' : 'rgba(144, 224, 239, 0.52)';
   ctx.lineWidth = 2;
-  ctx.setLineDash([14, 10]);
+  ctx.setLineDash(DASH_14_10);
   ctx.beginPath();
   ctx.arc(0, 0, 68, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.setLineDash([]);
+  ctx.setLineDash(DASH_NONE);
   ctx.restore();
   ctx.restore();
 
@@ -156,10 +175,18 @@ export function drawFinaleColossusBoss(
       ? sprites.bossColossusEnraged
       : sprites.bossColossus;
   const tint: SpriteTintMode =
-    boss.hitFlashTimer > 0 ? 'flash' : !hasColor ? 'grayscale' : 'none';
+    collapseShake > 0
+      ? Math.floor(timeSec * 22) % 2 === 0
+        ? 'flash'
+        : 'none'
+      : boss.hitFlashTimer > 0
+      ? 'flash'
+      : !hasColor
+      ? 'grayscale'
+      : 'none';
 
   if (rawImg && rawImg.complete && rawImg.naturalWidth > 0) {
-    const breathScale = 1 + Math.sin(timeSec * (isP3 ? 6.2 : isP2 ? 4.8 : 2.6)) * 0.025;
+    const breathScale = (1 + Math.sin(timeSec * (isP3 ? 6.2 : isP2 ? 4.8 : 2.6)) * 0.025) * collapseScale;
     const hitSquash = boss.hitRecoilY < -1 ? 1 + Math.abs(boss.hitRecoilY) * 0.008 : 1;
     const drawSize = isP3 ? 178 : 166;
     ctx.save();
@@ -408,11 +435,11 @@ export function drawFinaleBossAttacksLayer(
 
     ctx.strokeStyle = p > 0.72 ? '#ff4d6d' : '#90e0ef';
     ctx.lineWidth = 2.8;
-    ctx.setLineDash([8, 5]);
+    ctx.setLineDash(DASH_8_5);
     ctx.beginPath();
     ctx.arc(0, 0, mw.radius, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.setLineDash(DASH_NONE);
 
     // 收缩倒计时圆
     ctx.strokeStyle = '#fff8e7';
@@ -509,12 +536,12 @@ export function drawFinaleBossAttacksLayer(
 
       ctx.strokeStyle = p > 0.75 ? '#ff4d6d' : boss.phase === 3 ? '#ffd166' : '#72efdd';
       ctx.lineWidth = 2.5 + p * 4;
-      ctx.setLineDash([14, 10]);
+      ctx.setLineDash(DASH_14_10);
       ctx.beginPath();
       ctx.moveTo(bm.originX, bm.originY);
       ctx.lineTo(endX, endY);
       ctx.stroke();
-      ctx.setLineDash([]);
+      ctx.setLineDash(DASH_NONE);
     } else {
       const pulse = 1 + Math.sin(timeSec * 42) * 0.14;
       const w = bm.width * pulse;

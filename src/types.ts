@@ -449,7 +449,7 @@ export interface GiftedRecord {
 }
 
 export interface FinaleReturnComet {
-  keepsakeId: KeepsakeId;
+  keepsakeId: KeepsakeId | null;
   companionId: CompanionId | null;
   x: number;
   y: number;
@@ -457,6 +457,72 @@ export interface FinaleReturnComet {
   startY: number;
   progress: number;
   color: string;
+}
+
+export interface FinaleGatheredWitness {
+  companionId: CompanionId;
+  keepsakeId: KeepsakeId | null;
+  x: number;
+  y: number;
+  color: string;
+  cheerPhase: number;
+  arrivedAt: number;
+}
+
+export interface FinaleBossShard {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vrot: number;
+  size: number;
+  kind: 'gear' | 'crystal' | 'hand_chunk';
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface LoveSealState {
+  wo: boolean; // 【我】认识自己：首次破冰救人或燃起残心炽热
+  ai: boolean; // 【爱】把暖分给他人：首次围炉赠礼或击败镜影 UNIT-143Ω
+  ni: boolean; // 【你】奔赴山顶的她：山顶挡风护她或终局织心
+}
+
+export type WorldSpeechAnchorKind =
+  | 'player'
+  | 'her'
+  | 'companion'
+  | 'villager'
+  | 'enemy'
+  | 'point';
+
+export interface WorldSpeechBubble {
+  id: number;
+  anchorKind: WorldSpeechAnchorKind;
+  anchorId?: string | number;
+  x: number;
+  y: number;
+  speaker?: string;
+  text: string;
+  accentColor: string;
+  tone?: 'warm' | 'cold' | 'love' | 'mirror';
+  life: number;
+  maxLife: number;
+  priority: number;
+}
+
+export interface CompanionFieldActor {
+  companionId: CompanionId;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  facingX: number;
+  hopTimer: number;
+  animPhase: number;
+  mood: 'escort' | 'cheer' | 'worry' | 'portal' | 'summit';
+  emoteTimer: number;
 }
 
 export interface CompanionDef {
@@ -782,6 +848,32 @@ export interface ShockwaveRing {
   color: string;
   life: number;
   maxLife: number;
+  /** true 时向心收束（如织环闭环瞬间的吸聚张力环） */
+  inward?: boolean;
+}
+
+export type LoveRelayTargetKind = 'villager' | 'campfire' | 'lantern' | 'summit' | 'player';
+
+/**
+ * 传爱星丝（Spec 022）：救出旅人后，旅人将收到的暖意化作可见的玫瑰暖金星丝
+ * 传递给下一位冰封旅人 / 熄灭灯火 / 北方山顶的她，并回赠主角「传爱炽光」
+ */
+export interface LoveRelayPulse {
+  id: number;
+  fromX: number;
+  fromY: number;
+  x: number;
+  y: number;
+  ctrlX: number;
+  ctrlY: number;
+  targetX: number;
+  targetY: number;
+  targetKind: LoveRelayTargetKind;
+  targetId?: number;
+  color: string;
+  progress: number;
+  duration: number;
+  companionId: CompanionId;
 }
 
 export interface SkateTrack {
@@ -801,6 +893,8 @@ export interface TrappedVillager {
   saved: boolean;
   frozenLost: boolean;
   saveAnim: number;
+  cryCd?: number;
+  wasEmbraced?: boolean;
 }
 
 export interface CampfireProp {
@@ -1020,6 +1114,34 @@ export type FinaleP3SubPhase =
 
 export type TutorialStep = 0 | 1 | 2 | 3;
 
+export type VictoryCurtainStage = 'title_in' | 'title_out' | 'ended';
+
+export interface TestRelicChoice {
+  id: WeaveRelicId;
+  tier: AugmentTier;
+}
+
+export interface TestBlessingChoice {
+  companionId: CompanionId;
+  keepsakeId: KeepsakeId | null;
+  stars: 1 | 2 | 3;
+}
+
+export interface TestRunConfig {
+  stageId: StageId;
+  godMode: boolean;
+  weapon?: WeaponFormId;
+  /** 指定自定义天赋（红线织法 + 阶位）；未传时沿用按关卡阶梯默认配装 */
+  customRelics?: TestRelicChoice[];
+  /** 指定自定义同行旅人与信物祝福；未传时沿用按关卡阶梯默认配装 */
+  customBlessings?: TestBlessingChoice[];
+  /** 镶嵌信物祝福时是否保留全部感官视野（默认 true，不黑屏/不褪色/不密文） */
+  keepSensesIntact?: boolean;
+  /** 可选自定义心灯上限（3~5）与起始干花 */
+  maxHearts?: number;
+  driedFlowers?: number;
+}
+
 export type GamePhase =
   | 'title'
   | 'playing'
@@ -1027,5 +1149,6 @@ export type GamePhase =
   | 'finale_p1'
   | 'finale_p2_knot'
   | 'finale_p3_heart'
+  | 'dying'
   | 'victory'
   | 'gameover';

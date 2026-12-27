@@ -155,16 +155,16 @@ export const WEAPON_FORMS: WeaponFormDef[] = [
   {
     id: 'shuttle_needle',
     name: '飞梭 · 牵线织针',
-    badge: '双摇杆扯线 · 0.85×',
+    badge: '双摇杆中距扯线 · 0.85×',
     icon: 'needle',
     accentColor: '#00f5d4',
     usesScarf: false,
     procCoeff: 0.85,
     loveSubtitle: '「滑得再远，红线另一头也系在你手里」',
-    controlHint: 'WASD 独立滑行 · 左键向鼠标钉出穿透针 · 右键【雷切收线】扯回红线并割裂路径 · 空格轻跃',
+    controlHint: 'WASD 独立滑行 · 左键中距钉针（拉过线长会绷断）· 右键【雷切收线】扯回红线 · 空格轻跃',
     shortSummary:
-      '走位和瞄准彻底分开：用 WASD 溜冰拉出角度，左键自由钉下红线织针，右键随时把所有红线猛扯回身，冷却就绪时附带雷切割裂。',
-    strengthNote: '灵活放风筝 · 专克远程折射棱镜与大范围弹幕强敌',
+      '走位与瞄准分离的中距牵线流：WASD 稳步滑行拉角，左键在中距离钉下红线织针（插针越多牵力越重、拉离过远会绷断），右键随时猛扯回身割裂路径。',
+    strengthNote: '中距控角与绕背扯线好手 · 需把握牵线长度与收线节奏',
   },
 ];
 

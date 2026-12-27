@@ -148,7 +148,9 @@ export function triggerLoopWeaveSlide(
       spawnImpactLines(world.impactLines, world.player.x, world.player.y, '#ffd166', 8, 16, 52);
     }
     world.triggerPlayerRecoil?.(Math.cos(preview.angle) * 5, Math.sin(preview.angle) * 5, -0.2);
+    world.triggerCameraPunch?.(Math.cos(preview.angle), Math.sin(preview.angle), 7.5, 0.02);
     sound.playDash();
+    sound.playImpactPunch('medium');
 
     const hitCount = resolveClosedLoop(world, preview.closedLoop, false, true);
     world.trail = [getPlayerSpoolAnchor(world.player, world.playerVel)];
@@ -189,8 +191,11 @@ export function resolveTautFistJab(world: LoopWorldContext): void {
   const dx = world.mousePos.x - world.player.x;
   const dy = world.mousePos.y - world.player.y;
   const ang = Math.hypot(dx, dy) > 8 ? Math.atan2(dy, dx) : world.playerAngle;
-  const radius = 94;
-  const arcSpan = Math.PI * 0.58; // ~105° 窄扇形快拳
+  const nextStreak = ((world.fistJabStreak ?? 0) + 1) % 3;
+  world.fistJabStreak = nextStreak;
+  const isFinisherJab = nextStreak === 0;
+  const radius = isFinisherJab ? 106 : 94;
+  const arcSpan = isFinisherJab ? Math.PI * 0.68 : Math.PI * 0.58;
 
   if (world.meleeArcs.length >= CAPS.MELEE_ARCS) world.meleeArcs.shift();
   world.meleeArcs.push({
@@ -199,24 +204,28 @@ export function resolveTautFistJab(world: LoopWorldContext): void {
     angle: ang,
     radius,
     arcSpan,
-    color: '#ff9f1c',
-    life: 0.16,
-    maxLife: 0.16,
-    isHeavy: false,
+    color: isFinisherJab ? '#ffd166' : '#ff9f1c',
+    life: isFinisherJab ? 0.2 : 0.16,
+    maxLife: isFinisherJab ? 0.2 : 0.16,
+    isHeavy: isFinisherJab,
   });
 
-  sound.playGraze();
+  sound.playImpactPunch(isFinisherJab ? 'medium' : 'light');
   world.fistPunchSide = (world.fistPunchSide ?? 1) === 1 ? -1 : 1;
-  world.fistPunchHeavy = false;
-  world.fistPunchDuration = 0.2;
-  world.fistPunchAnimTimer = 0.2;
+  world.fistPunchHeavy = isFinisherJab;
+  world.fistPunchDuration = isFinisherJab ? 0.23 : 0.2;
+  world.fistPunchAnimTimer = world.fistPunchDuration;
   world.fistPunchAngle = ang;
-  world.triggerPlayerRecoil?.(Math.cos(ang) * 6, Math.sin(ang) * 6, 0.14);
+  world.triggerPlayerRecoil?.(Math.cos(ang) * (isFinisherJab ? 8 : 6), Math.sin(ang) * (isFinisherJab ? 8 : 6), isFinisherJab ? 0.18 : 0.14);
+  if (isFinisherJab) {
+    world.triggerCameraPunch?.(Math.cos(ang), Math.sin(ang), 4.5, 0.011);
+  }
   spawnStyledParticles(world.particles, CAPS.PARTICLES, world.player.x + Math.cos(ang) * 22, world.player.y + Math.sin(ang) * 22, {
-    color: '#ff9f1c',
-    count: 6,
-    speed: 190,
-    size: 4.5,
+    color: isFinisherJab ? '#ffd166' : '#ff9f1c',
+    coreColor: '#fffdf5',
+    count: isFinisherJab ? 10 : 6,
+    speed: isFinisherJab ? 235 : 190,
+    size: isFinisherJab ? 5.2 : 4.5,
     shape: 'spark',
     dirAngle: ang,
     spread: 1.0,
@@ -252,7 +261,7 @@ export function resolveTautFistJab(world: LoopWorldContext): void {
     hits++;
     if (hasLantern) applyBurn(e, 2.2, 16);
     if (hasPalette) e.paintMarked = true;
-    const dmg = applyDamageToEnemy(world, e, 28, {
+    const dmg = applyDamageToEnemy(world, e, isFinisherJab ? 36 : 28, {
       armorPierce: 0,
       tag: 'impact',
       sourcePos: world.player,
@@ -260,11 +269,11 @@ export function resolveTautFistJab(world: LoopWorldContext): void {
     });
     if (hasSpark && e.hp > 0) addSparkStacks(world, e, 1, 34);
     const outD = d || 1;
-    const kbMult = e.isMiniBoss ? 0.18 : 1.0;
-    e.vx += ((e.x - world.player.x) / outD) * 70 * kbMult;
-    e.vy += ((e.y - world.player.y) / outD) * 70 * kbMult;
-    spawnParticles(world, e.x, e.y, '#ff9f1c', 4, 95, 3.2);
-    if (hits <= 2) addPopup(world, e.x, e.y - 16, `-${dmg}`, '#ffd166', 0.84);
+    const kbMult = e.isMiniBoss ? 0.18 : isFinisherJab ? 1.45 : 1.0;
+    e.vx += ((e.x - world.player.x) / outD) * 76 * kbMult;
+    e.vy += ((e.y - world.player.y) / outD) * 76 * kbMult;
+    spawnParticles(world, e.x, e.y, isFinisherJab ? '#ffd166' : '#ff9f1c', isFinisherJab ? 6 : 4, 115, 3.4);
+    if (hits <= 2) addPopup(world, e.x, e.y - 16, `-${dmg}`, isFinisherJab ? '#fff3b0' : '#ffd166', isFinisherJab ? 0.96 : 0.84);
   }
 }
 
@@ -300,6 +309,8 @@ export function resolveTautFistHeavySlam(
   world.fistPunchAnimTimer = 0.28;
   world.fistPunchAngle = ang;
   world.triggerPlayerRecoil?.(Math.cos(ang) * 10, Math.sin(ang) * 10, 0.24);
+  world.triggerCameraPunch?.(Math.cos(ang), Math.sin(ang), isSweetSpot ? 11 : 7.5, isSweetSpot ? 0.03 : 0.018);
+  sound.playImpactPunch(isSweetSpot || isLightningFlash ? 'heavy' : 'medium');
   // 严控无敌帧：普通重拳仅 0.09s，黄金满蓄【炽弦刚拳】窗延长至 0.18s 短霸体便于迎面拼招！
   world.dashTimer = Math.max(world.dashTimer, isLightningFlash ? 0.16 : isSweetSpot ? 0.18 : 0.09);
   if (isSweetSpot) {
@@ -500,10 +511,11 @@ export function resolveTautFistHeavySlam(
       }
 
       const slamLabel = hitPillar
-        ? '撞柱崩甲眩晕！'
+        ? '撞柱破甲!'
         : bowlingTarget
-        ? '保龄撞击破甲！'
-        : '撞墙重砸！';
+        ? '保龄撞击!'
+        : '撞墙重砸!';
+      sound.playChargeImpact();
       addPopup(world, e.x, e.y - 28, slamLabel, '#ff9f1c', 1.06);
 
       // 每记重拳至多触发 1 次撞柱崩岩范围波，防止多怪连撞叠加瞬间融屏！
@@ -570,6 +582,7 @@ export function resolveTautFistHeavySlam(
   // 协同系数（首关起手更利落 0.48×~0.72×，后期靠 Boss 韧性与架势博弈维持高张力！）
   const procOverride = isLightningFlash ? 0.8 : Number((0.48 + p * 0.24).toFixed(3));
 
+  if (world.phase === 'dying' || world.phase === 'gameover') return;
   executeSynergyBurst(world, {
     polygon: poly,
     centroid: coneCenter,
@@ -592,6 +605,23 @@ export function getMaxShuttlePins(world: LoopWorldContext): number {
   return loomRank >= 3 ? 6 : loomRank >= 1 ? 5 : 3;
 }
 
+/**
+ * 飞梭单针最大射程（Spec 024 平衡收紧：基础 340px，五针织网鎏金 385px / 棱彩 410px）
+ */
+export function getShuttleMaxCastDist(world: LoopWorldContext): number {
+  const loomRank = world.getRelicRank('five_needle_loom');
+  return loomRank >= 3 ? 410 : loomRank === 2 ? 385 : 340;
+}
+
+/**
+ * 飞梭红线最大牵引长度上限（Spec 024：防止插针后一路溜到屏幕另一头拉出上千像素跨屏收割线！）
+ * 超过此长度红线因张力过载自动绷断脱钩。
+ */
+export function getShuttleMaxTetherLength(world: LoopWorldContext): number {
+  const loomRank = world.getRelicRank('five_needle_loom');
+  return loomRank >= 3 ? 465 : loomRank === 2 ? 435 : 390;
+}
+
 export function getShuttleRecallProcCoeff(needleCount: number): number {
   if (needleCount <= 1) return 0.48;
   if (needleCount === 2) return 0.68;
@@ -600,29 +630,32 @@ export function getShuttleRecallProcCoeff(needleCount: number): number {
 }
 
 export function fireShuttleNeedle(world: LoopWorldContext): boolean {
+  if (world.phase === 'dying' || world.phase === 'gameover') return false;
   const maxPins = getMaxShuttlePins(world);
   // Spec 007：绝不再因满针强制自动收回！仅清晰提示玩家随时右键猛扯收线
   if (world.tetheredNeedles.length >= maxPins) {
     world.shuttleFullPinFlash = 0.55;
     sound.playGraze();
-    addPopup(world, world.player.x, world.player.y - 30, '满针！右键随时猛扯收线', '#00f5d4', 0.96);
+    addPopup(world, world.player.x, world.player.y - 30, '满针 · 右键收线!', '#00f5d4', 0.94);
     return false;
   }
 
   const spool = getPlayerSpoolAnchor(world.player, world.playerVel);
-  const dx = world.mousePos.x - spool.x;
-  const dy = world.mousePos.y - spool.y;
-  const d = Math.hypot(dx, dy) || 1;
-  const speed = 880;
-  const loomRank = world.getRelicRank('five_needle_loom');
-  const maxDist = loomRank >= 3 ? 580 : loomRank === 2 ? 555 : 495;
+  const rawDx = world.mousePos.x - spool.x;
+  const rawDy = world.mousePos.y - spool.y;
+  const rawD = Number.isFinite(rawDx) && Number.isFinite(rawDy) ? Math.hypot(rawDx, rawDy) : 0;
+  // 光标重合出线口时使用当前朝向角兜底，彻底杜绝零速幽灵针！
+  const fireAng =
+    rawD >= 4 ? Math.atan2(rawDy, rawDx) : Number.isFinite(world.playerAngle) ? world.playerAngle : -Math.PI / 2;
+  const speed = 840;
+  const maxDist = getShuttleMaxCastDist(world);
 
   world.tetheredNeedles.push({
     id: world.nextEntityId++,
     x: spool.x,
     y: spool.y,
-    vx: (dx / d) * speed,
-    vy: (dy / d) * speed,
+    vx: Math.cos(fireAng) * speed,
+    vy: Math.sin(fireAng) * speed,
     state: 'flying',
     pinnedEnemyId: null,
     pinnedVillagerId: null,
@@ -631,11 +664,10 @@ export function fireShuttleNeedle(world: LoopWorldContext): boolean {
     distTraveled: 0,
     maxDist,
     hitEnemyIds: [],
-    life: 9.0,
+    life: 8.0,
   });
 
   sound.playDash();
-  const fireAng = Math.atan2(dy, dx);
   world.triggerPlayerRecoil?.(-Math.cos(fireAng) * 6, -Math.sin(fireAng) * 6, -0.12);
   spawnStyledParticles(world.particles, CAPS.PARTICLES, spool.x, spool.y, {
     color: '#ffd166',
@@ -655,19 +687,38 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
   if (world.tetheredNeedles.length === 0) return;
 
   const bounds = getStageBounds(world.stage);
+  const spool = getPlayerSpoolAnchor(world.player, world.playerVel);
+  const maxTetherLen = getShuttleMaxTetherLength(world);
   const hasBurn = world.knots.some((k) => k.keepsakeId === 'lantern') || world.relics.has('ember_thread');
   const hasPaint = world.knots.some((k) => k.keepsakeId === 'palette') || world.relics.has('prism_canvas');
   const hasChill = world.knots.some((k) => k.keepsakeId === 'mirror') || world.relics.has('frost_braid');
   const hasSpark = world.knots.some((k) => k.keepsakeId === 'pen') || world.relics.has('volt_spool');
 
-  for (const n of world.tetheredNeedles) {
+  let snappedCount = 0;
+  let lastSnapX = spool.x;
+  let lastSnapY = spool.y;
+
+  // 快照当前敌军引用，杜绝碰撞击杀分裂怪时边遍历边 push 污染迭代
+  const enemySnap = world.enemies.slice();
+
+  for (let ni = 0; ni < world.tetheredNeedles.length; ni++) {
+    const n = world.tetheredNeedles[ni];
+    if (!Number.isFinite(n.x) || !Number.isFinite(n.y) || !Number.isFinite(n.vx) || !Number.isFinite(n.vy)) {
+      n.life = 0;
+      continue;
+    }
     n.life -= dt;
+    if (n.life <= 0) continue;
+
     if (n.state === 'flying') {
-      const stepX = n.vx * dt;
-      const stepY = n.vy * dt;
-      n.x += stepX;
-      n.y += stepY;
-      n.distTraveled += Math.hypot(stepX, stepY);
+      const rawStepX = n.vx * dt;
+      const rawStepY = n.vy * dt;
+      const rawStepLen = Math.hypot(rawStepX, rawStepY);
+      const remainingDist = Math.max(0, n.maxDist - n.distTraveled);
+      const scale = rawStepLen > remainingDist && rawStepLen > 0.0001 ? remainingDist / rawStepLen : 1;
+      n.x += rawStepX * scale;
+      n.y += rawStepY * scale;
+      n.distTraveled += rawStepLen * scale;
 
       // 飞梭射针命中可弹反 Boss 核心球亦可将其拍回！
       deflectBossProjectilesAt(world, { center: n, radius: 20 });
@@ -675,7 +726,8 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
         world.hitEmbeddedFinaleHand?.(n, 22, 34);
       }
 
-      for (const e of world.enemies) {
+      for (let ei = 0; ei < enemySnap.length; ei++) {
+        const e = enemySnap[ei];
         if (e.hp > 0 && !n.hitEnemyIds.includes(e.id) && dist(n, e) <= e.radius + 11) {
           n.hitEnemyIds.push(e.id);
 
@@ -721,7 +773,7 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
               size: 4.2,
               shape: 'spark',
             });
-            addPopup(world, e.x, e.y - 30, '针尖弹开！绕背插针或侧移扯线！', '#90e0ef', 0.96);
+            addPopup(world, e.x, e.y - 30, '正面弹开 · 绕背!', '#90e0ef', 0.96);
             break;
           }
 
@@ -733,24 +785,31 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
             tag: hasBurn ? 'burn' : 'impact',
             sourcePos: { x: n.x, y: n.y },
           });
+          sound.playNeedlePin();
           if (hasSpark && e.hp > 0) addSparkStacks(world, e, 1, 38);
           spawnParticles(world, e.x, e.y, '#ff5d8f', 5, 120, 3.5);
           if (e.hp > 0) {
+            // 命中存活敌人立刻稳稳钉停在其身上（修复旧版穿透多怪后再瞬移回来的漏洞！）
+            n.state = 'pinned';
             n.pinnedEnemyId = e.id;
             n.pinnedOffsetX = n.x - e.x;
             n.pinnedOffsetY = n.y - e.y;
+            break;
           }
         }
       }
 
-      for (const v of world.villagers) {
-        if (!v.saved && !v.frozenLost && dist(n, v) <= 26) {
-          n.state = 'pinned';
-          n.pinnedVillagerId = v.id;
-          n.x = v.x;
-          n.y = v.y;
-          spawnParticles(world, v.x, v.y, '#ffd166', 6, 110, 3.5);
-          break;
+      if (n.state === 'flying') {
+        for (let vi = 0; vi < world.villagers.length; vi++) {
+          const v = world.villagers[vi];
+          if (!v.saved && !v.frozenLost && dist(n, v) <= 26) {
+            n.state = 'pinned';
+            n.pinnedVillagerId = v.id;
+            n.x = v.x;
+            n.y = v.y;
+            spawnParticles(world, v.x, v.y, '#ffd166', 6, 110, 3.5);
+            break;
+          }
         }
       }
 
@@ -769,7 +828,14 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
         }
       }
     } else if (n.pinnedEnemyId !== null) {
-      const target = world.enemies.find((e) => e.id === n.pinnedEnemyId && e.hp > 0);
+      let target: Enemy | undefined;
+      for (let ei = 0; ei < world.enemies.length; ei++) {
+        const cand = world.enemies[ei];
+        if (cand.id === n.pinnedEnemyId && cand.hp > 0) {
+          target = cand;
+          break;
+        }
+      }
       if (target) {
         n.x = target.x + n.pinnedOffsetX * 0.45;
         n.y = target.y + n.pinnedOffsetY * 0.45;
@@ -777,6 +843,43 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
         n.pinnedEnemyId = null;
       }
     }
+
+    // Spec 024：严格限制飞梭红线最大牵引长度！超过上限自动绷断脱钩，杜绝跨全图超长线白嫖
+    const curTetherDist = dist(n, spool);
+    if (curTetherDist > maxTetherLen) {
+      n.life = 0;
+      snappedCount++;
+      lastSnapX = (n.x + spool.x) * 0.5;
+      lastSnapY = (n.y + spool.y) * 0.5;
+      spawnStyledParticles(world.particles, CAPS.PARTICLES, lastSnapX, lastSnapY, {
+        color: '#ff5d8f',
+        coreColor: '#ffd166',
+        count: 7,
+        speed: 175,
+        size: 4.2,
+        shape: 'spark',
+      });
+    }
+  }
+
+  if (snappedCount > 0) {
+    sound.playThreadSnap();
+    addPopup(world, lastSnapX, lastSnapY - 18, '红线超距绷断!', '#ff8fa3', 0.94);
+  }
+
+  // 先原地紧缩已过期或绷断的织针，避免失效针参与后续绊索计算
+  let nWrite = 0;
+  for (let i = 0; i < world.tetheredNeedles.length; i++) {
+    const item = world.tetheredNeedles[i];
+    if (item.life > 0) {
+      if (nWrite !== i) world.tetheredNeedles[nWrite] = item;
+      nWrite++;
+    }
+  }
+  const needlesChanged = nWrite < world.tetheredNeedles.length;
+  if (needlesChanged) {
+    world.tetheredNeedles.length = nWrite;
+    world.onHudDirty?.();
   }
 
   const loomRank = world.getRelicRank('five_needle_loom');
@@ -785,12 +888,15 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
       loomRank >= 3 && world.tetheredNeedles.length >= 3
         ? world.tetheredNeedles.length
         : world.tetheredNeedles.length - 1;
-    const wireDps = loomRank >= 3 ? 28 : loomRank === 2 ? 22 : 14;
+    const wireDps = loomRank >= 3 ? 26 : loomRank === 2 ? 20 : 14;
+    const wireEnemySnap = world.enemies.slice();
+
     for (let i = 0; i < segCount; i++) {
       const a = world.tetheredNeedles[i];
       const b = world.tetheredNeedles[(i + 1) % world.tetheredNeedles.length];
-      for (const e of world.enemies) {
-        if (e.hp > 0 && distToSegment(e, a, b) < e.radius + 7) {
+      for (let ei = 0; ei < wireEnemySnap.length; ei++) {
+        const e = wireEnemySnap[ei];
+        if (e.hp > 0 && !e.deadProcessed && distToSegment(e, a, b) < e.radius + 7) {
           e.vx *= 0.85;
           e.vy *= 0.85;
           applyBurn(e, 2.0, 18);
@@ -799,29 +905,56 @@ export function updateShuttleNeedles(world: LoopWorldContext, dt: number): void 
           if (e.hp <= 0) emitKillThreadGrowth(world, e);
         }
       }
+      // 棱彩 3 阶拦弹与弹反：单次原地扫描替代旧版每段 O(N²) 弹反与重复 .filter() 分配！
       if (loomRank >= 3 && world.enemyProjectiles.length > 0) {
-        for (const ep of world.enemyProjectiles) {
-          if (ep.deflectable && !ep.reflected && distToSegment(ep, a, b) <= ep.radius + 12) {
-            deflectBossProjectilesAt(world, { center: ep, radius: ep.radius + 14 });
+        let epWrite = 0;
+        for (let pi = 0; pi < world.enemyProjectiles.length; pi++) {
+          const ep = world.enemyProjectiles[pi];
+          if (ep.reflected) {
+            if (epWrite !== pi) world.enemyProjectiles[epWrite] = ep;
+            epWrite++;
+            continue;
           }
+          const hitSeg = distToSegment(ep, a, b) <= ep.radius + (ep.deflectable ? 12 : 8);
+          if (hitSeg) {
+            if (ep.deflectable) {
+              deflectBossProjectilesAt(world, { center: ep, radius: ep.radius + 14 });
+              if (epWrite !== pi) world.enemyProjectiles[epWrite] = ep;
+              epWrite++;
+            }
+            // 普通弹幕被拦截销毁（不写入 epWrite）
+            continue;
+          }
+          if (epWrite !== pi) world.enemyProjectiles[epWrite] = ep;
+          epWrite++;
         }
-        world.enemyProjectiles = world.enemyProjectiles.filter(
-          (ep) => ep.reflected || ep.deflectable || distToSegment(ep, a, b) > ep.radius + 8
-        );
+        if (epWrite < world.enemyProjectiles.length) {
+          world.enemyProjectiles.length = epWrite;
+        }
       }
     }
   }
-
-  world.tetheredNeedles = world.tetheredNeedles.filter((n) => n.life > 0);
 }
 
 export function recallShuttleNeedles(world: LoopWorldContext, isLightningBoost = false): boolean {
+  if (world.phase === 'dying' || world.phase === 'gameover') return false;
   if (world.tetheredNeedles.length === 0) return false;
 
   const spool = getPlayerSpoolAnchor(world.player, world.playerVel);
-  const needles = [...world.tetheredNeedles];
+  const needles = world.tetheredNeedles.filter((n) => Number.isFinite(n.x) && Number.isFinite(n.y));
   world.tetheredNeedles = [];
+  if (needles.length === 0) {
+    world.onHudDirty?.();
+    return false;
+  }
   world.triggerPlayerRecoil?.(-world.playerVel.x * 8, -world.playerVel.y * 8, -0.18);
+  world.triggerCameraPunch?.(
+    -world.playerVel.x,
+    -world.playerVel.y,
+    Math.min(10, 4 + needles.length * 1.8),
+    Math.min(0.03, 0.012 + needles.length * 0.005)
+  );
+  sound.playImpactPunch(needles.length >= 3 || isLightningBoost ? 'heavy' : 'medium');
   spawnStyledParticles(world.particles, CAPS.PARTICLES, spool.x, spool.y, {
     color: '#00f5d4',
     coreColor: '#ffffff',
@@ -1034,6 +1167,7 @@ export function recallShuttleNeedles(world: LoopWorldContext, isLightningBoost =
     return true;
   }
 
+  if (world.phase === 'dying' || world.phase === 'gameover') return true;
   executeSynergyBurst(world, {
     polygon: poly,
     centroid: { x: cx, y: cy },

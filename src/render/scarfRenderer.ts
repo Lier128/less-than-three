@@ -3,6 +3,7 @@ import { GameWorld } from '../game/gameWorld';
 import { dist } from '../math/loopGeometry';
 import { Vec2 } from '../types';
 import { sprites } from './assets';
+import { perfGovernor } from './perfGuard';
 import { getPixelIconCanvas } from './pixelIcons';
 import { drawGlowStamp } from './spriteCache';
 import { getPlayerSpoolAnchor } from './topDownSprites';
@@ -295,7 +296,8 @@ export class ScarfRenderer {
       totalLen = this.cachedTotalLen;
     } else {
       const rawPts = [...world.trail, spoolAnchor];
-      const built = buildRibbonSamples(rawPts, maxLen, 9.0, ribbonHalfH, true);
+      const stepPx = perfGovernor.liteVfx ? 14.5 : 11.0;
+      const built = buildRibbonSamples(rawPts, maxLen, stepPx, ribbonHalfH, true);
       samples = built.samples;
       totalLen = built.totalLen;
       this.cachedSamplesKey = key;
@@ -529,8 +531,8 @@ export class ScarfRenderer {
       const sx = (uWorld / tileWorldLen) * imgW;
       const sw = Math.max(1.5, (segLen / tileWorldLen) * imgW);
 
-      // 两侧微扩 0.95px 消除急弯外侧的亚像素接缝
-      const overlap = 0.95;
+      // 两侧微扩 1.15px 消除急弯外侧的亚像素接缝
+      const overlap = 1.15;
       const drawW = segLen + overlap * 2;
       const drawH = halfH * 2;
 
